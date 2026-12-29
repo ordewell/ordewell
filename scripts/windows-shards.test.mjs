@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { after, describe, it } from 'node:test';
 import yaml from 'js-yaml';
 import { windowsRuns, selectScope, readWorkspaces } from './change-scope.mjs';
-import { durationsPath, fileKey, packFiles, parseShard, suiteArgs, suiteFiles } from './windows-shards.mjs';
+import { durationsPath, fileKey, packFiles, parseShard, slowShardWarning, suiteArgs, suiteFiles } from './windows-shards.mjs';
 import { collectDurations, parseDurations } from './refresh-windows-durations.mjs';
 import WindowsSequencer from './windows-sequencer.mjs';
 
@@ -111,6 +111,12 @@ describe('Windows shard assignment stays put', () => {
 });
 
 describe('Windows execution and refresh', () => {
+  it('names the refresh once a shard nears its limit, which leaves room above the warning', () => {
+    assert.equal(slowShardWarning('2/12', 11 * 60_000), undefined);
+    assert.match(slowShardWarning('2/12', 14 * 60_000), /shard 2\/12 ran its tests for 14 minutes.*windows-durations\.json/);
+    assert.ok(workflow.jobs.windows['timeout-minutes'] >= 11 + 4);
+  });
+
   it('filters by exact identity and runs the longest assigned file first', () => {
     const assignment = path.join(scratch, 'sequencer.json');
     const files = ['long.test.ts', 'a.test.ts'].map((file) => path.join(scratch, file));
@@ -177,6 +183,11 @@ describe('Windows execution and refresh', () => {
       'windows (2/12)\tUNKNOWN STEP\t2026-12-02T21:58:42.8075419Z  ^[[32m✓^[[39m src/services/a.test.ts ^[[2m(^[[22m^[[2m23 tests^[[22m^[[2m)^[[22m^[[33m 50421^[[2mms^[[22m^[[39m',
     ].join('\n');
     assert.deepEqual(parseDurations(log), { 'packages/core/src/services/a.test.ts': 50421 });
+  });
+
+  it('reads the file, not the project, where a suite runs several Vitest projects', () => {
+    const log = '##[group]test in packages/vscode (shard 1/12, 2 files)\n \x1b[32m✓\x1b[39m \x1b[30m\x1b[46m dom \x1b[49m\x1b[39m src/views/App.help.test.tsx \x1b[2m(\x1b[22m\x1b[2m3 tests\x1b[22m\x1b[2m)\x1b[22m\x1b[32m 41\x1b[2mms\x1b[22m\x1b[39m\n ✓ |node| src/firstRun.test.ts (2 tests | 1 skipped) 7ms\n';
+    assert.deepEqual(parseDurations(log), { 'packages/vscode/src/views/App.help.test.tsx': 41, 'packages/vscode/src/firstRun.test.ts': 7 });
   });
 
   it('builds only what the Windows suites and integration harness consume', () => {

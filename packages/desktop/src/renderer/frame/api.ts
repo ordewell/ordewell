@@ -166,8 +166,8 @@ export interface FrameApi {
 
   openTab(tab: TabRef, options?: OpenTabOptions): void;
   closeTab(tab: Pick<TabRef, 'kind' | 'id' | 'scope'>): void;
-  /** Whether both split panes hold this tab, shown or behind another one. */
-  inBothPanes(tab: Pick<TabRef, 'kind' | 'id' | 'scope'>): boolean;
+  /** Gives an open tab its title in both split panes, and keeps it where it was a preview; opens, shows and focuses nothing. */
+  retitleTab(tab: TabRef): void;
   showActivity(activity: ActivityId): void;
   /** Dock the plan panel, or open it as a drawer where the window is too narrow to dock it. */
   showPlan(): void;

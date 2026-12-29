@@ -11,8 +11,11 @@ import { textHead } from '../utils/textCut';
  * stays with the rules that judge it: this table judges only the shape.
  */
 
-/** A task reference, as every tool and op takes one. */
-export const taskRef = z.union([z.string().min(1), z.number().int().min(0)]).describe('A task id, "#order" ("#2.1" for a subtask), a bare order, or a title.');
+/** A task reference as an op takes one: `edit_plan` says once, on its list of ops, what may name a task. */
+const opTaskRef = z.union([z.string().min(1), z.number().int().min(0)]);
+
+/** A task reference, as every tool takes one. */
+export const taskRef = opTaskRef.describe('Its id, "#order" ("#2.1" for a subtask), bare order or title.');
 
 interface TaskField {
   schema: z.ZodType;
@@ -42,7 +45,13 @@ const modelAssignment = z.looseObject({
   thinkingEffort: z.string().optional().describe("A variant id from that model's variants list."),
 });
 
-/** Every field, in the order `submit_plan` lists them. */
+/**
+ * Every field, in the order `submit_plan` lists them. A description says which
+ * task a field is for and what the value does; how to choose one is PLAN
+ * FORMAT's in the planner's instructions. What a value does is said here too
+ * for a script task and a loop: a one-shot planner's instructions name
+ * neither, and a subplanner's say little of `outsideCheckout`.
+ */
 const TASK_FIELDS: Record<string, TaskField> = {
   id: { schema: ref, newOnly: true, must: 'text or a number' },
   order: { schema: z.number(), newOnly: true, must: 'a number' },
@@ -66,7 +75,7 @@ const TASK_FIELDS: Record<string, TaskField> = {
     must: 'a list of repos, as ["<repo>"]',
   },
   userStoriesCovered: { schema: names, newOnly: true, must: 'a list of story names' },
-  skills: { schema: names.describe('Task skills (applies-to: task) by name; their bodies go in the runner\'s prompt. A subtask lists its own.') },
+  skills: { schema: names.describe('Task skills by name. A subtask lists its own.') },
   attachments: {
     schema: names.describe('Files the user sent, by the id their message lists them with: the AI task\'s runner is told where each is on disk, to read it there. Left out, a subtask takes its parent\'s; [] hands none.'),
     must: 'a list of file ids, as ["<id>"]',
@@ -74,18 +83,18 @@ const TASK_FIELDS: Record<string, TaskField> = {
   subtasks: { schema: z.array(z.record(z.string(), z.unknown())), newOnly: true, must: 'a list of tasks' },
   // ADR-0035.
   commands: { schema: z.array(z.array(z.string())).describe('A script task\'s argument vectors, run in order with no shell, stopping at the first that fails. Exactly one of commands or script.') },
-  script: { schema: z.string().describe('A script task\'s script, run by the research shell. Exactly one of commands or script.') },
+  script: { schema: z.string().describe('A script task\'s script, for what needs a shell.') },
   timeoutMs: { schema: z.number().describe('A script task\'s time limit in milliseconds; ten minutes when left out.') },
   // ADR-0020.
   outsideCheckout: {
     schema: z.boolean().describe('A script task that only waits or polls outside the repository: run in a scratch folder, it holds and waits for no merge.'),
     must: 'true or false',
   },
-  research: { schema: z.boolean().describe('A top-level read-only AI task whose report wakes the planner (ADR-0037 R1). Never in a loop body.'), must: 'true or false' },
+  research: { schema: z.boolean().describe('A top-level read-only AI task whose report wakes you. Never in a loop body.'), must: 'true or false' },
   // ADR-0045.
   loop: {
     schema: z.looseObject({
-      body: z.array(ref).describe('The ids of the top-level tasks that fix what this check finds; each depends on this task.'),
+      body: z.array(ref).describe('The top-level tasks that fix what this check finds; each depends on it.'),
       maxRounds: z.number().optional().describe('The most times this check runs, 1 to 10; 3 when left out.'),
     }).describe('Makes this task a loop\'s check: while it fails with rounds left, Ordewell runs the body with its report, then runs it again.'),
   },
@@ -102,7 +111,7 @@ const TASK_FIELDS: Record<string, TaskField> = {
     delegatedOnly: true,
   },
   protectedPaths: {
-    schema: names.describe('The paths a delegated task\'s child may not change: what its check runs and the configuration that runs it. Relative to the repository; `*` is the one wildcard. Required unless it is readOnly.'),
+    schema: names.describe('The paths a delegated task\'s child may not change: what its check runs and the configuration that runs it. Required unless it is readOnly.'),
     delegatedOnly: true,
   },
   grants: { schema: names.describe('What a delegated task asks for past the floor, by name: research, delegate or effect.'), delegatedOnly: true },
@@ -165,13 +174,13 @@ export function taskOpSchema() {
   const made = judgedSpec('new');
   const handle = z.string().optional();
   return z.discriminatedUnion('op', [
-    z.object({ op: z.literal('update'), taskId: taskRef, changes: patch }),
+    z.object({ op: z.literal('update'), taskId: opTaskRef, changes: patch }),
     z.object({ op: z.literal('add'), task: made, handle }),
-    z.object({ op: z.literal('remove'), taskId: taskRef }),
-    z.object({ op: z.literal('reorder'), taskIds: z.array(taskRef) }),
-    z.object({ op: z.literal('merge'), taskIds: z.array(taskRef), merged: made, handle }),
-    z.object({ op: z.literal('split'), taskId: taskRef, parts: z.array(made), handle }),
-    z.object({ op: z.literal('rearm'), taskId: taskRef, changes: patch.optional() }),
+    z.object({ op: z.literal('remove'), taskId: opTaskRef }),
+    z.object({ op: z.literal('reorder'), taskIds: z.array(opTaskRef) }),
+    z.object({ op: z.literal('merge'), taskIds: z.array(opTaskRef), merged: made, handle }),
+    z.object({ op: z.literal('split'), taskId: opTaskRef, parts: z.array(made), handle }),
+    z.object({ op: z.literal('rearm'), taskId: opTaskRef, changes: patch.optional() }),
   ]);
 }
 

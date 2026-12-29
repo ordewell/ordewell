@@ -98,7 +98,6 @@ function bringsMost(one: Brings | null, other: Brings | null): Brings | null {
 
 /** A pause the wake-up rate guard began. */
 export interface GuardPause {
-  since: number;
   until: number;
   /** The ceiling on all turns began it, so one question of each task opens a turn in it, and not every question, and no more of them than the ceiling. */
   ceiling?: true;
@@ -117,9 +116,10 @@ export interface SupervisorHost {
    * turn, and waits with the saved inputs while the session stays as loaded
    * (ADR-0029). `tasks` are the tasks it is wholly about, absent when any of it
    * is about the run. `asks` are those whose waiting question it carries,
-   * and `shows` the waits whose words it says whole.
+   * `shows` the waits whose words it says whole, and `reminds` those it tells
+   * of again as still waiting.
    */
-  deliver(digest: string, report?: TurnAuthority, idle?: true, tasks?: readonly string[], asks?: readonly string[], shows?: readonly string[]): Promise<unknown>;
+  deliver(digest: string, report?: TurnAuthority, idle?: true, tasks?: readonly string[], asks?: readonly string[], shows?: readonly string[], reminds?: readonly string[]): Promise<unknown>;
   /** Start whatever planner turn is now due. */
   pump(): void;
   /** Save what the supervisor gathered: a restart must still deliver a debounced batch (ADR-0029). */
@@ -336,11 +336,6 @@ export class Supervisor {
     return this.pause?.until;
   }
 
-  /** When that pause began. */
-  get pausedSince(): number | undefined {
-    return this.pause?.since;
-  }
-
   /** Something is gathered that a wake-up will deliver by itself, with a turn behind it: an alert that points to no trouble waits for another reason. */
   get wakeOwed(): boolean {
     return this.watching && this.policy.snapshot().attention.some((e) => !isCalmAlert(e));
@@ -354,6 +349,14 @@ export class Supervisor {
   /** Something that happened to the task, more than word that it gets on, is gathered and not yet delivered, so no turn under way was told of it. */
   gathered(taskId: string): boolean {
     return this.policy.snapshot().attention.some((e) => !isCalmAlert(e) && (e.taskId === taskId || e.taskIds?.includes(taskId)));
+  }
+
+  /**
+   * What is gathered tells of the task again as one still waiting. Other news
+   * of it does not: a turn woken for that is not told of a question it left.
+   */
+  remindsOf(taskId: string): boolean {
+    return remindedIn(this.policy.snapshot().attention).includes(taskId);
   }
 
   /**
@@ -462,7 +465,7 @@ export class Supervisor {
       wakeUps: [...this.wakeUps],
       turns: [...this.turns],
       ...(this.trips > 0 ? { trips: this.trips } : {}),
-      ...(pause ? { pause: { since: pause.since, until: pause.until, ...(pause.ceiling ? { ceiling: true as const } : {}), opened: [...pause.opened] } } : {}),
+      ...(pause ? { pause: { until: pause.until, ...(pause.ceiling ? { ceiling: true as const } : {}), opened: [...pause.opened] } } : {}),
       ...(this.stopped ? { stopped: true } : {}),
     };
   }
@@ -861,7 +864,7 @@ export class Supervisor {
     this.trips += 1;
     const pauseMs = runawayPauseMs(this.trips);
     this.endPause();
-    this.beginPause({ since: now, until: now + pauseMs, ...(ceiling ? { ceiling } : {}), opened: [] });
+    this.beginPause({ until: now + pauseMs, ...(ceiling ? { ceiling } : {}), opened: [] });
     const span = `${counted.length} times in ${minutes < 120 ? `${minutes} minute${minutes === 1 ? '' : 's'}` : `${Math.round(minutes / 60)} hours`}`;
     this.host.paused(`woke ${span} with ${ceiling ? '' : 'nothing new to answer and '}no task passing in between`, pauseMs, own.filter((e) => !this.opensInPause(e)), ceiling);
     return true;
@@ -918,9 +921,10 @@ export class Supervisor {
       const asked = own.some((e) => e.kind === 'task_report') ? 'supervisor' : undefined;
       const text = digest({ attention: own, sinceLast: batch.sinceLast });
       const tasks = tasksOf(own);
+      const reminds = remindedIn(own);
       const asks = own.flatMap((e) => (e.kind === 'waiting_input' && e.taskId !== undefined ? [e.taskId] : []));
       if (this.idle(own)) void this.host.deliver(text, undefined, true, tasks).catch(() => {});
-      else void this.host.deliver(text, asked, undefined, tasks, ...(shows.length > 0 ? [asks, shows] : asks.length > 0 ? [asks] : [])).then(() => false, (err: unknown) => err instanceof PlannerTurnStoppedError).then((stopped) => {
+      else void this.host.deliver(text, asked, undefined, tasks, ...(reminds.length > 0 ? [asks.length + shows.length > 0 ? asks : undefined, shows, reminds] : shows.length > 0 ? [asks, shows] : asks.length > 0 ? [asks] : [])).then(() => false, (err: unknown) => err instanceof PlannerTurnStoppedError).then((stopped) => {
         if (runEnd) this.runEndPending = false;
         this.host.wakeUpEnded(tasks, runEnd, stopped);
       });
@@ -934,6 +938,11 @@ export class Supervisor {
       });
     }
   }
+}
+
+/** The tasks these events tell of again, as ones left waiting or failed. */
+function remindedIn(events: readonly RunEvent[]): string[] {
+  return events.flatMap((e) => (e.kind === 'failure_standing' || e.kind === 'run_held' ? e.taskIds ?? (e.taskId === undefined ? [] : [e.taskId]) : []));
 }
 
 /**

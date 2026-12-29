@@ -2,6 +2,7 @@ import type { GlobalRunSettings } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { hasFlag, positionals } from '../utils';
 import {
+  perTokenLine, perTokenRunners,
   ACT_RISK, AUTORUN_RISK, DELEGATION_RISK, DEPTH_LIMIT, NO_LIMIT_WORD, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, PLANNED_WITH_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, taskConnectorsSummary, automergeSummary, autorunSummary, delegationDepthSummary, delegationSummary, limitHint, limitLine, limitRefusal, parseCount, parseDelegation, parseSwitch, subplannerLimit, supervisorSummary, trailerSummary, turnSubplannersOn,
 } from '@ordewell/core';
 import { connect, fail } from './shared';
@@ -168,7 +169,8 @@ export async function handleDelegation(subArgs: string[], injectedApi?: ApiClien
       console.log(delegationJson(settings.run));
       return;
     }
-    console.log([delegationSummary(settings.run), ...delegationLines(settings.run)].join('\n'));
+    const billed = perTokenRunners((await api.getRunners(undefined, { cached: true })).runners);
+    console.log([delegationSummary(settings.run), ...delegationLines(settings.run), ...(billed.length > 0 ? [`  ${perTokenLine(billed.map((r) => r.name))}`] : [])].join('\n'));
     // It holds while delegation is on and is kept while it is off (ADR-0055 D19).
     console.log(delegationDepthSummary(settings.run));
     console.log(`  ${DELEGATION_USAGE}`);

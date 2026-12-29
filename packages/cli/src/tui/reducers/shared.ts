@@ -115,7 +115,7 @@ export type Effect =
   | { type: 'revertTask'; sessionId: string; taskId: string; seen: string[] }
   | { type: 'addTask'; sessionId: string; title: string; revision?: string }
   /** `/settings`: only the changed values, saved the way their headless commands save them, then `message` as one notice. */
-  | { type: 'saveSettings'; run: Partial<GlobalRunSettings>; autonomous?: boolean; maxParallel?: number; message: string; sessionId?: string }
+  | { type: 'saveSettings'; run: Partial<GlobalRunSettings>; autonomous?: boolean; maxParallel?: number; traces?: Partial<import('@ordewell/core').TraceSettings>; message: string; sessionId?: string }
   | { type: 'updateTask'; sessionId: string; taskId: string; changes: Record<string, unknown>; message: string; revision?: string }
   | { type: 'removeTask'; sessionId: string; taskId: string; revision?: string }
   /** Reads a structured task's saved log (ADR-0018, P1) so its view opens with its history. `rootId`: the session is a child plan, read through this root. */
@@ -178,6 +178,7 @@ export type Effect =
   | { type: 'firstRunFeedback' }
   /** A run's work was merged: say the hint to `ordewell report` if this workspace has not heard it. */
   | { type: 'shareHint' }
+  | { type: 'subplannerNote'; runners: string[]; message: string }
   /** Opens a page in the browser: only ever because the person typed the command that names it. */
   | { type: 'openLink'; url: string }
   /** Asks the daemon whether a run is live before the TUI quits. */

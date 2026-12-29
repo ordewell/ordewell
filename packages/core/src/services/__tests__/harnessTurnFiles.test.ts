@@ -195,6 +195,7 @@ describe('ACP', () => {
       modelDiscovery: { method: 'hardcoded', models: [] },
       modes: [{ id: 'ask', label: 'Ask', description: 'Asks before it acts.', safe: true }],
     } as unknown as RunnerManifest,
+    limits: { messages: [], none: 'A fake agent has no limits.' },
     args: ['--acp'],
     ordewellTool: () => null,
     instructions: { kind: 'prompt' },

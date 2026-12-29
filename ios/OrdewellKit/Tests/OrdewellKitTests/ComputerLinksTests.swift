@@ -122,7 +122,7 @@ struct ComputerLinksTests {
         let links = links()
         var invite = relay.showCode()
         invite.secret = Base64URL.encode(Data(repeating: 7, count: 32))
-        await sleeps.passDeadlines(1)
+        await sleeps.passDeadlines { [computer] in computer.unanswered }
         await #expect(throws: PairingError.noAnswer) { try await links.pair(invite, name: "Mac", phoneName: "iPhone", gated: false) }
         #expect(store.computers.isEmpty && computer.listed.isEmpty)
     }
@@ -220,10 +220,10 @@ struct ComputerLinksTests {
     @Test func aComputerThatDoesNotAnswerIsNotCalledConnected() async throws {
         let (links, paired) = try await paired()
         computer.silent = true
-        await sleeps.passDeadlines(100)
+        await sleeps.passDeadlines { [computer] in computer.unanswered }
         links.networkChanged()
         #expect(await waitUntil { links.state(of: paired) == .notAnswering })
-        await sleeps.passDeadlines(0)
+        await sleeps.holdDeadlines()
         computer.silent = false
         #expect(await waitUntil { links.state(of: paired) == .connected })
         links.setActive(false)

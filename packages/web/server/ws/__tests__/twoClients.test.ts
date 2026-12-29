@@ -236,8 +236,8 @@ describe('a settings change on one client', () => {
     await answered(planner, session, 'hello');
     expect((await read()).delegationPending).toBeUndefined();
 
-    const written = await app.request('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run: { delegationTokens: 5_000_000 }, sessionId: ID }) });
-    expect(await written.json()).toMatchObject({ delegationPending: true, run: { delegationTokens: 5_000_000 } });
+    const written = await app.request('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run: { delegationTokens: 0 }, sessionId: ID }) });
+    expect(await written.json()).toMatchObject({ delegationPending: true, run: { delegationTokens: 0 } });
     await vi.waitFor(() => expect([laptop.count('settings_changed'), desktop.count('settings_changed')]).toEqual([1, 1]));
 
     await answered(planner, session, 'split it');
@@ -249,7 +249,7 @@ describe('a settings change on one client', () => {
     const { app, session, planner } = await daemon();
     await answered(planner, session, 'hello');
     await app.request('/api/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run: { delegationTokens: 5_000_000 } }) });
-    expect(session.runSettings().delegationTokens).toBe(0);
+    expect(session.runSettings().delegationTokens).toBe(200_000_000);
     expect(session.delegationPending).toBe(false);
   });
 

@@ -156,6 +156,22 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(porcelain(workspace)).toEqual([' D b.txt', '?? moved.txt']);
     });
 
+    // Bug: the old name reached the actions cut short, and git refused to stage a file it does not know.
+    it('stages, and discards, every unstaged change with a rename marked with `git add -N` among them', async () => {
+      const rename = async () => {
+        fs.renameSync(path.join(workspace, 'b.txt'), path.join(workspace, 'moved.txt'));
+        git(workspace, 'add', '-N', 'moved.txt');
+        return (await reader.status(at())).unstaged.map((change) => change.path);
+      };
+      await userGit().stage(at(), { paths: await rename() });
+      expect(porcelain(workspace)).toEqual(['R  b.txt -> moved.txt']);
+      git(workspace, 'reset', '-q', '--hard');
+      const files = await rename();
+      await userGit().discard(at(), { paths: files, confirm: { files } });
+      expect(porcelain(workspace)).toEqual([]);
+      expect(fs.readFileSync(path.join(workspace, 'b.txt'), 'utf8')).toBe('b\n');
+    });
+
     it('stages and unstages one hunk of a file', async () => {
       const lines = Array.from({ length: 20 }, (_, i) => `line ${i}`);
       write(workspace, { 'long.txt': `${lines.join('\n')}\n` });
@@ -212,6 +228,19 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(git(workspace, 'show', ':a.txt')).toBe(before);
       await userGit().discard(at(), { hunks: patch, confirm: { files: ['a.txt'] } });
       expect(fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8')).toBe(before);
+    });
+
+    it.each(['fix', 'error'])('stages and discards trailing blanks as shown with apply.whitespace=%s', async (policy) => {
+      git(workspace, 'config', 'core.autocrlf', 'false');
+      git(workspace, 'config', 'apply.whitespace', policy);
+      write(workspace, { 'a.txt': 'a  \n' });
+      await userGit().stage(at(), { hunks: (await reader.diff(at(), { kind: 'unstaged', path: 'a.txt' })).patch });
+      expect(git(workspace, 'show', ':a.txt')).toBe('a  \n');
+
+      git(workspace, 'commit', '-q', '-m', 'blanks');
+      write(workspace, { 'a.txt': 'a\n' });
+      await userGit().discard(at(), { hunks: (await reader.diff(at(), { kind: 'unstaged', path: 'a.txt' })).patch, confirm: { files: ['a.txt'] } });
+      expect(fs.readFileSync(path.join(workspace, 'a.txt'), 'utf8')).toBe('a  \n');
     });
 
     it('refuses a hunk naming a path a person may not touch', async () => {

@@ -1,4 +1,5 @@
 import { discoveryExec } from './discoveryExec';
+import { mayBillPerToken } from './runnerBilling';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import { inProcessProvider, runnerCommand, type RunnerManifest } from '../plugins/types';
 import type { AiProvider } from '../interfaces/IConfig';
@@ -89,7 +90,9 @@ function timedOut(err: unknown): boolean {
   return typeof err === 'object' && err !== null && Reflect.get(err, 'killed') === true;
 }
 
-export interface RunnerUsability { usable: boolean; reason?: string; auth?: RunnerAuth; version?: string }
+export interface RunnerUsability { usable: boolean; reason?: string; auth?: RunnerAuth; version?: string;
+  /** What it uses may be billed per token (`mayBillPerToken`); absent where it is not, or nobody knows. */
+  perToken?: true }
 
 /** Why an in-process runner cannot start: what configures its provider is unset. */
 function unconfiguredReason(manifest: RunnerManifest): string {
@@ -104,8 +107,9 @@ function unconfiguredReason(manifest: RunnerManifest): string {
  */
 function withWaysIn(recorded: RunnerAuth | undefined, probed: RunnerAuth): RunnerAuth {
   if (!recorded) return probed;
-  if (recorded.signIn || !probed.signIn) return recorded;
-  return { ...recorded, signIn: probed.signIn, ...(probed.loginCommand ? { loginCommand: probed.loginCommand } : {}) };
+  const billing = recorded.state === 'signed-in' ? recorded.billing ?? probed.billing : undefined;
+  if (recorded.signIn || !probed.signIn) return billing ? { ...recorded, billing } : recorded;
+  return { ...recorded, ...(billing ? { billing } : {}), signIn: probed.signIn, ...(probed.loginCommand ? { loginCommand: probed.loginCommand } : {}) };
 }
 
 export class RunnerInstallation {
@@ -318,7 +322,7 @@ export class RunnerInstallation {
     const command = runnerCommand(manifest);
     if (command === undefined) {
       if (!(await this.isInstalled(runner))) return { usable: false, reason: unconfiguredReason(manifest) };
-      return { usable: true, auth: this.inProcessAuth(runner) };
+      return { usable: true, auth: this.inProcessAuth(runner), ...(await this.perToken(runner, manifest)) };
     }
     if (!(await this.isInstalled(runner))) {
       return { usable: false, reason: `${command} is not installed or is not on PATH.` };
@@ -343,7 +347,12 @@ export class RunnerInstallation {
           `Reinstall with the CLI's own installer, or add its install directory to PATH.`,
       };
     }
-    return { usable: true, auth: await this.authFor(runner, manifest), ...(version ? { version } : {}) };
+    const auth = await this.authFor(runner, manifest);
+    return { usable: true, auth, ...(version ? { version } : {}), ...(await this.perToken(runner, manifest, auth)) };
+  }
+
+  private async perToken(runner: string, manifest: RunnerManifest, auth?: RunnerAuth): Promise<{ perToken?: true }> {
+    return mayBillPerToken(runner, withAccountEnv(manifest, await this.providerEnv()), auth) ? { perToken: true } : {};
   }
 
   /**
@@ -419,19 +428,19 @@ export class RunnerInstallation {
     return this.runnerUsability(runner);
   }
 
-  /**
-   * Whether the provider is configured in the host's environment under the
-   * workspace's, with what the host holds for the runner over both, as a
-   * start would read it.
-   */
-  private async providerConfigured(provider: AiProvider): Promise<boolean> {
+  /** The host's environment under the workspace's, with what the host holds for a runner over both, as a start would read it. */
+  private async providerEnv(): Promise<Record<string, string | undefined>> {
     let env: Record<string, string | undefined>;
     try {
       env = { ...process.env, ...(await this.env(this.workspace())) };
     } catch {
       env = { ...process.env };
     }
-    return vendorConfiguredIn(withHostCredentials(env), provider);
+    return withHostCredentials(env);
+  }
+
+  private async providerConfigured(provider: AiProvider): Promise<boolean> {
+    return vendorConfiguredIn(await this.providerEnv(), provider);
   }
 
   /**

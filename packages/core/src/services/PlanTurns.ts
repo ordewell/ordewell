@@ -44,6 +44,8 @@ export interface PlanTurnInput {
   asks?: readonly string[];
   /** The waits a supervisor input says whole; see {@link PendingPlanTurn.shows}. */
   shows?: readonly string[];
+  /** The tasks a supervisor input tells of again as still waiting; see {@link PendingPlanTurn.reminds}. */
+  reminds?: readonly string[];
   /** A wake-up of what a load gave back: nothing new happened, so while the session stays as loaded it waits with the saved inputs (ADR-0029). */
   idle?: true;
   /** Goes with the next turn and opens none: a line Ordewell owes, which is no reason to wake a model (ADR-0057 R6). */
@@ -143,6 +145,8 @@ export interface PlanTurnsHost {
   wakeUpsRefused?(err: unknown): void;
   /** The runner the planner runs as now, whose account a usage limit belongs to; null when it is not a coding agent. */
   plannerRunner(): RunnerId | null;
+  /** The provider's name, for a planner that is not a coding agent. */
+  plannerName?(): string;
 }
 
 interface Waiter {
@@ -265,6 +269,7 @@ export class PlanTurns {
     this.resend = new PlannerResend({
       plan: () => host.plan(),
       plannerRunner: () => host.plannerRunner(),
+      plannerName: () => host.plannerName?.() ?? 'Planner',
       due: () => {
         host.announce();
         this.pump();
@@ -685,6 +690,7 @@ export class PlanTurns {
       ...(input.tasks?.length ? { tasks: [...input.tasks] } : {}),
       ...(input.asks?.length ? { asks: [...input.asks] } : {}),
       ...(input.shows?.length ? { shows: [...input.shows] } : {}),
+      ...(input.reminds?.length ? { reminds: [...input.reminds] } : {}),
       ...(stood.length > 0 ? { stood: [...stood] } : {}),
       ...(input.rides ? { rides: true } : {}),
       ...(input.aside ? { aside: input.aside } : {}),
@@ -769,14 +775,13 @@ export class PlanTurns {
    */
   questionStands(taskId: string): 'queued' | 'reading' | 'left' | undefined {
     if (this.host.plan()?.pendingTurns?.some((t) => t.asks?.includes(taskId) && !this.running?.ids.has(t.id))) return 'queued';
-    const taken = this.questionsTaken.get(taskId);
-    if (taken === undefined) return undefined;
-    return this.running?.startedAt === taken ? 'reading' : 'left';
+    if (this.running?.batch.some((t) => t.asks?.includes(taskId))) return 'reading';
+    return this.questionsTaken.has(taskId) ? 'left' : undefined;
   }
 
-  /** A run update about this task waits for a turn, or is in the one under way. */
-  waitsFor(taskId: string): boolean {
-    return this.host.plan()?.pendingTurns?.some((t) => t.source === 'supervisor' && !t.rides && t.tasks?.includes(taskId)) ?? false;
+  /** An input that tells of this task again as still waiting has a turn to come, or is in the one under way. */
+  remindsOf(taskId: string): boolean {
+    return [...(this.host.plan()?.pendingTurns ?? []), ...(this.running?.batch ?? [])].some((t) => !t.rides && t.reminds?.includes(taskId));
   }
 
   /**

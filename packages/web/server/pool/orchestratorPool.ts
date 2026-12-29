@@ -5,6 +5,7 @@ import { resolve, sep } from 'path';
 import { WebSocket } from 'ws';
 import {
   AccountLimitMonitor,
+  traceSettings,
   accountEnv,
   accountSignIn,
   accountRunnerLabel,
@@ -398,6 +399,8 @@ export class OrchestratorPool {
    * waited (ADR-0040).
    */
   private readonly plannerChanges = new PlannerChangeApplier();
+  /** The first messages of {@link startPlanning} that arrived and whose turns have not ended, from before their sessions are registered. */
+  private readonly opening = new Set<{ sessionId: string; workspace: string }>();
   /** The sessions a phone is starting now ({@link startOnce}). */
   private readonly startingOnce = new Set<string>();
   private projectsSeen: { at: number; folders: ReadonlySet<string> } = { at: 0, folders: new Set() };
@@ -995,6 +998,11 @@ export class OrchestratorPool {
   /** Whether the session open under this id is this workspace's: only then do the id's live accessors speak for it. */
   holds(sessionId: string, workspace: string): boolean { return this.heldHere(sessionId, workspace) !== undefined; }
 
+  /** Whether a session's first message arrived and still waits, for its planner to be found or asked: no plan is made or saved yet, so a load finds none. */
+  isOpening(sessionId: string, workspace: string): boolean {
+    return [...this.opening].some((first) => first.sessionId === sessionId && sameWorkspace(first.workspace, workspace)) && !this.heldHere(sessionId, workspace)?.planState;
+  }
+
   /** Whether the session open under this id is another workspace's: what the id's live accessors say is not this workspace's to read or act on. */
   heldElsewhere(sessionId: string, workspace: string): boolean { return this.sessions.has(sessionId) && !this.holds(sessionId, workspace); }
 
@@ -1403,6 +1411,7 @@ export class OrchestratorPool {
       // is reported the way the next plan will read it (ADR-0001, ADR-0030).
       autonomousMode: this.settingsService.autonomousMode(),
       maxParallel: config.maxParallelSessions,
+      traces: config.traces,
       modelAllowlist: userSettings.modelAllowlist,
       // The model remembered per planner backend (this task), so a surface can
       // render what's remembered without a second round-trip.
@@ -1681,6 +1690,8 @@ export class OrchestratorPool {
         // Parallel tasks too (ADR-0030); the default planner choice is saved
         // where the default moves (`defaultStore`).
         if (envChanges.ORDEWELL_MAX_PARALLEL !== undefined) this.saveChoices({ ORDEWELL_MAX_PARALLEL: envChanges.ORDEWELL_MAX_PARALLEL });
+        const traces = Object.entries(envChanges).filter(([key]) => key.startsWith('ORDEWELL_TRACES'));
+        if (traces.length) this.saveChoices(Object.fromEntries(traces));
       }
       // The scheduler reads the limit on every tick, but a raised one would
       // only be seen at the next verdict; the runs waiting for a slot start now.
@@ -1871,6 +1882,10 @@ export class OrchestratorPool {
     };
   }
 
+  knowsRunner(id: string): boolean {
+    return this.registry.getManifest(id) !== undefined;
+  }
+
   getRunnerState(workspace?: string): { enabledRunners: RunnerId[]; orchestratorModel: string } {
     const config = this.plannerConfig(undefined, workspace);
     return { enabledRunners: config.enabledRunners, orchestratorModel: config.orchestratorModel };
@@ -2023,7 +2038,7 @@ export class OrchestratorPool {
     const listed = runners.flatMap((p): RunnersResponse['runners'] => {
       const usability = judged.get(p.manifest.name);
       if (!usability) return [];
-      const { usable, reason, auth, version } = usability;
+      const { usable, reason, auth, version, perToken } = usability;
       const provider = inProcessProvider(p.manifest);
       return [{
         id: p.manifest.name,
@@ -2038,6 +2053,7 @@ export class OrchestratorPool {
         plans: runnerPlans(p.manifest.name),
         ...(p.manifest.account ? { account: { runner: p.manifest.account.runner, id: p.manifest.account.id, runnerId: p.manifest.name, label: p.manifest.account.label } } : {}),
         ...(provider ? { provider } : {}),
+        ...(perToken ? { perToken } : {}),
       }];
     });
     return { runners: listed, pending: runners.map((p) => p.manifest.name).filter((id) => !judged.has(id)) };
@@ -2362,9 +2378,15 @@ export class OrchestratorPool {
     // Another workspace's open under the id is refused as such first; one held here is this conversation's own, its goal sent again before the opening answered.
     if (!this.live(sessionId, workspace) && hasSavedSession(sessionId, workspace)) throw new SessionExistsError(sessionId);
     const { planner, inheritedPlanner, enabledRunners, ...planning } = options ?? {};
-    const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride, { ...(planner ? { planner } : {}), ...(inheritedPlanner ? { inheritedPlanner } : {}), ...(enabledRunners ? { enabledRunners } : {}) });
-    const session = opening instanceof Promise ? await opening : opening;
-    return this.firstTurn(sessionId, session, () => session.startPlanning(goal, runners, planning));
+    const first = { sessionId, workspace };
+    this.opening.add(first);
+    try {
+      const opening = this.openPlanningSession(sessionId, runners, workspace, modelOverride, { ...(planner ? { planner } : {}), ...(inheritedPlanner ? { inheritedPlanner } : {}), ...(enabledRunners ? { enabledRunners } : {}) });
+      const session = opening instanceof Promise ? await opening : opening;
+      return await this.firstTurn(sessionId, session, () => session.startPlanning(goal, runners, planning));
+    } finally {
+      this.opening.delete(first);
+    }
   }
 
   /**
@@ -2754,7 +2776,13 @@ function ownRun(sessionId: string, workspace: string): { run: IsolationRun; plan
 /** A write's `env`, split into what may reach `process.env` and what may not. */
 function admittedEnv(changes: Record<string, unknown>): ReturnType<typeof admitSettingsEnv> | undefined {
   const raw = changes.env;
-  return raw && typeof raw === 'object' && !Array.isArray(raw) ? admitSettingsEnv(raw as Record<string, unknown>) : undefined;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+  const admission = admitSettingsEnv(raw as Record<string, unknown>);
+  const { ORDEWELL_TRACES: enabled, ORDEWELL_TRACES_PORT: port, ORDEWELL_TRACES_PATH: path } = admission.accepted;
+  if (enabled !== undefined && enabled !== 'true' && enabled !== 'false') throw new Error('Use true or false for ORDEWELL_TRACES.');
+  const traces = traceSettings(enabled === 'true', port ? Number(port) : undefined, path);
+  if (typeof traces === 'string') throw new Error(traces);
+  return admission;
 }
 
 /**

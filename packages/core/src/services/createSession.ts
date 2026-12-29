@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import * as path from 'path';
 import { resolveHandoffReferences } from './handoffReferences';
 import { readSavedPatch } from './taskDiffRead';
+import { traceRun } from '../telemetry/trace';
 import { afterAllReader } from './AfterAll';
 import { savedPatchOf } from '../models/Handoff';
 import { createAiService, type IAiService } from './AiService';
@@ -67,7 +68,7 @@ import { PlannerReadLimit, plannerReadLimitOf } from './plannerReadLimit';
 import { sharedWebResponseCache, type WebResponseCache } from './WebResponseCache';
 import { sharedSearchBackends } from './searchBackend';
 import { WEB_SEARCH_KEY_ENV } from './webSearchEnv';
-import { PROVIDER_PRIORITY, runnerForProvider } from './ProviderRegistry';
+import { PROVIDER_LABEL, PROVIDER_PRIORITY, runnerForProvider } from './ProviderRegistry';
 import { RUNNER_LABELS } from './runnerCatalog';
 import { VENDORS } from './apiProviders';
 import type { HeldValue } from '../utils/redactSecrets';
@@ -91,6 +92,7 @@ import { digestTaskLog, type TaskLogEvent } from '../models/TaskLog';
 import { TaskLogRecorder } from './TaskLogRecorder';
 import { ScriptRunner, type ScriptRunnerDeps } from './ScriptRunner';
 import { rewrittenScripts } from '../models/ScriptTask';
+import { outgrownTasks } from './outgrownTasks';
 import { taskRefOf } from './TaskRefs';
 import type { SpendReading } from './SpendNews';
 import { heldBehindRefusal } from './modeRefusal';
@@ -134,7 +136,7 @@ import type { IsolationRunController } from './IsolationRunController';
 import { PlanEditor, type PlanEditRevision, type TaskEditOptions } from './PlanEditor';
 import { cardEditPatch, type CardEdit } from './CardEdit';
 import { cardEditNeedsUnstarted, runHoldsEditors } from '../taskRow';
-import type { PlannerDelegation, SubplannerBrief } from './PlanPrompts';
+import { plannerRules, type PlannerDelegation, type PlannerRules, type SubplannerBrief } from './PlanPrompts';
 import { PlanEditError } from './PlanEditError';
 import type { RunnerRegistry } from '../plugins/RunnerRegistry';
 import { ExecutionCommands, mergeStopped, type CommandOutcome, type ExecutionCommand, type ExecutionHost } from './ExecutionCommands';
@@ -591,6 +593,7 @@ export function createSession(deps: SessionDeps): Session {
     ...position.run(),
     ...(execution ? { execution } : {}),
     startRefused: (why) => session.startRefused(why),
+    addBranchRepair: (draft) => session.addBranchRepair(draft),
     autonomous: () => position.autonomous(deps.config.autonomousMode),
     inheritedProtectedPaths: () => position.inheritedProtectedPaths(),
     startUnsealed: (task) => position.startUnsealed(task),
@@ -885,6 +888,8 @@ export class Session {
   private readonly config: IConfig;
   private readonly catalog: SessionCatalog;
   private plan: LegacyPlanState | null = null;
+  private trace: ReturnType<typeof traceRun>;
+  private parentTask?: import('../telemetry/protobuf').Ref;
   private goal = '';
   /** The code root: what its planner and runners read and git works in. See {@link stateRoot} for Ordewell's own files. */
   private workspace: string;
@@ -998,6 +1003,7 @@ export class Session {
   private readonly planChanges = new PlanChangeCheck({ ...this.changeScope(() => this.guardedEditor()), child: () => this.position.heldAuthority() });
   private readonly plannerTools: PlannerToolHandler = plannerToolHandler({
     skills: () => this.workspaceSkills().listSkills(),
+    rules: () => this.ownRules(),
     turnId: () => this.conversation.currentTurnId,
     recordSkillLoad: (skill) => this.conversation.recordPlannerSkill(skill),
     liveCatalog: (runners) => this.liveCatalog(runners),
@@ -1009,6 +1015,7 @@ export class Session {
     planRefused: (turn) => this.conversation.toolWakeUpRefusal(turn, 'plan'),
     submitPlan: (tasks, turn) => this.submitPlanFromTool(tasks, turn),
     unread: () => this.position.answersToParent,
+    firstInAnswer: (text) => this.conversation.firstInAnswer(text),
     editPlan: (ops, turn) => this.editPlanFromTool(ops, turn),
     record: (change, turn) => this.conversation.recordFromTool(change, turn),
     decisionRecord: () => this.planState?.decisionRecord ?? [],
@@ -1142,6 +1149,7 @@ export class Session {
       },
       delegationSetting: () => this.delegationSetting(),
       delegationTold: parts.onDelegationTold,
+      rules: () => this.ownRules().map(({ name }) => name),
       tasks: () => this.store.planTasks,
       numbers: () => this.store.numbers,
       // Before plan approval, only research has start rules to explain (ADR-0037 R4).
@@ -1279,6 +1287,7 @@ export class Session {
       notice: (message) => this.notice('error', message),
       wakeUpsRefused: (err) => this.supervision.wakeUpsRefused(err),
       plannerRunner: () => runnerForProvider(this.config.aiProvider),
+      plannerName: () => PROVIDER_LABEL[this.config.aiProvider] ?? 'Planner',
     });
 
     this.supervision = new RunSupervision({
@@ -1328,7 +1337,8 @@ export class Session {
       landedPaths: (taskId) => this.runs.changedPaths(taskId),
       nodes: () => this.funds.tree?.openingsOf(this.funds.path) ?? [this.funds.path],
       // Async so a failed save rejects, as a turn's failure does: the input already waits on the plan, and a Stop that took must not throw.
-      deliver: async (digest, report, idle, tasks, asks, shows) => this.turns.enqueue({ source: 'supervisor', text: digest, ...(report ? { report } : {}), ...(idle ? { idle } : {}), ...(tasks ? { tasks } : {}), ...(asks ? { asks } : {}), ...(shows ? { shows } : {}), ...(this.funds.workStopped() && !asks && !report ? { rides: true } : {}) }),
+      deliver: async (digest, report, idle, tasks, asks, shows, reminds) => this.turns.enqueue({ source: 'supervisor', text: digest, ...(report ? { report } : {}), ...(idle ? { idle } : {}), ...(tasks ? { tasks } : {}), ...(asks ? { asks } : {}), ...(shows ? { shows } : {}), ...(reminds ? { reminds } : {}), ...(this.funds.workStopped() && !asks && !report ? { rides: true } : {}) }),
+      pauseEnded: () => this.orchestrator.restartQuestionTime((taskId) => this.supervision.gatheredToTell(taskId)),
       pump: () => this.turns.pump(),
       restartPlanner: () => this.backend.current().restart?.(),
       abandonTurn: () => this.conversation.abandonHungTurn(),
@@ -1466,7 +1476,7 @@ export class Session {
   /** What a merge says of the first-run feedback notice: nothing while the run goes on, whose end says it (ADR-0075). */
   private mergeFeedback(result: IsolationMergeResult, endFollows = false): { feedbackDue?: true } {
     const over = !endFollows && !this.orchestrator.activity.advancesOnItsOwn && !this.supervision.endUnsettled;
-    return result.outcome === 'merged' && over && this.feedbackDue() ? { feedbackDue: true } : {};
+    return result.outcome === 'merged' && !result.nothing && over && this.feedbackDue() ? { feedbackDue: true } : {};
   }
 
   /** Whether the run as it stands, ended, is one to show the first-run feedback notice at (ADR-0075). */
@@ -1906,6 +1916,11 @@ export class Session {
     return this.delegationOffered && this.authority.depth === 0 && this.userRunSettings().delegationTokens === 0 && this.holdsDelegated;
   }
 
+  /** Ordewell's own rules its planner may load: also the one that keeps a delegated task it may write no more of. */
+  private ownRules(): PlannerRules[] {
+    return plannerRules({ below: this.position.brief !== undefined, delegates: this.delegates || this.delegatesNoMore });
+  }
+
   /**
    * The user's Subplanners setting as a planner is told it when its
    * conversation opens (ADR-0055 D21): the switch, and while it is on the
@@ -2268,6 +2283,7 @@ export class Session {
       },
       child: (spec) => {
         const child = this.childSession(spec);
+        child.parentTask = this.trace?.task(spec.task.id);
         return {
           load: (plan, goal) => child.loadPlan(plan, goal, spec.cwd, { sessionId: spec.placement.sessionId }),
           asNode: (task, mandate) => child.seat.asNode(task, mandate),
@@ -2531,6 +2547,11 @@ export class Session {
     const relay = this.events.observer(() => this.plan);
     return this.saves.observe({
       ...relay,
+      onAttemptStep: step => this.trace?.step(step),
+      onRunEnded: ({ stopped, woundDown }) => {
+        void this.trace?.end(stopped, woundDown);
+        this.trace = undefined;
+      },
       onRunStarted: () => {
         if (this.plan) this.announcePlan();
       },
@@ -2539,7 +2560,7 @@ export class Session {
         const taskId = trigger.kind === 'gate' ? trigger.taskId : undefined;
         // Saved either way: the run record changed with the merge.
         this.mutatePlan(() => {
-          if (result.outcome === 'merged') {
+          if (result.outcome === 'merged' && !result.nothing) {
             this.conversation.append('assistant', taskId === undefined
               ? 'Ordewell setting: auto-merged at the end of the run'
               : `Ordewell setting: auto-merged for task ${this.store.get(taskId)?.order ?? taskId}`, { kind: 'system', actor: 'Ordewell setting' });
@@ -2548,11 +2569,12 @@ export class Session {
         });
         this.broadcast({ type: 'isolation_merge', result, trigger, ...this.mergeFeedback(result, endFollows) });
         // No confirmation was asked of an automatic merge, so the trailer is disclosed beside it (ADR-0030).
-        if (result.outcome === 'merged' && claimTrailerDisclosure({ trailerOn: this.plannedWithTrailer() })) this.notice('info', TRAILER_DISCLOSURE);
+        if (result.outcome === 'merged' && !result.nothing && claimTrailerDisclosure({ trailerOn: this.plannedWithTrailer() })) this.notice('info', TRAILER_DISCLOSURE);
         this.announceClosed();
         // One the user's checkout alone stopped is looked at again by itself: nothing for the supervisor to do.
         if (result.outcome !== 'merged' && !waitedOut) this.supervision.observe({ kind: 'auto_merge_stopped', ...(taskId === undefined ? {} : { taskId }), detail: mergeStopped(result) });
       },
+      onTookIn: (took) => this.conversation.tellTookIn(took),
       onAutoMergeHeld: ({ taskId, holders }) => {
         this.supervision.observe({ kind: 'auto_merge_held', taskId, taskIds: [...holders] });
       },
@@ -2593,6 +2615,7 @@ export class Session {
       },
     }, {
       onRunStarted: ({ origin }) => {
+        if (this.plan) this.trace = traceRun(this.config.traces, this.sessionId, this.store, this.parentTask);
         if (this.plan) this.supervision.runStarted(origin);
       },
       onTaskSettled: ({ taskId }) => {
@@ -3581,12 +3604,12 @@ export class Session {
     // Below the root nobody presses Execute on what an edit adds, so it starts as a submitted plan does (ADR-0056 M7).
     if (how === 'edit' && this.position.answersToParent && this.addsTasks(before, coerced)) this.turnEffects.landed('commit', this.orchestrator.admittedNow());
     this.supervision.edited(before, coerced, this.guardedEditor() !== undefined);
-    // Consent is to a body (ADR-0035): a script that will run something else
-    // than what was approved waits for approval again, read before any rule
-    // below approves what this edit wrote.
-    const rewritten = rewrittenScripts(before, coerced);
+    // Consent is to a task as it would have run (ADR-0035): a script that will run
+    // something else, or a task that may now do more, waits for approval again,
+    // read before any rule below approves what this edit wrote.
+    const past = [...rewrittenScripts(before, coerced), ...outgrownTasks(before, coerced, this.catalog.edit().runnerModes)];
     this.orchestrator.adoptEdit(coerced, runners, numbers);
-    this.record.withdraw([...rewritten, ...this.commands.newlyHeld(before, coerced)]);
+    this.record.withdraw([...past, ...this.commands.newlyHeld(before, coerced)]);
     // Once they are in the plan: approval is only ever of a task the plan holds.
     if (bySupervisor) this.record.approve(this.commands.unheld(added));
     // With autorun on the user said they need not approve what the planner writes; read as it lands, so turning it off first holds the task.
@@ -3971,6 +3994,11 @@ export class Session {
     if (this.orchestrator.isRunning) throw new PlanEditError('The run is still running: stop it first');
   }
 
+  /** See {@link PlanEditor.addBranchRepair}. */
+  addBranchRepair(draft: Partial<Task>): Readonly<Task> | null {
+    return this.editor.addBranchRepair(draft);
+  }
+
   /** Add the task that merges a conflicted task's branch by hand; see {@link PlanEditor.addConflictResolver}. */
   async resolveConflictAsTask(taskId: string): Promise<LegacyPlanState | null> {
     // It adds an approved task and starts it, which the seam's refusal never sees (ADR-0049 L5).
@@ -4016,28 +4044,28 @@ export class Session {
 
   /**
    * This plan's planner answers the task's question, or will. Read off the
-   * question and never off how busy the planner is: one a turn read and left
-   * stays a person's through its later turns, and one still unread is the
-   * planner's only if a turn will read it before its deadline. Half-way there
+   * question and never off how busy the planner is, nor off when it read it:
+   * one a turn read and left is a person's through its later turns, once
+   * nothing tells the planner of it again, and one still to be told is the
+   * planner's only if a turn will tell it before its deadline. Half-way there
    * it is a person's too, whatever keeps the planner from it: a full tree, a
-   * long turn, a sign-in. None may end with nobody having seen it.
+   * long turn, a sign-in. None may end with nobody having seen it. Only what the
+   * wake-up guard's pause itself holds waits for its end, and has its time from there.
    */
   private questionWithPlanner(taskId: string): boolean {
+    const gathered = this.supervision.gatheredToTell(taskId);
     const stands = this.supervision.questionGathered(taskId) ? 'queued' : this.turns.questionStands(taskId);
-    const toldAgain = () => this.supervision.gathered(taskId) || this.turns.waitsFor(taskId) || this.supervision.reminderDue(taskId);
-    // Its deadline runs from the pause's end, and this planner goes on by itself then: nobody else is needed for it.
-    // One that was a person's before the pause stays theirs: nothing at its end tells the planner of it again.
-    const { pausedSince } = this.supervision;
-    if (pausedSince !== undefined && stands !== undefined && (stands !== 'left' || (this.turns.questionTakenAt(taskId) ?? 0) >= pausedSince || toldAgain())) return true;
     const deadline = this.orchestrator.attemptReads.checkpointDeadline(taskId);
-    if (deadline?.halfOver) return false;
+    // The pause ends by itself and what it holds goes out then, which nothing else that keeps a planner from a question does.
+    const pauseEnds = gathered ? this.supervision.pausedUntil : undefined;
+    if (pauseEnds === undefined && deadline?.halfOver) return false;
     // Left once, it is told of once more, and only then is it a person's.
-    if (stands === 'left') return toldAgain();
+    if (stands === 'left' && !gathered && !this.turns.remindsOf(taskId) && !this.supervision.reminderDue(taskId)) return false;
     if (stands === 'reading') return true;
     if (this.turns.heldOnContext) return false;
     const reset = this.plan?.plannerResend;
-    const opensAt = reset ? (reset.at === undefined ? Infinity : Date.parse(reset.at)) : this.supervisorAwayUntil;
-    if (opensAt !== undefined) return opensAt <= (deadline?.since ?? Date.now()) + ACT_DECISION_MS;
+    const opensAt = reset ? (reset.at === undefined ? Infinity : Date.parse(reset.at)) : gathered ? this.supervisorAwayUntil : this.supervision.retryAt;
+    if (opensAt !== undefined) return opensAt <= (pauseEnds ?? deadline?.since ?? Date.now()) + ACT_DECISION_MS;
     return this.turns.turnRunning || this.isPlannerBusy || this.supervision.mayWake();
   }
 

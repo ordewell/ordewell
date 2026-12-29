@@ -18,7 +18,8 @@ public final class SessionList: ObservableObject {
     /// How soon folders with a session at work are read again, and how soon all are.
     static let liveSeconds = 5.0
     static let allSeconds = 30.0
-    /// How long an answer may take, a long list over a slow network included. Nothing else ends a call while the connection holds.
+    /// How long nothing of an answer may come before it is given up: a long list over a slow network takes as long as it
+    /// takes while it still comes. Nothing else ends a call while the connection holds.
     static let answerSeconds = 60.0
     /// Reads at once: a computer may know dozens of folders.
     private static let atOnce = 4
@@ -138,8 +139,16 @@ public final class SessionList: ObservableObject {
     }
 
     private func answer(_ request: SessionRoutes.Request) async -> Data? {
-        let call = Task { await channel.call(request.method, request.path) }
-        let limit = Task { [sleep] in if (try? await sleep(Self.answerSeconds)) != nil { call.cancel() } }
+        var pieces = 0
+        let call = Task { await channel.call(request.method, request.path, arrives: { pieces += 1 }) }
+        let limit = Task { [sleep] in
+            var before: Int
+            repeat {
+                before = pieces
+                guard (try? await sleep(Self.answerSeconds)) != nil else { return }
+            } while pieces > before
+            call.cancel()
+        }
         defer { limit.cancel() }
         switch await withTaskCancellationHandler(operation: { await call.value }, onCancel: { call.cancel() }) {
         case .answer(200, let body): return body

@@ -165,6 +165,7 @@ function fakeConfig() {
     openaiCompatibleBaseUrl: '',
     configuredProviders: ['openrouter'] as ApiProvider[],
     maxParallelSessions: 2,
+    traces: { enabled: false, port: 4318, path: '/v1/traces' },
   };
   const config = {
     get aiProvider() { return values.aiProvider as AiProvider; },
@@ -182,9 +183,11 @@ function fakeConfig() {
     get openaiCompatibleBaseUrl() { return values.openaiCompatibleBaseUrl as string; },
     get configuredProviders() { return values.configuredProviders as ApiProvider[]; },
     get maxParallelSessions() { return values.maxParallelSessions as number; },
+    get traces() { return values.traces as VsCodeConfig['traces']; },
     unusedPlanningKey: () => null,
     reloadSavedCredentials: () => false,
     update: vi.fn(async (key: string, value: unknown) => { values[key] = value; }),
+    updateTraces: vi.fn(async (change: object) => { Object.assign(config.traces, change); }),
     onDidChange: vi.fn((listener: (change: ConfigChange) => void) => { listeners.push(listener); return { dispose: vi.fn() }; }),
   };
   /** The settings named changed; none named is a change to a setting nothing here reads. */
@@ -624,7 +627,7 @@ describe('the extension host wires one state, one deps bag and one lifecycle', (
       tasks: [expect.objectContaining({ id: 't1' })],
     }));
     await vi.waitFor(() => expect(h.chat.provider.setModels).toHaveBeenCalledWith(models));
-    expect(h.chat.provider.setRunSettings).toHaveBeenCalledWith(expect.any(Boolean), RUN_SETTINGS_DEFAULTS, 2, false);
+    expect(h.chat.provider.setRunSettings).toHaveBeenCalledWith(expect.any(Boolean), RUN_SETTINGS_DEFAULTS, 2, false, { enabled: false, port: 4318, path: '/v1/traces' });
     await vi.waitFor(() => expect(h.chat.provider.setPlannerBackends).toHaveBeenCalledWith(
       expect.arrayContaining([expect.objectContaining({ id: 'claude-code', usable: true })]),
       'openrouter', undefined, '', undefined,
@@ -1356,7 +1359,7 @@ describe('the first screen while the agents are still being asked', () => {
 describe("the Settings panel's Run block", () => {
   let h: ReturnType<typeof harness>;
   const warning = window.showWarningMessage as unknown as ReturnType<typeof vi.fn>;
-  const lastPush = () => h.chat.provider.setRunSettings.mock.calls.at(-1);
+  const lastPush = () => h.chat.provider.setRunSettings.mock.calls.at(-1)?.slice(0, 4);
 
   beforeEach(async () => {
     h = harness();
@@ -1411,6 +1414,8 @@ describe("the Settings panel's Run block", () => {
   });
 
   it('asks before turning delegation on, once it is offered', async () => {
+    h.settings.updateRunSettings({ delegationTokens: 0 });
+    h.settings.updateRunSettings.mockClear();
     delegation.offered = true;
     const run = { delegationTokens: 5000000 };
     warning.mockResolvedValue(undefined);
@@ -1426,6 +1431,8 @@ describe("the Settings panel's Run block", () => {
   });
 
   it('words the confirmation as Subplanners: the limit, and what runs unread', async () => {
+    h.settings.updateRunSettings({ delegationTokens: 0 });
+    h.settings.updateRunSettings.mockClear();
     delegation.offered = true;
     warning.mockResolvedValue(undefined);
     h.chat.messages.fire({ type: 'changeSettings', change: { run: { delegationTokens: 5000000 } } });
@@ -1460,7 +1467,7 @@ describe("the Settings panel's Run block", () => {
 
     await vi.waitFor(() => expect(h.settings.updateRunSettings).toHaveBeenCalledWith({ supervisorLevel: 'off' }));
     expect(warning).not.toHaveBeenCalled();
-    expect(h.settings.getRunSettings().delegationTokens).toBe(0);
+    expect(h.settings.getRunSettings().delegationTokens).toBe(200_000_000);
   });
 
   it('saves the parallel limit, and refuses one below 1', async () => {
@@ -1470,6 +1477,12 @@ describe("the Settings panel's Run block", () => {
 
     h.chat.messages.fire({ type: 'changeSettings', change: { maxParallel: 17 } });
     await vi.waitFor(() => expect(h.config.config.update).toHaveBeenCalledWith('maxParallelSessions', 17));
+  });
+
+  it('saves and returns the trace destination from the Run block', async () => {
+    h.chat.messages.fire({ type: 'changeSettings', change: { traces: { enabled: true } } });
+    await vi.waitFor(() => expect(h.config.config.updateTraces).toHaveBeenCalledWith({ enabled: true }));
+    expect(h.chat.provider.setRunSettings.mock.calls.at(-1)?.[4]).toEqual({ enabled: true, port: 4318, path: '/v1/traces' });
   });
 
   it('pushes the parallel limit whenever the configuration changes (the Settings panel, settings.json)', async () => {
@@ -1486,7 +1499,7 @@ describe("the Settings panel's Run block", () => {
  */
 describe("the Run block speaks for this window's session", () => {
   let h: ReturnType<typeof harness>;
-  const lastPush = () => h.chat.provider.setRunSettings.mock.calls.at(-1);
+  const lastPush = () => h.chat.provider.setRunSettings.mock.calls.at(-1)?.slice(0, 4);
 
   afterEach(() => {
     h.host.dispose();
@@ -1585,7 +1598,7 @@ describe("the Run block speaks for this window's session", () => {
       // copy is unchanged even though the file moved under it.
       other.chat.messages.fire({ type: 'ready' });
       expect(other.chat.provider.setRunSettings.mock.calls.at(-1)).toEqual([
-        true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act', autorun: true }, 2, false]);
+        true, { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act', autorun: true }, 2, false, { enabled: false, port: 4318, path: '/v1/traces' }]);
       expect(other.session.spies.applyRunSettings).not.toHaveBeenCalled();
     } finally {
       other.host.dispose();

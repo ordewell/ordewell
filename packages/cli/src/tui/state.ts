@@ -707,6 +707,11 @@ export interface TuiState {
    */
   unusedPlanningKey: string;
   /**
+   * The note on subplanners (ADR-0055 D22): the session it was last judged for
+   * as it opened, '' where none was, and the runners this window asked about.
+   */
+  subplannerNote: { judged: string | null; asked: readonly string[] };
+  /**
    * The model (and effort) last picked for each planner backend, keyed by
    * AiProvider — the settings file's `plannerModels`, so `/planner` can
    * pre-select what switching to a backend would restore.
@@ -718,6 +723,7 @@ export interface TuiState {
   pickedRunners: PickedRunners | null;
   /** How many tasks run at once in a run, as the daemon reports it. */
   maxParallel: number;
+  traces?: import('@ordewell/core').TraceSettings;
   configuredProviders: AiProvider[];
   /**
    * Custom's endpoint as this terminal last set or loaded it, empty while none:
@@ -1090,10 +1096,12 @@ export const STATE_SCOPE = {
   plannerEnvOverride: 'workspace',
   plannerEffort: 'workspace',
   unusedPlanningKey: 'workspace',
+  subplannerNote: 'screen',
   plannerModels: 'workspace',
   pickedPlanner: 'session',
   pickedRunners: 'session',
   maxParallel: 'workspace',
+  traces: 'workspace',
   configuredProviders: 'workspace',
   customEndpoint: 'workspace',
   allowlist: 'workspace',
@@ -1232,6 +1240,7 @@ export function initialState(overrides: Partial<TuiState> = {}): TuiState {
     plannerEnvOverride: '',
     plannerEffort: '',
     unusedPlanningKey: '',
+    subplannerNote: { judged: null, asked: [] },
     plannerModels: {},
     pickedPlanner: null,
     pickedRunners: null,

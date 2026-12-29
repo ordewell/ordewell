@@ -26,6 +26,9 @@ export const planPath = (node: string): string => node.replace(/^root\//, '');
 /** An author's title on one line, as text a terminal does nothing with. */
 export const oneLine = (text: string, cols = 80): string => truncate(sanitize(text).replace(/\s+/g, ' ').trim(), cols);
 
+/** The same, whole, for a line that says what a person is asked about. */
+export const wholeTitle = (title: string): string => oneLine(title, Infinity);
+
 export const planNamed = (plan: Pick<TreePlanRow, 'node' | 'title'>): string => `plan ${planPath(plan.node)} "${oneLine(plan.title)}"`;
 
 /** One task of a plan below the root, found where it was named and nowhere else. */

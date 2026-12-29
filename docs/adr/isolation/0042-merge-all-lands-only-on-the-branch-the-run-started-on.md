@@ -50,8 +50,9 @@ started on, and every surface names that branch.**
 - A merge never lands on a branch the run did not fork from.
 - A group is all or nothing here as everywhere else (ADR-0014): one repo with
   work on the wrong branch keeps the others from merging.
-- The base ref is still the commit the review diff is taken against; the branch
-  is only where the merge goes.
+- The base ref is still the commit the review diff is taken against, with what the
+  run took in from the branch since on it (ADR-0013); the branch is where the
+  merge goes, and the only one a run takes anything in from.
 - A live run keeps its repositories where it lands them
   ([ADR-0062](0062-user-git-actions-are-confirmed-at-a-host-and-a-live-run-holds-only-its-landing-branch.md)
   G7): a host refuses to switch a repository away from its landing branch, to
@@ -87,3 +88,4 @@ started on, and every surface names that branch.**
 - 2026-11-03 — a live run holds its landing branch against a host's switch, detach or delete, and Merge all is preceded by a preflight over overlapping uncommitted work (ADR-0062 G7, G8).
 - 2026-12-02 — the branch check covers the repos with work, not every repo of the group.
 - 2026-12-11 — an automatic merge this check stopped is looked at again below Act too, and a group of one is also blocked by the user's own tree (ADR-0029, ADR-0014).
+- 2026-12-28 — a run takes in new commits from this branch while it is checked out, and merges with a merge commit once it did (ADR-0013).

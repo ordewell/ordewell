@@ -16,6 +16,7 @@ export {
 } from './design/status';
 export { Button, type ButtonProps, type ButtonVariant, type ButtonSize, type ButtonBusyMotion } from './design/Button';
 export { SubplannerLimit } from './design/SubplannerLimit';
+export { SubplannerNote, useSubplannerNote, type SubplannerNoteState } from './design/SubplannerNote';
 export { CopyCommandButton, StartWays, useLookForAgents } from './design/agentReady';
 export { Badge, type BadgeProps, type BadgeTone } from './design/Badge';
 export { runnerName, useRunnerName, RunnerNamesContext, RunnerBadge, type RunnerBadgeProps } from './design/runners';
@@ -27,6 +28,7 @@ export {
 } from './design/layout';
 export { Tabs, type TabsProps, type TabItem } from './design/Tabs';
 export { LoadingState, type LoadingStateProps } from './design/LoadingState';
+export { TracePath } from './design/TracePath';
 export {
   AUTONOMY, AUTORUN_HINT, depthHint, MERGE_AT_GATES_HINT, MERGE_AT_GATES_LABEL, PLANNER_HINT, retriesHint, RUNNERS_HINT, SUBPLANNERS_HINT, SUPERVISOR_HINT, SUPERVISOR_LEVELS,
 } from './design/runSettings';

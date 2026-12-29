@@ -120,6 +120,17 @@ async function opened(daemon: ReturnType<typeof fakeTransport>, host: DaemonSess
 }
 
 describe('DaemonSessionHost', () => {
+  it('says an opened session is still being read until its plan comes', async () => {
+    const daemon = fakeTransport({ 'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Ship the parser' }) });
+    const host = hostOn(daemon.transport, fakeEnv().env);
+    const seen = watch(host);
+    await opened(daemon, host);
+    const said = seen.map(({ type }) => type);
+    expect(seen[said.indexOf('restoreChat')]).toEqual({ type: 'restoreChat', loading: true });
+    expect(said.indexOf('planUpdated')).toBeGreaterThan(said.indexOf('restoreChat'));
+    expect(host.getSnapshot().state.sessionLoading).toBe(false);
+  });
+
   it('loads a saved session through the transport and follows its socket', async () => {
     const daemon = fakeTransport({ 'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Ship the parser' }) });
     const host = hostOn(daemon.transport, fakeEnv().env);
@@ -268,7 +279,7 @@ describe('DaemonSessionHost', () => {
 
   describe('subplanners, by what the daemon says it offers (ADR-0056 M9)', () => {
     const writes = (offered: boolean | undefined) => {
-      let current = { ...SETTINGS, delegationOffered: offered };
+      let current = { ...SETTINGS, run: { ...SETTINGS.run, delegationTokens: 0 }, delegationOffered: offered };
       const daemon = fakeTransport({
         'settings.get': () => ok({ ...current }),
         'settings.update': (_params, body) => {
@@ -279,6 +290,19 @@ describe('DaemonSessionHost', () => {
       });
       return daemon;
     };
+
+    it('asks the daemon whether this computer still owes the note on them, and shows none for a daemon that does not know it', async () => {
+      const claimed = async (answer: DaemonCallResult) => {
+        const daemon = fakeTransport({ 'settings.subplannerNote': () => answer });
+        const host = hostOn(daemon.transport, fakeEnv(() => null).env);
+        const seen = watch(host);
+        await host.handle({ type: 'claimSubplannerNote', runners: ['openrouter'], requestId: 'n1' });
+        expect(daemon.calls('settings.subplannerNote').at(-1)?.[1]).toEqual({ runners: ['openrouter'] });
+        return seen.at(-1);
+      };
+      expect(await claimed(ok({ show: true }))).toEqual({ type: 'subplannerNoteClaimed', requestId: 'n1', show: true });
+      expect(await claimed({ ok: false, status: 404, error: 'Not found', data: {} })).toEqual({ type: 'subplannerNoteClaimed', requestId: 'n1', show: false });
+    });
 
     it('asks before a budget turns them on, and tells the chat they are offered', async () => {
       const daemon = writes(true);

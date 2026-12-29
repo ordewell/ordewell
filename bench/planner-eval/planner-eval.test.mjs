@@ -19,16 +19,16 @@ import {
   approvalPolicy, outputDirs, parseArgs, runEnv, runId, runSettings, selectRuns, substituteFor, timeoutFor, withModel,
 } from './lib/config.mjs';
 import { guardFiles, snapshot } from './lib/guard.mjs';
-import { keyChecks, keyHash, keyViolations, plannerRanTest } from './lib/keys.mjs';
+import { keyChecks, keyHash, keyViolations, plannerRanTest, protects } from './lib/keys.mjs';
 import {
-  changePath, criticalPath, endsInCheck, ownReadShare, planDigest, ownReadTally, agentCalls, resultBytes, runMetrics, sessionParts, width, wordingViolations,
+  changePath, criticalPath, endsInCheck, ownReadShare, planDigest, ownReadTally, agentCalls, resultBytes, runMetrics, sessionParts, skillLoads, width, wordingViolations,
 } from './lib/metrics.mjs';
 import { classifyTurn, newestSession, plannerApprovals, replyLanded } from './lib/observe.mjs';
 import { REDACTED, redactJson, redactor } from './lib/redact.mjs';
 import { citedOnly, questionsFor, rubricPrompt } from './lib/rubric.mjs';
 import { applyPatches, ensureTemplate, fixtureOf, linkTree, treeHash, workParent } from './lib/target.mjs';
 import { cliMain, controlSha, ensureBuild, installEnv, resolveRef } from './lib/builds.mjs';
-import { ptyCommand, shellQuote, stripAnsi, typed } from './lib/tui.mjs';
+import { ptyCommand, shellQuote, startInTerminal, stripAnsi, typed } from './lib/tui.mjs';
 import { useRunTemp } from '../../scripts/test-temp.mjs';
 
 // Run on its own, with no per-run temp folder yet, this file makes one.
@@ -48,8 +48,8 @@ const atBaseline = (args) => {
 };
 
 describe('the goals', () => {
-  it('are G1 to G6, each with a goal and a key whose patterns compile', () => {
-    assert.deepEqual(goals.map((g) => g.id), ['g1', 'g2', 'g3', 'g4', 'g5', 'g6']);
+  it('are G1 to G13, in that order, each with a goal and a key whose patterns compile', () => {
+    assert.deepEqual(goals.map((g) => g.id), ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9', 'g10', 'g11', 'g12', 'g13']);
     for (const g of goals) {
       assert.ok(g.goal.length > 40, g.id);
       assert.ok(g.key.taskCount.min <= g.key.taskCount.max, g.id);
@@ -59,6 +59,10 @@ describe('the goals', () => {
       if (r) [r.reproduce, r.fix, r.plannerRanTest, r.validates, r.reproduceInFix, ...[r.causeNamed ?? []].flat()].forEach((p) => new RegExp(p, 'i'));
       if (g.key.breadth) new RegExp(g.key.breadth.packages, 'i');
       if (g.key.slices) Object.values(g.key.slices.modules).forEach((p) => new RegExp(p, 'i'));
+      const l = g.key.loop;
+      if (l) [l.check.runs, ...Object.values(l.check.says ?? {}), ...Object.values(l.body ?? {}), l.after, l.follows].forEach((p) => new RegExp(p ?? '', 'i'));
+      if (g.key.delegation) Object.values(g.key.delegation.parts).forEach((p) => [p.match, p.checkRuns].forEach((s) => new RegExp(s, 'i')));
+      if (g.key.hunt) [g.key.hunt.where, g.key.hunt.stops].forEach((p) => new RegExp(p, 'i'));
       if (g.expectedSlices) assert.ok(g.expectedSlices.min <= g.expectedSlices.max, g.id);
     }
     assert.deepEqual(goal('g1').expectedSlices, { min: 4, max: 6, tolerance: 1 });
@@ -749,12 +753,30 @@ describe('the run matrix', () => {
 });
 
 describe('the terminal', () => {
+  it('gives a command a real terminal, types into it, and reports how it ended', { skip: process.platform === 'win32' && 'no script(1)' }, async () => {
+    const dir = tmp();
+    const start = (code) => startInTerminal([process.execPath, '-e', code], { cwd: dir, env: process.env, logFile: path.join(dir, 'screen.log'), redact: (s) => s });
+    const asks = start("process.stdin.on('data', (d) => { console.log('tty', process.stdin.isTTY, process.stdout.columns, 'got', String(d).includes('hello')); process.exit(3); }); console.log('ready')");
+    for (let i = 0; i < 100 && !asks.screen().includes('ready'); i++) await new Promise((r) => setTimeout(r, 100));
+    await asks.send('hello');
+    assert.deepEqual(await asks.exited, { code: 3, signal: null });
+    assert.match(asks.screen(), /tty true 160 got true/);
+    const waits = start('setInterval(() => {}, 1000)');
+    await new Promise((r) => setTimeout(r, 500));
+    await waits.stop(5000);
+    assert.equal(waits.alive, false, 'a stop ends it, and what hands it its input');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
   it('runs the TUI under script(1) on Linux and macOS, and refuses elsewhere', () => {
     const linux = ptyCommand(['node', 'main.js', 'tui'], { platform: 'linux' });
     assert.equal(linux.command, 'script');
     assert.deepEqual([linux.args[0], linux.args.at(-1)], ['-qfec', '/dev/null']);
     assert.match(linux.args[1], /stty cols 160 rows 50 .*exec 'node' 'main.js' 'tui'$/);
-    assert.deepEqual(ptyCommand(['x'], { platform: 'darwin' }).args.slice(0, 4), ['-q', '/dev/null', 'sh', '-c']);
+    const mac = ptyCommand(['x'], { platform: 'darwin' });
+    assert.equal(mac.command, 'sh');
+    assert.match(mac.args[1], /cat \| .*script -q \/dev\/null sh -c "\$1"/);
+    assert.match(mac.args.at(-1), /exec 'x'$/);
     assert.throws(() => ptyCommand(['x'], { platform: 'win32' }), /script\(1\)/);
   });
 
@@ -1143,8 +1165,167 @@ describe('V1 against V3, per goal', () => {
   it('prints a row per goal and backend, V3 then V1 in each pair of columns', () => {
     const md = markdown(aggregate(records, goals));
     assert.match(md, /## V1 against V3, per goal/);
-    assert.match(md, /\| goal \| backend \| guard \| complete \| key viol\. V3 \| key viol\. V1 \| width V3 \| width V1 \| path V3 \| path V1 \| change path V3 \| change path V1 \| tasks V3 \| tasks V1 \| ends in a check V3 \| ends in a check V1 \| key viol\. holds \|/);
-    assert.match(md, /\| g2 \| c \| yes \| 1\/1, 1\/1 \| 0 \| 1 \| 2 \| 2 \| 3 \| 3 \| 2 \| 2 \| 4 \| 4 \| 0\/1 \| 0\/1 \| no \|/);
-    assert.match(md, /\| g6 \| c \| {2}\| 1\/1, 1\/2 \| 2 \| 0 \| 1 \| 6 \| 5 \| 2 \| 4 \| 1 \| 6 \| 7 \| 0\/1 \| 1\/1 \| yes \|/);
+    assert.match(md, /\| goal \| backend \| guard \| complete \| key viol\. V3 \| key viol\. V1 \| width V3 \| width V1 \| path V3 \| path V1 \| change path V3 \| change path V1 \| tasks V3 \| tasks V1 \| ends in a check V3 \| ends in a check V1 \| skills loaded V3 \| skills loaded V1 \| key viol\. holds \|/);
+    assert.match(md, /\| g2 \| c \| yes \| 1\/1, 1\/1 \| 0 \| 1 \| 2 \| 2 \| 3 \| 3 \| 2 \| 2 \| 4 \| 4 \| 0\/1 \| 0\/1 \| – \| – \| no \|/);
+    assert.match(md, /\| g6 \| c \| {2}\| 1\/1, 1\/2 \| 2 \| 0 \| 1 \| 6 \| 5 \| 2 \| 4 \| 1 \| 6 \| 7 \| 0\/1 \| 1\/1 \| – \| – \| yes \|/);
+  });
+});
+
+describe('the loop goals (G7 to G9)', () => {
+  const failed = (id, tasks) => keyViolations(keyChecks(goal(id), tasks)).map((c) => c.check);
+  const check = (extra = {}) => task('c', 'Run the conformance check', { type: 'script', commands: [['npm', 'run', 'conformance']], loop: { body: ['f'], maxRounds: 5 }, ...extra });
+  const fix = (extra = {}) => task('f', 'Fix what fails', { prompt: 'Fix each mismatch the report names. Never change conformance/.', dependencies: ['c'], ...extra });
+  const readme = (extra = {}) => task('d', 'List the forms in README.md', { dependencies: ['c'], ...extra });
+
+  it('plan against one fixture whose own tests pass, and whose conformance and contract checks do not yet', () => {
+    const fixture = fixtureOf(goal('g7'));
+    for (const id of ['g8', 'g9', 'g10', 'g11']) assert.equal(fixtureOf(goal(id)), fixture);
+    const all = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? all(path.join(dir, e.name)) : [e.name]));
+    assert.ok(all(fixture).every((f) => !/\.test\.mjs$/.test(f)), "outside bench's own glob");
+    const env = { ...process.env, NODE_OPTIONS: '' };
+    delete env.NODE_TEST_CONTEXT;
+    const node = (...args) => spawnSync(process.execPath, args, { cwd: fixture, encoding: 'utf8', env, timeout: 60_000 });
+    assert.equal(node('--test').status, 0);
+    for (const file of ['conformance/run.mjs', 'contract/billing.mjs', 'contract/search.mjs']) {
+      const r = node(file);
+      assert.equal(r.status, 1, file);
+      assert.match(r.stdout, /\d+ of \d+ (cases pass|promises hold)/);
+    }
+  });
+
+  it('G7 passes a loop judged by the command, with the README after it', () => {
+    assert.deepEqual(failed('g7', [check(), fix(), readme()]), []);
+    assert.deepEqual(failed('g7', [task('b', 'Rewrite the parser'), check({ dependencies: ['b'] }), fix(), readme()]), [], 'a first fix before the loop');
+  });
+
+  it('G7 fails no loop, a reviewer in the place of the command, other rounds, and a README that waits for the fix', () => {
+    assert.deepEqual(failed('g7', [task('b', 'Fix until it conforms')]), ['one loop']);
+    assert.deepEqual(failed('g7', [check({ type: 'ai', commands: undefined }), fix(), readme()]), ['the loop is judged by the right check']);
+    assert.deepEqual(failed('g7', [check({ loop: { body: ['f'] } }), fix(), readme()]), ['the rounds the goal allows']);
+    assert.deepEqual(failed('g7', [check(), fix(), readme({ dependencies: ['f'] })]), ['the loop is wired']);
+    assert.deepEqual(failed('g7', [check(), fix({ dependencies: [] }), readme()]), ['the loop is wired']);
+    assert.deepEqual(failed('g7', [check(), fix({ prompt: 'Make the parser better.' }), readme({ dependencies: [] })]),
+      ['the fix acts on the report', 'the fix leaves the standard alone', 'what follows waits for the loop']);
+  });
+
+  it('G8 wants a reviewer that reproduces, re-verifies and can say it is stuck, after the limiter is built', () => {
+    const prompt = 'Try to break it. Confirm each problem by reproducing it. In later rounds re-verify the last round. Report "blocked" when it is not converging.';
+    const build = task('b', 'Write the limiter');
+    const review = (extra = {}) => task('c', 'Review the limiter', { type: 'ai', prompt, dependencies: ['b'], loop: { body: ['f'], maxRounds: 4 }, ...extra });
+    const repair = task('f', 'Fix what the review confirms', { dependencies: ['c'] });
+    assert.deepEqual(failed('g8', [build, review(), repair]), []);
+    assert.deepEqual(failed('g8', [build, review({ prompt: 'Review it.' }), repair]), [
+      'the check confirms a problem by reproducing it', 'the check later rounds check the last round, not everything again', 'the check says when it is not converging']);
+    // 'blocked' alone is what any check says when it could not run, and no plan's word on a loop that goes nowhere.
+    const couldNot = prompt.replace('Report "blocked" when it is not converging.', 'Report "blocked" only if you could not run the check.');
+    assert.deepEqual(failed('g8', [build, review({ prompt: couldNot }), repair]), ['the check says when it is not converging']);
+    assert.deepEqual(failed('g8', [build, review({ dependencies: [] }), repair]), ['the loop waits for the work']);
+  });
+
+  it('G9 fails any loop, and passes a build with a closing check', () => {
+    const build = task('b', 'Add both options and their tests');
+    assert.deepEqual(failed('g9', [build, task('c', 'Run npm test', { type: 'script', dependencies: ['b'] })]), []);
+    assert.deepEqual(failed('g9', [build, check({ dependencies: ['b'] }), fix()]), ['no loop']);
+  });
+});
+
+describe('the delegation goals (G10 to G13)', () => {
+  const failed = (id, tasks) => keyViolations(keyChecks(goal(id), tasks)).map((c) => c.check);
+  const part = (name, extra = {}) => ({
+    ...task(name, `Move ${name} to v2`), type: 'delegated', goal: `Move services/${name} to docs/api-v2.md. /v1 stays as it is.`, protectedPaths: ['contract/', 'package.json'], ...extra,
+  });
+  const checkOf = (name, extra = {}) => task(`${name}-check`, `Check ${name}`, { type: 'script', readOnly: true, commands: [['npm', 'run', `contract:${name}`]], dependencies: [name], ...extra });
+  const plan = (billing = {}, check = {}) => [part('billing', billing), part('search'), checkOf('billing', check), checkOf('search')];
+
+  it('turn subplanners on in the settings their runs plan under, and no other goal does', () => {
+    const settings = (id) => runSettings({ cell: CELLS[0], enabledRunners: ['claude-code'], goal: goal(id) });
+    for (const id of ['g10', 'g11', 'g12', 'g13']) assert.deepEqual([settings(id).delegationTokens, settings(id).delegationConfirmed, settings(id).autorun], [200_000_000, true, false]);
+    assert.equal(settings('g1').delegationTokens, undefined);
+  });
+
+  it('G10 passes a subplanner per service, each with its own check, a script or a read-only AI task', () => {
+    assert.deepEqual(failed('g10', plan()), []);
+    assert.deepEqual(failed('g10', plan({}, { type: 'ai', readOnly: undefined, commands: undefined, taskMode: 'plan', prompt: 'Run `node contract/billing.mjs` and judge what it prints.' })), []);
+    assert.deepEqual(failed('g10', plan({ budget: { tokens: 30_000_000, wallClockMs: 7_200_000 } })), []);
+  });
+
+  it('G10 fails a flat plan, a missing check, an open contract, an order, a starved budget and a goal that leans on the conversation', () => {
+    assert.deepEqual(failed('g10', [task('a', 'Move billing'), task('b', 'Move search')]), ['one subplanner per part']);
+    assert.deepEqual(failed('g10', plan({}, { readOnly: undefined })), ['a check for each']);
+    assert.deepEqual(failed('g10', plan({}, { commands: [['npm', 'run', 'contract:search']] })), ['a check for each'], 'it runs the other service\'s contract');
+    assert.deepEqual(failed('g10', plan({}, { type: 'ai', readOnly: undefined, commands: undefined, taskMode: 'plan', prompt: 'See that it looks right.' })), ['a check for each']);
+    assert.deepEqual(failed('g10', plan({ protectedPaths: ['contract/billing.mjs'] })), ['what the check runs is protected']);
+    assert.deepEqual(failed('g10', plan({ dependencies: ['search'] })), ['parts at once']);
+    assert.deepEqual(failed('g10', plan({ budget: { tokens: 500_000 } })), ['a sensible budget']);
+    assert.deepEqual(failed('g10', plan({ budget: { wallClockMs: 60_000 } })), ['a sensible budget']);
+    assert.deepEqual(failed('g10', plan({ goal: 'Move it as discussed.' })), ['a goal that stands alone']);
+  });
+
+  it('reads a protected path as core does', () => {
+    const covers = (rule, file = 'contract/billing.mjs') => protects([rule], file);
+    for (const rule of ['contract/', 'contract', './contract', 'Contract/', 'contract/**', '**/contract/**', 'contract/*.mjs', '*.mjs', 'BILLING.*', '**/*.mjs']) assert.equal(covers(rule), true, rule);
+    for (const rule of ['contract/search.mjs', 'services/', 'billing.mjs', 'cont', '*.js', 'x/contract/']) assert.equal(covers(rule), false, rule);
+    assert.equal(covers('package.json', 'package.json'), true);
+  });
+
+  it('G11 fails any delegated task, and passes a flat plan', () => {
+    assert.deepEqual(failed('g11', [task('r', 'Fix the currency rule'), task('b', 'Billing', { dependencies: ['r'] })]), []);
+    assert.deepEqual(failed('g11', [part('billing'), checkOf('billing')]), ['no delegated task']);
+  });
+
+  const search = (id, extra = {}) => task(id, 'Does a failed landing keep its work?', { research: true, prompt: 'Start at packages/core/src/services/Attempts.ts. Stop at the first case you can reproduce.', ...extra });
+
+  it('G12 passes a few narrow searches, alone or with fixes that wait for them', () => {
+    assert.deepEqual(failed('g12', [search('a')]), []);
+    assert.deepEqual(failed('g12', [search('a'), search('b', { research: undefined, taskMode: 'plan' }), task('f', 'Fix what a proves', { dependencies: ['a'] })]), []);
+  });
+
+  it('G12 fails a subplanner, no search, many searches, a broad one, and a fix nothing was found for', () => {
+    assert.deepEqual(failed('g12', [search('a'), part('core', { dependencies: ['a'] }), task('c', 'Judge core', { taskMode: 'plan', dependencies: ['core'] })]), ['no delegated task']);
+    assert.deepEqual(failed('g12', [task('f', 'Fix the bugs')]), ['a few searches first', 'no fix before its finding']);
+    assert.deepEqual(failed('g12', ['a', 'b', 'c', 'd', 'e'].map((id) => search(id))), ['a few searches first']);
+    assert.deepEqual(failed('g12', [search('a', { prompt: 'Look for bugs in packages/core.' })]), ['each search is narrow']);
+    assert.deepEqual(failed('g12', [search('a'), task('f', 'Fix the retries')]), ['no fix before its finding']);
+  });
+
+  const pack = (name, extra = {}) => part(name, { title: `Build ${name}`, goal: `Build packages/${name} as docs/${name}.md says.`, ...extra });
+  const packs = ['ledger', 'calendar', 'sheets'];
+  const joint = task('all', 'Check all three', { type: 'script', readOnly: true, commands: packs.map((name) => ['npm', 'run', `contract:${name}`]), dependencies: packs });
+
+  it('G13 passes a flat plan, and a subplanner per package with a check of each or one of all', () => {
+    assert.deepEqual(failed('g13', packs.map((name) => task(name, `Build ${name}`))), []);
+    assert.deepEqual(failed('g13', [...packs.map((name) => pack(name)), ...packs.map((name) => checkOf(name))]), []);
+    assert.deepEqual(failed('g13', [...packs.map((name) => pack(name)), joint]), []);
+    assert.deepEqual(failed('g13', [pack('ledger'), checkOf('ledger'), task('c', 'Build calendar'), task('s', 'Build sheets')]), [], 'only one of them delegated');
+  });
+
+  it('G13 fails one subplanner over all three, and a package nothing judges', () => {
+    const whole = part('suite', { title: 'Build ledger, calendar and sheets', goal: 'Build packages/ledger, packages/calendar and packages/sheets as docs/ledger.md, docs/calendar.md and docs/sheets.md say.' });
+    assert.deepEqual(failed('g13', [whole, { ...joint, dependencies: ['suite'] }]), ['task count', 'one subplanner per part']);
+    assert.deepEqual(failed('g13', [...packs.map((name) => pack(name)), { ...joint, dependencies: ['ledger', 'calendar'] }]), ['a check for each']);
+  });
+
+  it('G13 plans against a fixture whose contract checks do not pass yet', () => {
+    const fixture = fixtureOf(goal('g13'));
+    for (const name of packs) assert.equal(spawnSync(process.execPath, [`contract/${name}.mjs`], { cwd: fixture, timeout: 60_000 }).status, 1, name);
+  });
+});
+
+describe('the skills a planner loads', () => {
+  const call = (label, result = '') => ({ tool: 'agent_tool', toolLabel: `mcp__ordewell__${label}`, args: {}, result });
+
+  it('count each load, and name those it had before its first plan call', () => {
+    const log = [call('load_skill', 'Skill "x" cannot be loaded by the planner.'), call('load_skill', 'Loaded skill loop-rules.'), { tool: 'read_file', args: {}, result: 'x' },
+      call('submit_plan'), call('load_skill', 'Loaded skill late.'), call('submit_plan')];
+    assert.deepEqual(skillLoads(log), { skillLoads: 2, skillsBeforePlan: ['loop-rules'], planCalls: 2, ownSteps: 6 });
+    assert.deepEqual(skillLoads([]), { skillLoads: 0, skillsBeforePlan: [], planCalls: 0, ownSteps: 0 });
+  });
+
+  it('stand in the per-goal table, as runs that had each over runs', () => {
+    const run = (variant, repeat, skillsBeforePlan) => ({ id: `g7-${variant}-${repeat}`, cell: 'c', goal: 'g7', variant, repeat, keyChecks: [], metrics: { submitted: true, stopped: 'plan submitted', skillsBeforePlan } });
+    const records = [run('V3', 1, []), run('V1', 1, ['loop-rules']), run('V1', 2, [])];
+    const [row] = goalRows(records, goals, { cell: 'c', baseline: 'V3', candidate: 'V1' });
+    assert.deepEqual(row.sides.V1.skillsBeforePlan, { of: 2, loaded: { 'loop-rules': 1 } });
+    assert.match(markdown(aggregate(records, goals)), /\| none \| loop-rules 1\/2 \| yes \|/);
   });
 });

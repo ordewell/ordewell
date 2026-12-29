@@ -35,7 +35,7 @@ describe('the whole tree', () => {
   it('shows nothing where nothing was delegated', () => {
     plan('ai');
     tree();
-    expect(screen.queryByRole('button', { name: /Subplanners/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Subplanners of/ })).toBeNull();
   });
 
   it('counts the plans below on their row, reads them only once unfolded, and says each on a line', () => {

@@ -177,18 +177,21 @@ export interface Tree {
   planner: ReturnType<typeof scriptedPlanner>;
 }
 
-export interface TreeOptions { runner?: IRunner; tasks?: Task[]; tokens?: () => number; parallel?: number; offered?: boolean; runners?: string[]; fsAdapter?: IFileSystem; merges?: boolean; config?: Parameters<typeof fakeConfig>[0] }
+export interface TreeOptions { runner?: IRunner; tasks?: Task[]; tokens?: () => number; parallel?: number; offered?: boolean; runners?: string[]; fsAdapter?: IFileSystem; merges?: boolean; config?: Parameters<typeof fakeConfig>[0];
+  /** Turns of a second delegated task's subplanner, by its id: `turns` are every other's. */
+  below?: Record<string, Turn[]> }
 
-export function tree(turns: Turn[], { runner = writingRunner({ a: ['a.txt'], b: ['b.txt'] }), tasks = [delegated(), check()], tokens = () => 5_000_000, parallel = 3, offered = true, runners = ['claude-code'], fsAdapter, merges = false, config = {} }: TreeOptions = {}): Tree {
+export function tree(turns: Turn[], { runner = writingRunner({ a: ['a.txt'], b: ['b.txt'] }), tasks = [delegated(), check()], tokens = () => 5_000_000, parallel = 3, offered = true, runners = ['claude-code'], fsAdapter, merges = false, config = {}, below = {} }: TreeOptions = {}): Tree {
   const root = repo();
   const planner = scriptedPlanner(turns);
+  const others = new Map(Object.entries(below).map(([id, script]) => [id, scriptedPlanner(script)]));
   const parent = makeSession({
     runner, isolation: isolation(), workspaceRoot: () => root, saveSession, openTaskLog, leaseHost: new LeaseHost(), sessionId: 'session-root',
     config: fakeConfig({ maxParallelSessions: parallel, ...config }),
     ...(fsAdapter ? { fsAdapter } : {}),
     settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', delegationTokens: tokens(), mergeAtGatesAutomatically: merges } }),
     delegationOffered: offered,
-    childDeps: () => ({ aiService: { reset: vi.fn(), ...planner.service } as unknown as IAiService, fsAdapter: fsAdapter ?? { ...fakeFs(), getWorkspaceRoot: () => root } }),
+    childDeps: (task) => ({ aiService: { reset: vi.fn(), ...(others.get(task.id) ?? planner).service } as unknown as IAiService, fsAdapter: fsAdapter ?? { ...fakeFs(), getWorkspaceRoot: () => root } }),
   });
   parent.loadPlan({ ...planOf(tasks), runners }, 'the root goal', root, { sessionId: 'session-root' });
   return { root, parent, planner };

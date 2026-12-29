@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { TRACE_DEFAULTS, traceSettings, type TraceSettings } from '@ordewell/core/plan-utils';
 import { type AiProvider, type PlannerBackendId, BaseConfig, DEFAULT_MAX_PARALLEL, DEFAULT_RUNNERS, defaultEnabledRunners, parseMaxParallel, normalizeGeminiModel, isApiProvider, getProviderMeta, configuredProviders, parseApprovalModeSetting, DEFAULT_WEB_READ_BUDGET, SettingsService, notifyCommandOf, PROVIDER_PRIORITY, PROVIDER_CREDENTIAL_ENV, globalEnvFile, readEnvFile, setHostCredentials, setSharedProviderCredentials, vendorApiKeyIn, vendorBaseUrlIn, vendorBaseUrlVariable } from '@ordewell/core';
 import type { ConfiguredPlanner, ProviderModelLists, ResolvedPlanner } from '@ordewell/core';
 import { SecretStore, type ApiProvider, type SecretKey } from './SecretStore';
@@ -424,6 +425,18 @@ export class VsCodeConfig extends BaseConfig {
   }
 
   get maxParallelSessions() { return parseMaxParallel(this.config.get<number>('maxParallelSessions', DEFAULT_MAX_PARALLEL)) ?? DEFAULT_MAX_PARALLEL; }
+  get traces(): TraceSettings {
+    const settings = traceSettings(this.userValue('traces.enabled') === true, this.userValue('traces.port'), this.userValue('traces.path'));
+    return typeof settings === 'string' ? TRACE_DEFAULTS : settings;
+  }
+
+  async updateTraces(change: Partial<TraceSettings>): Promise<void> {
+    const settings = traceSettings(change.enabled === true, change.port, change.path);
+    if (typeof settings === 'string') throw new Error(settings);
+    if (change.port !== undefined) await this.update('traces.port', settings.port);
+    if (change.path !== undefined) await this.update('traces.path', settings.path);
+    if (change.enabled !== undefined) await this.update('traces.enabled', settings.enabled);
+  }
   get researchMaxSteps() { return this.config.get<number>('researchMaxSteps', 48); }
   get researchMaxFileSize() { return this.config.get<number>('researchMaxFileSize', 10); }
   get approvalMode() {

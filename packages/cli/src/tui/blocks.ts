@@ -6,7 +6,7 @@ import {
   type FindingSeverity, type HandoffBlock, type HandoffFinding, type SubtreeItemView, type SubtreeReport,
   type SkillLoadBlock, type SubagentBlock, type SubagentStatus, type ThinkingDisplayBlock, type ToolBlock,
 } from '@ordewell/core';
-import { graphemes, hyperlink, linkifyText, pad, sanitize, style, truncate, urlRanges, visibleQuestion, width, wrap, wrapLines } from './ansi';
+import { graphemes, hyperlink, linkifyText, pad, sanitize, style, truncate, urlRanges, visibleQuestion, visibleRequest, width, wrap, wrapLines } from './ansi';
 import { renderMarkdown } from './markdown';
 
 /*
@@ -406,18 +406,22 @@ function commandHeader(block: ToolBlock, cols: number, detailAll: boolean): stri
   return [`${commandMark(block)}${text.slice(1)}`];
 }
 
-/** A command's arguments as a reader wants them: `key: value` rows, a multi-line value kept as its own lines. */
+/**
+ * A command's arguments as a reader wants them: `key: value` rows, a multi-line
+ * value kept as its own lines. A request for approval names a command of several
+ * lines by its first, so the rest is read here, and nothing of it is dropped.
+ */
 function argumentLines(args: string): string[] {
   if (!args.trim()) return [];
   let parsed: unknown;
   try {
     parsed = JSON.parse(args);
   } catch {
-    return sanitize(args).split('\n');
+    return visibleRequest(args).split('\n');
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return sanitize(args).split('\n');
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return visibleRequest(args).split('\n');
   return Object.entries(parsed).flatMap(([key, value]) => {
-    const [first, ...rest] = sanitize(typeof value === 'string' ? value : JSON.stringify(value)).split('\n');
+    const [first, ...rest] = visibleRequest(typeof value === 'string' ? value : JSON.stringify(value)).split('\n');
     return [`${key}: ${first}`, ...rest];
   });
 }
@@ -543,8 +547,11 @@ function subagentLines(block: SubagentBlock, cols: number, detailAll: boolean): 
 
 // ── One-line markers ─────────────────────────────────────────────────────────
 
-/** Status first, so a long subject is what the pane cuts. */
-function approvalLine(block: ApprovalBlock, cols: number): string {
+/**
+ * Status first, so a long subject is what the pane cuts. While it waits it is
+ * answered from this text, so then nothing of it is cut: it wraps instead.
+ */
+function approvalLines(block: ApprovalBlock, cols: number): string[] {
   const [mark, paint] = block.status === 'pending'
     ? ['?', style.yellow]
     : block.status === 'granted'
@@ -553,8 +560,13 @@ function approvalLine(block: ApprovalBlock, cols: number): string {
         ? ['·', style.grey]
         : ['⊘', style.yellow];
   const note = block.note ? `: “${firstLine(block.note)}”` : '';
-  const line = `${mark} ${approvalStatusText(block)} · ${approvalKindText(block.kind)}: ${firstLine(block.subject)}${note}`;
-  return `${paint(mark)}${truncate(line, cols).slice(mark.length)}`;
+  const head = `${approvalStatusText(block)} · ${approvalKindText(block.kind)}: `;
+  const [first = '', ...rest] = visibleRequest(block.subject).trim().split('\n');
+  if (block.status === 'pending') {
+    return wrap([`${head}${first}`, ...rest].join('\n'), Math.max(1, cols - 2)).map((line, i) => `${i === 0 ? paint(mark) : ' '} ${line}`);
+  }
+  const line = `${mark} ${head}${first.trimEnd()}${rest.length > 0 ? ' …' : ''}${note}`;
+  return [`${paint(mark)}${truncate(line, cols).slice(mark.length)}`];
 }
 
 /** A settled request's body is a record, so a long one is counted rather than filling the transcript. */
@@ -567,7 +579,7 @@ const SETTLED_BODY_LINES = 20;
  */
 function approvalBodyLines(block: ApprovalBlock, cols: number): string[] {
   if (!block.body) return [];
-  const lines = wrap(sanitize(block.body).replace(/\n+$/, '').replace(/\t/g, '    '), Math.max(1, cols - 4)).map((line) => `    ${line}`);
+  const lines = wrap(visibleRequest(block.body).replace(/\n+$/, ''), Math.max(1, cols - 4)).map((line) => `    ${line}`);
   if (block.status === 'pending' || lines.length <= SETTLED_BODY_LINES) return lines;
   const hidden = lines.length - SETTLED_BODY_LINES;
   return [...lines.slice(0, SETTLED_BODY_LINES), style.grey(`    … ${hidden} more ${hidden === 1 ? 'line' : 'lines'}`)];
@@ -839,7 +851,7 @@ function blockLines(block: DisplayBlock, cols: number, detailAll: boolean): stri
     case 'subagent':
       return subagentLines(block, cols, detailAll);
     case 'approval':
-      return [approvalLine(block, cols), ...approvalBodyLines(block, cols)];
+      return [...approvalLines(block, cols), ...approvalBodyLines(block, cols)];
     case 'plan':
       return [planLine(block, cols)];
     case 'skill_load':

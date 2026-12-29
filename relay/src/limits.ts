@@ -196,7 +196,8 @@ export const ADDRESS_CODES_LEFT: Rate = { burst: 10, perSecond: 2 / 60 };
  * time, some 280 KB, and of the 100,000 rows the free plan writes in a day this
  * takes under 35,000. Ten addresses can hold it at nothing, and people then scan:
  * a limit on everyone is right here, where it would not be on connects, because
- * the QR code beside the typed one does without it.
+ * the QR code beside the typed one does without it. One refused because its code
+ * already waits stores nothing, and is counted for its address alone.
  */
 export const CODES_LEFT: Rate = { burst: 100, perSecond: 20 / 60 };
 

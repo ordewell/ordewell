@@ -9,6 +9,7 @@ import { EGRESS_ENTRY, SidecarEgress } from '../egressSidecar';
 import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
 import { fakeSecret } from '../../__tests__/fakeSecret';
+import { patient } from '../../../testEnv';
 
 /*
  * The sidecar as itself, on this host's node. A preload stands in for the
@@ -101,11 +102,13 @@ function asked(port: number, head: string, after?: (write: (text: string) => voi
   return new Promise((resolve) => {
     const socket = connect({ host: '127.0.0.1', port });
     let said = '';
-    const quiet = setTimeout(() => socket.destroy(), 300);
+    // Every request here is answered, however slow the machine; only after the answer does silence say it is all.
+    let quiet = setTimeout(() => socket.destroy(), patient(5_000));
     socket.on('connect', () => socket.write(head));
     socket.on('data', (chunk) => {
       said += chunk.toString();
-      quiet.refresh();
+      clearTimeout(quiet);
+      quiet = setTimeout(() => socket.destroy(), 300);
       if (said.includes('\r\n\r\n') && after) {
         after((text) => socket.write(text));
         after = undefined;

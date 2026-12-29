@@ -48,6 +48,8 @@ export class ModelDiscovery {
   private drawn = false;
   /** Each installed runner's readiness as last judged; one being judged again keeps its own until it has answered. */
   private readonly readiness = new Map<RunnerId, RunnerReadiness>();
+  /** The runners that may be billed per token (ADR-0055 D22). */
+  private readonly perToken = new Set<RunnerId>();
   /** Whether every runner has been judged once: until then the webview's list is short, and says nothing of what the user has on. */
   private judged = false;
   get runnersListed(): boolean { return this.judged; }
@@ -204,6 +206,7 @@ export class ModelDiscovery {
         id: p.manifest.name,
         displayName: p.manifest.displayName,
         readiness: readiness.get(p.manifest.name) ?? { kind: 'pending' as const },
+        ...(this.perToken.has(p.manifest.name) ? { perToken: true } : {}),
       })));
       sendModes();
     };
@@ -213,6 +216,8 @@ export class ModelDiscovery {
       try {
         const usability = await d.runnerInstallation.runnerUsability(r);
         readiness.set(r, runnerReadiness(usability, d.modelResolver.getRunnerUnlisted()[r]));
+        if (usability.perToken) this.perToken.add(r);
+        else this.perToken.delete(r);
       } catch (err) {
         // One runner's failed check leaves it out, and not the others with it.
         d.log(`Could not check ${r}: ${err instanceof Error ? err.message : String(err)}`);

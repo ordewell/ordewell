@@ -1,6 +1,6 @@
 import http from 'node:http';
 import WebSocket from 'ws';
-import { DAEMON_CALL_TIMEOUT_MS, bearerHeaderValue, isConnectionRefused, machineHeaders, thisMachine, tokenSubprotocols, type MachineIdentity } from '@ordewell/core/daemon-client';
+import { DAEMON_CALL_TIMEOUT_MS, bearerHeaderValue, describeLostCall, isConnectionRefused, isDroppedConnection, lostKindOf, machineHeaders, ownConnection, thisMachine, tokenSubprotocols, type MachineIdentity } from '@ordewell/core/daemon-client';
 import type { DaemonCallResult, StreamEvent } from '../../shared/bridge';
 import type { DaemonRequest } from '../../shared/routes';
 
@@ -23,7 +23,15 @@ export interface DaemonProxyDeps {
    * run a worktree's setup command for minutes (#504).
    */
   writeTimeoutMs?: number;
+  /** Told of each call that got no answer, with the system's own error, which no person is shown. */
+  log?(lost: LostCallRecord): void;
 }
+
+/** What the log keeps of a lost call: never its query, which names a project's path, nor its body. */
+export type LostCallRecord = { method: string; path: string; error: string; reused: boolean; repeated: boolean };
+
+/** One try of a call: the daemon's answer, or the error it ended in instead. */
+type Attempt = { answer: DaemonCallResult } | { error: Error; timedOut: boolean; reused: boolean };
 
 /**
  * The renderer's only way to the daemon, and the only place the token is
@@ -49,7 +57,34 @@ export class DaemonProxy {
     return request.method === 'GET' ? this.deps.timeoutMs ?? 30_000 : this.deps.writeTimeoutMs ?? DAEMON_CALL_TIMEOUT_MS;
   }
 
-  call(request: DaemonRequest): Promise<DaemonCallResult> {
+  /**
+   * A call that changes something goes once, on a connection of its own. One
+   * that may be repeated shares a connection, and is made once more when that
+   * one broke: what a person sees of an idle connection running out is nothing.
+   */
+  async call(request: DaemonRequest): Promise<DaemonCallResult> {
+    const repeatable = request.method === 'GET' || request.repeatable === true;
+    let tried = await this.attempt(request, repeatable ? undefined : ownConnection);
+    if ('answer' in tried) return tried.answer;
+    if (repeatable && isDroppedConnection(tried.error)) {
+      this.note(request, tried, true);
+      tried = await this.attempt(request, ownConnection);
+      if ('answer' in tried) return tried.answer;
+    }
+    this.note(request, tried, false);
+    const { error, timedOut } = tried;
+    if (isConnectionRefused(error) || isDroppedConnection(error)) this.deps.onUnreachable?.();
+    const kind = lostKindOf(error);
+    return { ok: false, error: describeLostCall({ kind, timedOut, read: repeatable }), ...(repeatable ? {} : { lost: kind }) };
+  }
+
+  private note(request: DaemonRequest, { error, reused }: { error: Error; reused: boolean }, repeated: boolean): void {
+    const lost: LostCallRecord = { method: request.method, path: request.path.split('?')[0] ?? '', error: error.message, reused, repeated };
+    if (this.deps.log) this.deps.log(lost);
+    else console.warn('A call to the daemon got no answer:', lost);
+  }
+
+  private attempt(request: DaemonRequest, agent: http.Agent | undefined): Promise<Attempt> {
     const port = this.deps.port();
     const token = this.deps.token();
     const headers: Record<string, string> = { Host: `127.0.0.1:${this.deps.hostPort?.() ?? port}`, Accept: 'application/json', ...this.machine() };
@@ -61,8 +96,10 @@ export class DaemonProxy {
     }
 
     return new Promise((resolve) => {
+      let timedOut = false;
+      const failed = (error: Error): void => resolve({ error, timedOut, reused: req.reusedSocket });
       const req = http.request(
-        { host: '127.0.0.1', port, method: request.method, path: request.path, headers, timeout: this.idleBound(request) },
+        { host: '127.0.0.1', port, method: request.method, path: request.path, headers, timeout: this.idleBound(request), ...(agent ? { agent } : {}) },
         (res) => {
           const chunks: Buffer[] = [];
           res.on('data', (chunk: Buffer) => { chunks.push(chunk); });
@@ -70,24 +107,19 @@ export class DaemonProxy {
             const status = res.statusCode ?? 0;
             const text = Buffer.concat(chunks).toString('utf8');
             const data = parseJson(text);
-            if (status >= 200 && status < 300) {
-              resolve({ ok: true, status, data });
-              return;
-            }
-            resolve({ ok: false, status, error: errorText(data, text, status), ...(data !== undefined ? { data } : {}) });
+            resolve({ answer: status >= 200 && status < 300
+              ? { ok: true, status, data }
+              : { ok: false, status, error: errorText(data, text, status), ...(data !== undefined ? { data } : {}) } });
           });
           // Cut off part way, it answered nothing: no status, as for a call that never reached it.
-          res.on('error', (err) => {
-            if (isDropped(err)) this.deps.onUnreachable?.();
-            resolve({ ok: false, error: err.message });
-          });
+          res.on('error', failed);
         },
       );
-      req.on('timeout', () => req.destroy(new Error('The daemon did not answer in time.')));
-      req.on('error', (err) => {
-        if (isConnectionRefused(err) || isDropped(err)) this.deps.onUnreachable?.();
-        resolve({ ok: false, error: isConnectionRefused(err) ? 'The daemon is not running.' : err.message });
+      req.on('timeout', () => {
+        timedOut = true;
+        req.destroy(new Error('No answer in time.'));
       });
+      req.on('error', failed);
       req.end(body);
     });
   }
@@ -127,10 +159,6 @@ export class DaemonProxy {
       socket.close();
     };
   }
-}
-
-function isDropped(err: Error): boolean {
-  return (err as NodeJS.ErrnoException).code === 'ECONNRESET';
 }
 
 function parseJson(text: string): unknown {

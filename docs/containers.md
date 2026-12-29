@@ -5,8 +5,8 @@
 > your tasks run in local worktrees as ever. The setting is read only in a build run
 > from a git checkout of this repository, with `ORDEWELL_CONTAINERS=1` set, and the
 > daemon is a process of its own, so it needs that variable as well as your shell.
-> A child plan's tasks run in containers only where delegation is on as well, which a
-> Subplanners turns on in any build. [Checking it yourself](#checking-it-yourself)
+> A child plan's tasks run in containers only where Subplanners is on as well, as it is
+> unless you turned it off. [Checking it yourself](#checking-it-yourself)
 > says what has been run so far, and what has not.
 
 A task's runner can do whatever you can do on your machine. A container takes that
@@ -403,7 +403,7 @@ ordewell containers image ordewell-task
 5. **OpenCode, an Anthropic key**, then **its own sign-in**, as [OpenCode](#opencode)
    says. A key should go through the gateway; a sign-in carries every provider it holds.
 
-With delegation as well, `ordewell delegation <tokens>`, one
+With Subplanners on, as `ordewell delegation` says, one
 delegated task should run its child plan's tasks in containers, and Stop and a Continue
 should reach them.
 

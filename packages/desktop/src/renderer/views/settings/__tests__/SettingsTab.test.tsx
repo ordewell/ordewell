@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_MAX_PARALLEL, RUN_SETTINGS_DEFAULTS, type SettingsResponse } from '@ordewell/core';
-import { RUNNER_CATALOG } from '@ordewell/core/plan-utils';
+import { DEFAULT_AUTONOMOUS_MODE, RUNNER_CATALOG } from '@ordewell/core/plan-utils';
 import { registerFrameCommands } from '../../../frame/commands';
 import { Frame } from '../../../frame/Frame';
 import { FrameProvider, FrameStore } from '../../../frame/store';
@@ -142,6 +142,14 @@ function world(theme: 'system' | 'light' | 'dark' = 'dark', options: WorldOption
       if (change.plannerThinkingEffort !== undefined) settings = { ...settings, plannerThinkingEffort: change.plannerThinkingEffort };
       if (change.run) settings = { ...settings, run: { ...settings.run, ...change.run } as SettingsResponse['run'] };
       if (change.env?.ORDEWELL_MAX_PARALLEL) settings = { ...settings, maxParallel: Number(change.env.ORDEWELL_MAX_PARALLEL) };
+      if (settings.traces && change.env) {
+        const env = change.env;
+        settings = { ...settings, traces: {
+          enabled: env.ORDEWELL_TRACES === undefined ? settings.traces.enabled : env.ORDEWELL_TRACES === 'true',
+          port: Number(env.ORDEWELL_TRACES_PORT ?? settings.traces.port),
+          path: env.ORDEWELL_TRACES_PATH ?? settings.traces.path,
+        } };
+      }
       if (change.env?.AI_PROVIDER) settings = { ...settings, aiProvider: change.env.AI_PROVIDER as SettingsResponse['aiProvider'] };
       if (change.modelAllowlist) settings = { ...settings, modelAllowlist: { ...settings.modelAllowlist, ...change.modelAllowlist } as SettingsResponse['modelAllowlist'] };
       // A held session's planner write is that session's, and the default follows it.
@@ -209,6 +217,48 @@ async function mount(theme: 'system' | 'light' | 'dark' = 'dark', options: World
 }
 
 describe('the Settings view', () => {
+  it('hides trace export when an older daemon omits it', async () => {
+    await mount();
+    expect(await screen.findByRole('heading', { name: 'Run' })).toBeInTheDocument();
+    expect(screen.queryByText(/Send .*traces to/)).toBeNull();
+  });
+
+  it('keeps the port and path when switched off and validates edits', async () => {
+    const { w } = await mount('dark', { settings: {
+      autonomousMode: DEFAULT_AUTONOMOUS_MODE, maxParallel: DEFAULT_MAX_PARALLEL,
+      traces: { enabled: false, port: 14318, path: '/collector' },
+    } });
+    const toggle = await screen.findByRole('checkbox', { name: 'Send run traces to a local receiver' });
+    expect(screen.queryByLabelText('Path')).toBeNull();
+    fireEvent.click(toggle);
+    const port = await screen.findByRole('textbox', { name: /^Port/ });
+    expect(port).toHaveValue('14318');
+    fireEvent.change(port, { target: { value: '0' } });
+    fireEvent.blur(port);
+    expect(port).toHaveAttribute('aria-invalid', 'true');
+    expect(w.daemon.calls('settings.update')).toHaveLength(1);
+    fireEvent.change(port, { target: { value: '' } });
+    fireEvent.blur(port);
+    await waitFor(() => expect(port).toHaveValue('4318'));
+    const path = screen.getByLabelText('Path');
+    fireEvent.change(path, { target: { value: '//host' } });
+    fireEvent.blur(path);
+    expect(screen.getByRole('alert')).toHaveTextContent('single slash');
+    fireEvent.change(path, { target: { value: '/elsewhere' } });
+    fireEvent.blur(path);
+    await waitFor(() => expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({ env: { ORDEWELL_TRACES_PATH: '/elsewhere' } }));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.queryByLabelText('Path')).toBeNull());
+    fireEvent.click(toggle);
+    expect(await screen.findByLabelText('Path')).toHaveValue('/elsewhere');
+    fireEvent.click(screen.getByRole('button', { name: 'Restore defaults' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(w.daemon.calls('settings.update').at(-1)?.[1]).toMatchObject({
+      env: { ORDEWELL_TRACES: 'false', ORDEWELL_TRACES_PORT: '4318', ORDEWELL_TRACES_PATH: '/v1/traces' },
+    });
+  });
+
   it('shows settings while models are still loading and settles that region with Retry on failure', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await mount('dark', { hang: 'models' });
@@ -1485,10 +1535,10 @@ describe('the Settings view', () => {
       expect(screen.queryByRole('textbox', { name: /Delete after/ })).toBeNull();
     });
 
-    it('holds Subplanners in its Experimental group, no containers setting, and no Restore defaults', async () => {
+    it('holds Subplanners, no containers setting, and no Restore defaults', async () => {
       await mount('dark', { advancedOpen: true, settings: { run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 5000, delegationBudget: 5000 } } });
-      const group = (await screen.findByRole('heading', { name: 'Experimental', level: 4 })).closest('.settings-group') as HTMLElement;
-      expect(within(group).getByRole('checkbox', { name: /Subplanners/ })).toBeChecked();
+      expect(await screen.findByRole('checkbox', { name: /Subplanners/ })).toBeChecked();
+      expect(screen.queryByText('Experimental')).toBeNull();
       expect(document.body.textContent).not.toMatch(/container/i);
       expect(within(advancedHeading().closest('section') as HTMLElement).queryByRole('button', { name: 'Restore defaults' })).toBeNull();
     });
@@ -1515,7 +1565,7 @@ describe('the Settings view', () => {
       expect(screen.queryByRole('group', { name: 'Limit for each subplanner' })).toBeNull();
       expect(screen.queryByRole('textbox', { name: /Maximum depth/ })).toBeNull();
     };
-    const kept = (over: Partial<SettingsResponse['run']> = {}): Partial<SettingsResponse> => ({ run: { ...RUN_SETTINGS_DEFAULTS, delegationBudget: 500000, ...over } });
+    const kept = (over: Partial<SettingsResponse['run']> = {}): Partial<SettingsResponse> => ({ run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 0, delegationBudget: 500000, ...over } });
     const lastRun = (w: World): unknown => (w.daemon.calls('settings.update').at(-1)?.[1] as { run?: unknown } | undefined)?.run;
     const type = (name: RegExp, value: string): void => {
       const input = field(name);
@@ -1523,20 +1573,70 @@ describe('the Settings view', () => {
       fireEvent.blur(input);
     };
 
-    it('is off unless delegation is on today, marked Experimental, and says what it does', async () => {
+    it('is on by default at 200 million, says what it does, and nothing of billing on subscriptions only', async () => {
       await mount('dark', { advancedOpen: true });
-      expect(await screen.findByRole('checkbox', { name: /Subplanners/ })).not.toBeChecked();
+      expect(await screen.findByRole('checkbox', { name: /Subplanners/ })).toBeChecked();
       const row = toggle().closest('label') as HTMLElement;
-      expect(within(row).getByText('Experimental').closest('.ow-badge')).toHaveClass('ow-badge-neutral');
       expect(row).toHaveTextContent("A plan's task may be handed to a subplanner, which plans and runs a child plan of its own.");
+      expect(row).not.toHaveTextContent(/Experimental|billed per token/);
+      expect(limit()).toHaveTextContent('200M tokens');
+    });
+
+    describe('the note to who may pay per token (ADR-0055 D22)', () => {
+      const listed = (on: string[]) => ({
+        runners: [
+          { id: 'claude-code', name: 'Claude Code', enabled: on.includes('claude-code'), auth: { state: 'signed-in' } },
+          { id: 'openrouter', name: 'OpenRouter', enabled: on.includes('openrouter'), auth: { state: 'signed-in' }, provider: 'openrouter', perToken: true },
+        ],
+      });
+      const owes = (w: World, show = true): void => { w.daemon.answers['settings.subplannerNote'] = () => ok({ show }); };
+      const note = (): HTMLElement | null => screen.queryByRole('status', { name: 'Subplanners are on' });
+
+      it('comes beside the switch as an agent billed per token is turned on, and turns subplanners off on its second choice', async () => {
+        const { w } = await mount('dark', { runners: listed(['claude-code']) });
+        owes(w);
+        const row = await screen.findByRole('checkbox', { name: /^OpenRouter/ });
+        expect(note()).toBeNull();
+        fireEvent.click(row);
+        await waitFor(() => expect(note()).toHaveTextContent('They can use many tokens, and OpenRouter may be billed per token. Each one stops and asks you at 200M tokens.'));
+        expect(row.closest('li')).toContainElement(note());
+        expect(w.daemon.calls('settings.subplannerNote')).toEqual([[undefined, { runners: ['openrouter'] }]]);
+        fireEvent.click(within(note()!).getByRole('button', { name: 'Turn subplanners off' }));
+        await waitFor(() => expect(lastRun(w)).toEqual({ delegationTokens: 0 }));
+        expect(note()).toBeNull();
+      });
+
+      it('does not come where the computer has shown it, nor for a subscription, nor as Settings opens', async () => {
+        const { w } = await mount('dark', { runners: listed(['openrouter']) });
+        owes(w, false);
+        fireEvent.click(await screen.findByRole('checkbox', { name: /^Claude Code/ }));
+        await waitFor(() => expect(screen.getByRole('checkbox', { name: /^Claude Code/ })).toBeEnabled());
+        expect(screen.getByRole('checkbox', { name: /^Claude Code/ })).toBeChecked();
+        expect(w.daemon.calls('settings.subplannerNote')).toHaveLength(0);
+        fireEvent.click(screen.getByRole('checkbox', { name: /^OpenRouter/ }));
+        await waitFor(() => expect(screen.getByRole('checkbox', { name: /^OpenRouter/ })).not.toBeChecked());
+        await waitFor(() => expect(screen.getByRole('checkbox', { name: /^OpenRouter/ })).toBeEnabled());
+        fireEvent.click(screen.getByRole('checkbox', { name: /^OpenRouter/ }));
+        await waitFor(() => expect(w.daemon.calls('settings.subplannerNote')).toHaveLength(1));
+        expect(note()).toBeNull();
+      });
+
+      it('leaves one sentence in the Subplanners row while such an agent is on', async () => {
+        await mount('dark', { advancedOpen: true, runners: listed(['openrouter']) });
+        await waitFor(() => expect(toggle().closest('label')).toHaveTextContent('OpenRouter may be billed per token.'));
+      });
+    });
+
+    it('is off for who switched it off, with no rows under it', async () => {
+      await mount('dark', { advancedOpen: true, settings: kept() });
+      expect(await screen.findByRole('checkbox', { name: /Subplanners/ })).not.toBeChecked();
       expectNoRows();
     });
 
-    it('is shown only where the daemon offers delegation, Experimental heading included', async () => {
+    it('is shown only where the daemon offers delegation', async () => {
       await mount('dark', { advancedOpen: true, settings: { delegationOffered: false, ...kept({ delegationTokens: 500000 }) } });
       await screen.findByRole('checkbox', { name: /Planned-with line in commits/ });
       expect(screen.queryByRole('checkbox', { name: /Subplanners/ })).toBeNull();
-      expect(screen.queryByRole('heading', { name: 'Experimental', level: 4 })).toBeNull();
     });
 
     it('is hidden too from a daemon that does not say, as one older than the field', async () => {
@@ -1548,7 +1648,7 @@ describe('the Settings view', () => {
     it('says that a change reaches this session with the next message, and no other open one', async () => {
       await mount('dark', { advancedOpen: true });
       await screen.findByRole('checkbox', { name: /Subplanners/ });
-      expect(toggle().closest('label')).toHaveTextContent('Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs.');
+      expect(toggle().closest('label')).toHaveTextContent('Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs. Turned off: a subplanner already at work finishes what it is running, then ends.');
       expect(toggle().closest('label')).not.toHaveTextContent('Your change applies with your next message.');
     });
 
@@ -1598,8 +1698,8 @@ describe('the Settings view', () => {
       expect(w.daemon.calls('settings.update')).toHaveLength(0);
     });
 
-    it('turns on in one click and its question, at 200 million the first time, with no number to type', async () => {
-      const { w } = await mount('dark', { advancedOpen: true });
+    it('turns on in one click and its question, at 200 million where no other was chosen, with no number to type', async () => {
+      const { w } = await mount('dark', { advancedOpen: true, settings: { run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 0 } } });
       fireEvent.click(await screen.findByRole('checkbox', { name: /Subplanners/ }));
       const ask = screen.getByRole('group', { name: 'Turn Subplanners on' });
       expect(within(ask).queryByRole('textbox')).toBeNull();

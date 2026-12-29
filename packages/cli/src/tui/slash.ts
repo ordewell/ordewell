@@ -83,7 +83,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { name: 'runners', usage: '/runners [<id> on|off]', description: 'Turn runners on or off', category: 'models' },
   { name: 'accounts', usage: '/accounts', description: 'Extra agent sign-ins', category: 'models' },
   { name: 'login', usage: '/login [<runner>]', description: 'Sign in the planner, or a named agent', category: 'models' },
-  { name: 'settings', usage: '/settings', description: 'Run settings and subplanners', category: 'models' },
+  { name: 'settings', usage: '/settings', description: 'Run settings, trace export and subplanners', category: 'models' },
   { name: 'refresh', usage: '/refresh', description: 'Detect runners and models again', category: 'models' },
 
   // Sessions

@@ -116,8 +116,8 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   setPlanDockHeight(height: number | undefined): void {
     this.postMessage({ type: 'planDockHeight', height });
   }
-  setRunSettings(autonomous: boolean, run: GlobalRunSettings, maxParallel: number, delegationPending: boolean): void {
-    this.postMessage({ type: 'setRunSettings', autonomous, run, maxParallel, delegationOffered: delegationOffered(), delegationPending });
+  setRunSettings(autonomous: boolean, run: GlobalRunSettings, maxParallel: number, delegationPending: boolean, traces: import('@ordewell/core').TraceSettings): void {
+    this.postMessage({ type: 'setRunSettings', autonomous, run, maxParallel, traces, delegationOffered: delegationOffered(), delegationPending });
   }
   openSettings(): void { this.postMessage({ type: 'openSettings' }); }
   setTaskSkills(skills: { name: string; description: string }[]): void {
@@ -291,6 +291,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       displayName: r.displayName,
       enabled: enabledSet.has(r.id),
       ...(r.readiness ? { readiness: r.readiness } : {}),
+      ...(r.perToken ? { perToken: true } : {}),
     }));
     this.setRunners(runners);
   }

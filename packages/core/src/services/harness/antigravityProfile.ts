@@ -1,10 +1,12 @@
 import { join } from 'path';
 import { isDeepStrictEqual } from 'util';
 import { ANTIGRAVITY_ACP_ARGS, ANTIGRAVITY_CLI_MANIFEST } from '../../plugins/builtin/antigravity-cli.manifest';
-import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
+import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
+import { MCP_REFUSED } from './acpMcpCall';
 import type { AcpAskedCall, AcpProfile } from './acpProfiles';
 import type { AcpToolCall } from './acpSchema';
 import { levelFilesRepoConfig } from './repoConfig';
+import { resetAfter, type LimitMessages } from './limitMessages';
 
 /** agy names an MCP tool `mcp_<server>_<tool>`, in what it shows the model and in its reports. */
 const SERVER_PREFIX = `mcp_${ORDEWELL_MCP_SERVER_NAME}_`;
@@ -84,16 +86,6 @@ function askedTarget({ request, report }: AcpAskedCall): CalledTarget | null {
 }
 
 /**
- * Whether a lazy call names the user's own `ordewell mcp`, however it is
- * spelled: the name is the model's text, and no recording shows how loosely
- * agy matches it to a server.
- */
-function namesSurface(server: string): boolean {
-  const letters = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return letters(server).includes(letters(MCP_SURFACE_SERVER_NAME));
-}
-
-/**
  * Whether the card shows what a lazy call would run: it reads the request's
  * `rawInput` as an object, and nothing says which copy agy runs, so every
  * other copy the request and the report carry must hold the same input.
@@ -155,6 +147,48 @@ export function antigravityRestrictedHooks(platform: NodeJS.Platform = process.p
   }, null, 2);
 }
 
+const ANTIGRAVITY_CLI_LIMITS: LimitMessages = {
+  messages: [
+    {
+      means: 'usage-limit',
+      example: 'Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h6m59s.',
+      says: /\bIndividual quota reached\b/,
+      source: 'https://github.com/get-bb/bb/issues/8383, a log of `agy acp` 1.5.18',
+    },
+    {
+      means: 'usage-limit',
+      example: 'You have exhausted your quota on this model.',
+      says: /\bYou have exhausted your (?:quota|capacity) on this model\b/,
+      source: 'the agy binary, 1.5.22, and https://github.com/leo91000/cairn/pull/1173',
+    },
+    {
+      means: 'usage-limit',
+      example: '5-hour (third-party) usage limit reached',
+      says: /\b(?:5-hour|Weekly) (?:\(?third-party\)? )?usage limit reached\b/,
+      source: 'https://github.com/openbot-hub/openbot/pull/42050',
+    },
+    {
+      means: 'funds',
+      example: 'Your AI credits balance is too low to continue.',
+      says: /\bYour AI credits balance is too low to continue\b/,
+      source: 'the agy binary, 1.5.22',
+    },
+    {
+      means: 'funds',
+      example: "Your organization's prepaid balance is insufficient. Contact your administrator to add funds.",
+      says: /\bYour organization['’]s prepaid balance is insufficient\b/,
+      source: 'the changelog in the agy binary, 1.5.22',
+    },
+  ],
+  // agy answers a turn its quota refused with this line and `end_turn`, no error.
+  inReply: {
+    before: /^⚠\uFE0F? /,
+    after: /^\.?(?: Please upgrade your subscription to increase your limits\.)?(?: Contact your administrator to add funds\.)?(?: (?:Resets in|Your quota will reset after) [\ddhms]+\.?)?$/,
+  },
+};
+
+const antigravityUsageLimitReset = resetAfter(/\b(?:Resets in|reset after) ([\ddhms]+)/g);
+
 /**
  * Antigravity CLI over ACP (`agy acp`), checked against the recordings in
  * `__tests__/fixtures/acp/antigravity-cli/` (ADR-0060). It plans, under the
@@ -163,6 +197,8 @@ export function antigravityRestrictedHooks(platform: NodeJS.Platform = process.p
  */
 export const ANTIGRAVITY_CLI_PROFILE: AcpProfile = {
   manifest: ANTIGRAVITY_CLI_MANIFEST,
+  limits: ANTIGRAVITY_CLI_LIMITS,
+  usageLimitReset: antigravityUsageLimitReset,
   args: ANTIGRAVITY_ACP_ARGS,
   // The version the recordings were made on.
   minVersion: '1.5.22',
@@ -192,11 +228,11 @@ export const ANTIGRAVITY_CLI_PROFILE: AcpProfile = {
   // A lazy call is the only way agy reaches a server other than Ordewell's,
   // which alone is eager, so only a lazy one is read as another server's tool.
   mcpTool: (call) => {
+    if (calledName(call.request) !== LAZY_TOOL) return null;
     const target = askedTarget(call);
-    // The user's own `ordewell mcp` stays off in a planner (ADR-0083 S4.3).
-    if (target?.kind !== 'lazy' || namesSurface(target.server)) return null;
+    if (target?.kind !== 'lazy') return { refused: MCP_REFUSED.unclear };
     // A call the card cannot show is not put to the person.
-    if (!showsItsInput(call)) return null;
+    if (!showsItsInput(call)) return { refused: MCP_REFUSED.unshown };
     return { server: target.server, tool: target.tool };
   },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,

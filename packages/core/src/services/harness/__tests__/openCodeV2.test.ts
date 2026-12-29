@@ -693,6 +693,56 @@ describe('OpenCode 2.x — a turn', () => {
     adapter.dispose();
   });
 
+  // The frame OpenCode 2.6.7 sent when its free models' daily limit was reached, 64 minutes before it ended.
+  const FREE_LIMIT = {
+    type: 'provider.free-limit',
+    message: 'Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.',
+    status: 429,
+    response: { body: '{"type":"error","error":{"type":"FreeUsageLimitError","message":"Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go?utm_source=gateway&utm_medium=refusal&utm_campaign=free-limit"}}' },
+    retryAfterMs: 3856000,
+  };
+
+  async function failedWith(error: Record<string, unknown>): Promise<Extract<AgentEvent, { type: 'error' }>> {
+    const server = fakeServer();
+    const { adapter } = await start(server, taskStart());
+    const events: AgentEvent[] = [];
+    const turn = adapter.send('go', (e) => events.push(e));
+    const stream = await server.stream();
+    await until(() => server.requests.some((r) => r.path.endsWith('/prompt')));
+    stream.push(started());
+    stream.push(frame('session.execution.failed', { error }));
+    await turn;
+    adapter.dispose();
+    expect(events).toHaveLength(1);
+    return events[0] as Extract<AgentEvent, { type: 'error' }>;
+  }
+
+  it('says when the free limit ends, as OpenCode sent it', async () => {
+    const { readUsageLimitReset } = await import('../../runnerExit');
+    const before = Date.now();
+    const failure = await failedWith(FREE_LIMIT);
+    const after = Date.now();
+
+    expect(failure.message).toBe(`${FREE_LIMIT.message} (HTTP 429)`);
+    const reset = readUsageLimitReset('opencode', failure)?.getTime();
+    expect(reset).toBeGreaterThanOrEqual(before + 3856000);
+    expect(reset).toBeLessThanOrEqual(after + 3856000);
+  });
+
+  it.each([
+    ['a free limit in other words', { type: 'provider.free-limit', message: "You've used today's free messages. They reset at 7:43 AM." }, 'usage-limit'],
+    ['a limit whose wait is no length', { ...FREE_LIMIT, retryAfterMs: Number.MAX_VALUE }, 'usage-limit'],
+    ['a limit over in a minute', { ...FREE_LIMIT, retryAfterMs: 60_000 }, 'transient'],
+    ['a refused login that says how long to wait', { type: 'provider.auth', message: 'Provider returned error', status: 401, retryAfterMs: 3856000 }, 'stopped'],
+  ])('reads %s by its type', async (_name, error, stop) => {
+    const { classifyRunnerStop, withDeclaredLimit } = await import('../../runnerExit');
+    expect(classifyRunnerStop(withDeclaredLimit('opencode', await failedWith(error)))).toBe(stop);
+  });
+
+  it('takes a throttle that says how long to wait for no usage limit', async () => {
+    expect(await failedWith({ type: 'provider.rate-limit', message: 'Slow down', status: 429, retryAfterMs: 3856000 })).toEqual({ type: 'error', message: 'Slow down (HTTP 429)' });
+  });
+
   it('ends the turn from /api/session/active when the end frame never arrives', async () => {
     const server = fakeServer({
       [`GET /api/session/${SES}/message`]: () => ({ data: [{ id: 'msg_idle', type: 'idle', outcome: 'succeeded' }] }),

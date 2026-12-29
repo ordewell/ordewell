@@ -9,6 +9,7 @@ import { checkKeyRoute, grantKey } from './acpKeyRoute';
 import { checkFileNames } from './acpPrivateDir';
 import { acpRoles } from './acpRoles';
 import type { KeyGrant, RunnerConnector } from './connectors';
+import type { LimitMessages } from './limitMessages';
 import type { ProviderApi } from './ordewellProvider';
 import { NO_SERVERS, type RepoConfigReader } from './repoConfig';
 
@@ -92,6 +93,9 @@ export interface AcpAskedCall {
   request: AcpToolCall;
   report?: AcpToolCall;
 }
+
+/** What a profile reads of a call to one of the user's MCP servers: whose tool it is, or why the person is not asked about it. */
+export type AcpMcpReading = { server: string; tool: string } | { refused: string };
 
 /**
  * Where a key route pinned the key one spawn carries (ADR-0060, R9). None of
@@ -469,14 +473,19 @@ export interface AcpProfile {
    */
   ordewellTool(call: AcpAskedCall): string | null;
   /**
-   * The MCP server and tool a call names, for an agent that reaches its MCP
-   * servers through a tool of its own whose kind says nothing of it (agy's
-   * lazy `call_mcp_tool` is `execute`), or null. A restricted start puts such
-   * a call to the planner's envelope as an MCP request, as Claude Code's are
-   * (ADR-0026), in place of refusing it by its kind; the planner's usual
-   * approval rules then decide it. None when absent.
+   * How the agent names a call of the user's own MCP servers: the server and
+   * tool one names, or null for any other call. A restricted start puts such a
+   * call to the planner's envelope as an MCP request, as Claude Code's are
+   * (ADR-0026), in place of refusing it by its kind, the agent's guess at what
+   * an MCP tool does; the planner's usual approval rules then decide it. A
+   * reader answers only from what the model cannot word in a call of the
+   * agent's own tools, and refuses, with the reason, an MCP call whose server
+   * it cannot tell for certain.
+   *
+   * `none`: why nothing is read, for an agent whose planner has none of those
+   * servers. A profile that plans must answer one way or the other.
    */
-  mcpTool?(call: AcpAskedCall): { server: string; tool: string } | null;
+  mcpTool?: ((call: AcpAskedCall) => AcpMcpReading | null) | { none: string };
   /**
    * The paths a read or a search of the agent's own reaches, as its arguments
    * name them, for an agent that leaves them out of the call's `locations`.
@@ -548,6 +557,8 @@ export interface AcpProfile {
   usage?: { from: 'meta'; key: string } | { from: 'after-answer' } | { from: 'last-call' };
   /** The agent leaves a turn's thoughts out of its `outputTokens`, though they are billed as output (Gemini CLI). */
   thoughtsApart?: true;
+  /** What the agent says when a limit stops it (`RunnerConnector.limits`); every profile declares it or writes down why not. */
+  limits: LimitMessages;
   usageLimitReset?(tail: string, now: Date): Date | null;
   promptCacheTtlMs?: number;
   /** Absent: writable tasks only. */
@@ -596,12 +607,13 @@ export function acpConnector(profile: AcpProfile): RunnerConnector {
     ordewellTools: acpOrdewellBinding(profile),
     repoConfig: profile.repoConfig ?? NO_REPO_CONFIG,
     ...(profile.attach === 'firstTurn' ? { attachesOnFirstTurn: true } : {}),
+    limits: profile.limits,
     ...(profile.usageLimitReset ? { usageLimitReset: profile.usageLimitReset } : {}),
     ...(profile.promptCacheTtlMs !== undefined ? { promptCacheTtlMs: profile.promptCacheTtlMs } : {}),
     ...(profile.signInRoute ? { signInRoute: profile.signInRoute } : {}),
     ...(profile.minVersion ? { minVersion: profile.minVersion } : {}),
     keyGrant: acpKeyGrant(profile),
-    ...(profile.keyRoute ? { handsKey: (env, model) => handsKey(profile.keyRoute!, env, model) } : {}),
+    ...(profile.keyRoute ? { handsKey: (env, model) => handedKey(profile.keyRoute!, env, model) !== null, keyEndpoint: (env) => handedKey(profile.keyRoute!, env)?.endpoint.baseUrl } : {}),
   };
 }
 
@@ -610,11 +622,11 @@ function acpKeyGrant(profile: AcpProfile): KeyGrant {
   return profile.keyRoute ? { kind: 'route', route: profile.keyRoute } : { kind: 'never', why: 'The agent signs in on its own; it has no key route.' };
 }
 
-/** Whether the route hands a task started under `env` on `model` a key; a start it would refuse hands none. */
-function handsKey(route: AcpKeyRoute, env: Readonly<Record<string, string | undefined>>, model?: string): boolean {
+/** The key the route hands a task started under `env` on `model`; a start it would refuse is handed none. */
+function handedKey(route: AcpKeyRoute, env: Readonly<Record<string, string | undefined>>, model?: string): ReturnType<typeof grantKey> {
   try {
-    return grantKey(route, { env, kind: 'task', ...(model ? { model } : {}) }) !== null;
+    return grantKey(route, { env, kind: 'task', ...(model ? { model } : {}) });
   } catch {
-    return false;
+    return null;
   }
 }

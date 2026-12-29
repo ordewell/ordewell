@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { TaskModelAssignment } from '@ordewell/core';
-import { AGENT_DEFAULT_MODEL, NO_PLANNER_MODEL, orderByChoice, parallelHint, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine } from '@ordewell/core/plan-utils';
+import { AGENT_DEFAULT_MODEL, NO_PLANNER_MODEL, orderByChoice, parallelHint, perTokenRunners, subplannerNoteAbout, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, type BilledRunner } from '@ordewell/core/plan-utils';
 import { runnersOn, type HostState } from '../chat/hostState';
 import { plannerModelsOf, READY_CHOICE, runnerChoicesOf } from '../chat/plannerView';
 import { modelLabel } from '../design/assignment';
@@ -9,6 +9,7 @@ import { LoadingState } from '../design/LoadingState';
 import {
   AUTONOMY, AUTORUN_HINT, MERGE_AT_GATES_HINT, MERGE_AT_GATES_LABEL, retriesHint, SUPERVISOR_HINT, SUPERVISOR_LEVELS,
 } from '../design/runSettings';
+import { SubplannerNote, useSubplannerNote } from '../design/SubplannerNote';
 import type { SettingsChange } from '../shared/protocol';
 import { ChoiceField, ModelFields, SelectField, StepField, SwitchField } from './fields';
 import type { PhoneSessionHost } from './phoneSessionHost';
@@ -57,7 +58,7 @@ export function SettingsScreen({ host, transport }: { host: PhoneSessionHost; tr
           ? <><Planner host={host} state={state} off={off} /><Runners host={host} state={state} off={off} /></>
           : <Waiting host={host} state={state} />}
         {host.started && <Run host={host} state={state} off={off} />}
-        {host.started && state.runSettings?.delegationOffered === true && <Subplanners host={host} settings={state.runSettings} off={off} />}
+        {host.started && state.runSettings?.delegationOffered === true && <Subplanners host={host} settings={state.runSettings} perToken={perTokenRunners(billedOf(state)).map((r) => r.name)} off={off} />}
         <p className="phone-hint">Keys, accounts and everything else are set up on the computer.</p>
       </div>
     </div>
@@ -116,9 +117,20 @@ function Planner({ host, state, off }: { host: PhoneSessionHost; state: HostStat
   );
 }
 
+const billedOf = (state: HostState, asked: Readonly<Record<string, boolean>> = {}): BilledRunner[] => {
+  const on = new Set(runnersOn(state));
+  return state.runnerList.map((r) => ({ id: r.id, name: r.displayName, enabled: asked[r.id] ?? on.has(r.id), perToken: r.perToken }));
+};
+
 function Runners({ host, state, off }: { host: PhoneSessionHost; state: HostState; off: boolean }): JSX.Element {
   // Each runner's own switch waits for its own answer.
   const [asked, setAsked] = useState<Readonly<Record<string, boolean>>>({});
+  const { runSettings } = state;
+  // On the switch as it was pressed, so the note is beside it and not in the chat behind this screen.
+  const note = useSubplannerNote({
+    about: runSettings && subplannerNoteAbout(runSettings.run, runSettings.delegationOffered === true, billedOf(state, asked)),
+    claim: (ids) => host.claimSubplannerNote(ids),
+  });
   const on = new Set(runnersOn(state));
   const choices = runnerChoicesOf(state);
   const flip = (id: string, enabled: boolean): void => {
@@ -142,10 +154,16 @@ function Runners({ host, state, off }: { host: PhoneSessionHost; state: HostStat
             // One that cannot run may still be switched off.
             disabled={off || runner.id in asked || (blocked && !checked)}
             hint={blocked ? `${choice.text ?? 'Not available'}. Set it up on the computer.` : choice?.text}
-            onChange={(enabled) => flip(runner.id, enabled)}
+            onChange={(enabled) => { flip(runner.id, enabled); if (enabled) note.picked(runner.id); }}
           />
         );
       })}
+      {runSettings && note.open && (
+        <SubplannerNote
+          note={note} run={runSettings.run} disabled={off}
+          onChange={(run) => { void host.handle({ type: 'changeSettings', change: { run } }); }}
+        />
+      )}
     </section>
   );
 }

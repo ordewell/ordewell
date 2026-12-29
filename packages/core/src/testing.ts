@@ -26,6 +26,8 @@ import type {
   RevertCommand,
   RevertWatch,
   SetupFailure,
+  TakeInWatch,
+  TookIn,
   TreeSnapshot,
 } from './interfaces/IWorktreeIsolation';
 import { DEFAULT_RUNNERS, type Task } from './models/Task';
@@ -83,6 +85,7 @@ export function fakeConfig(overrides: Partial<IConfig> = {}): IConfig {
     planningModel: 'test-model',
     enabledRunners: [...DEFAULT_RUNNERS],
     maxParallelSessions: 3,
+    traces: { enabled: false, port: 4318, path: '/v1/traces' },
     researchEnabled: false,
     researchMaxSteps: 10,
     researchMaxFileSize: 100_000,
@@ -516,6 +519,8 @@ export type FakeIsolationCall =
  */
 export class FakeWorktreeIsolation implements IWorktreeIsolation {
   availability: IsolationAvailability = { active: true };
+  /** Where its worktrees are said to be: a child plan's must be under its run's own `.ordewell/worktrees`. */
+  worktrees = '/fake-worktrees';
   /** What `gitShortfall` answers. */
   gitShortfallText: string | null = null;
   /** The repo paths `startRun` groups: a group of one at `.` unless set. */
@@ -573,6 +578,15 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
   private verifyHolds = new Map<string, Promise<void>>();
   private revertHold: Promise<void> | null = null;
   private runCount = 0;
+
+  /** New commits on the user's branch: the next call that may take them in does, once. */
+  newCommits: TookIn[] = [];
+  private takeInNew(watch: TakeInWatch): void {
+    const took = this.newCommits.splice(0);
+    if (took.length === 0) return;
+    watch.persist();
+    watch.took(took);
+  }
 
   private log(call: FakeIsolationCall): void { this.calls.push(call); }
 
@@ -635,10 +649,11 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
     };
   }
 
-  async prepare(task: Task, run: IsolationRun, _intent?: PrepareIntent, opts: { readOnly?: boolean } = {}): Promise<PreparedTask> {
+  async prepare(task: Task, run: IsolationRun, _intent?: PrepareIntent, opts: { readOnly?: boolean; takeIn?: TakeInWatch } = {}): Promise<PreparedTask> {
     this.log({ op: 'prepare', taskId: task.id });
+    if (opts.takeIn) this.takeInNew(opts.takeIn);
     const name = `${task.order}-${task.id}`;
-    const cwd = `/fake-worktrees/${run.id}/${name}`;
+    const cwd = `${this.worktrees}/${run.id}/${name}`;
     const branch = `ordewell/${run.id}/${name}`;
     run.tasks[task.id] = {
       taskId: task.id, order: task.order, title: task.title, branch, workspace: cwd, status: 'active',
@@ -786,8 +801,9 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
     return this.branchHolds;
   }
   async reviewDiff(): Promise<string> { this.log({ op: 'reviewDiff' }); return ''; }
-  async mergeIntoCheckedOut(run: IsolationRun): Promise<IsolationMergeResult> {
+  async mergeIntoCheckedOut(run: IsolationRun, takeIn?: TakeInWatch): Promise<IsolationMergeResult> {
     this.log({ op: 'mergeIntoCheckedOut' });
+    if (takeIn) this.takeInNew(takeIn);
     if (this.mergeResult.outcome === 'merged') {
       for (const record of Object.values(run.tasks)) if (record.status === 'merged') this.mergedByHand.add(record.taskId);
     }

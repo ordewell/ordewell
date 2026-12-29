@@ -94,7 +94,7 @@ export function changedReposOf(record: IsolationTaskRecord): string[] {
  * next repair will be held to. Without one — a saved plan never carries server
  * config — the repair attempt is left out and a live status update fills it in.
  */
-export function taskIsolationOf(record: IsolationTaskRecord, repairLimit?: number, run?: Pick<IsolationRun, 'landings' | 'carried'>): TaskIsolation {
+export function taskIsolationOf(record: IsolationTaskRecord, repairLimit?: number, run?: Pick<IsolationRun, 'landings' | 'carried' | 'baseTakeIns'>): TaskIsolation {
   return {
     state: ISOLATION_STATE[record.status],
     branch: record.branch,

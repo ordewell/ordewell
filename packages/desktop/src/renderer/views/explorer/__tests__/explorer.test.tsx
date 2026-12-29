@@ -52,7 +52,7 @@ let offs: Array<() => void> = [];
 beforeEach(() => { offs = []; editors.length = 0; });
 afterEach(() => {
   for (const off of offs) off();
-  clearDraft('file:checkout:src/a.ts');
+  for (const path of ['src/a.ts', 'README.md']) clearDraft(`file:checkout:${path}`);
   vi.restoreAllMocks();
 });
 

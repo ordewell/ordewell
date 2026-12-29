@@ -49,6 +49,39 @@ const marked = (state: TuiState): string | undefined => stepper(state).items.fin
 const save = (run: object, message: string, extra: object = {}) =>
   ({ type: 'saveSettings', run, ...extra, message, sessionId: 's1' });
 
+describe('trace export in /settings', () => {
+  it('enables trace export beside Parallel', () => {
+    const target = walk(typed(base({ traces: { enabled: false, port: 4318, path: '/v1/traces' } }), '/settings').state, ...Array<string>(6).fill('tab'));
+    expect(onScreen(target)).toEqual({ step: 'Send run traces to a local receiver', highlighted: 'Off' });
+    const enabled = press(walk(target, 'up'), 'enter');
+    expect(enabled.effects).toEqual([save({}, 'Settings: Traces http://127.0.0.1:4318/v1/traces', { traces: { enabled: true } })]);
+    expect(marked(enabled.state)).toBe('On');
+  });
+
+  it('loads the daemon value and saves only valid edits, defaults and Off', () => {
+    const loaded = reduce(base(), {
+      type: 'settingsLoaded', sessionId: 's1', read: 1,
+      settings: { traces: { enabled: true, port: 14318, path: '/collector' } },
+    }).state;
+    const target = walk(typed(loaded, '/settings').state, ...Array<string>(6).fill('tab'));
+    expect(marked(target)).toBe('On');
+    const port = walk(target, 'tab');
+    expect(onScreen(port)).toEqual({ step: 'Port', highlighted: '14318' });
+    const invalid = walk(type(port, '0'), 'enter');
+    expect(stripAnsi(render(invalid).join('\n'))).toContain('1 to 65535.');
+    const reset = press(walk(invalid, 'ctrl-u'), 'enter');
+    expect(reset.effects[0]).toMatchObject({ traces: { port: 4318 } });
+    const path = walk(reset.state, 'tab');
+    expect(onScreen(path)).toEqual({ step: 'Path', highlighted: '/collector' });
+    const edit = press(type(path, '/other'), 'enter');
+    expect(edit.effects[0]).toMatchObject({ traces: { path: '/other' } });
+    const off = press(walk(edit.state, 'shift-tab', 'shift-tab', 'down'), 'enter');
+    expect(off.effects[0]).toMatchObject({ traces: { enabled: false } });
+    expect(marked(off.state)).toBe('Off');
+    expect(onScreen(walk(off.state, 'tab')).step).toBe('Connectors');
+  });
+});
+
 describe('the session\'s own run settings', () => {
   it('drops an answer for a session the user has left, however new the read', () => {
     const onB = base({ sessionId: 'b', settingsRead: 2, runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off' } });
@@ -143,11 +176,11 @@ describe('/settings', () => {
   it('has no Supervisor reads step, at Watch, Off or Act, including after switching level with the panel open', () => {
     const labels = (state: TuiState): string[] => stepper(state).trail.map((t) => t.label);
     const watch = typed(base(), '/settings').state;
-    expect(labels(watch)).toEqual(['Autonomy', 'Supervisor', 'Supervisor retries', 'Automerge', 'Autorun', 'Parallel', 'Connectors', 'Subplanners']);
+    expect(labels(watch)).toEqual(['Autonomy', 'Supervisor', 'Supervisor retries', 'Automerge', 'Autorun', 'Parallel', 'Connectors', 'Subplanners', 'Limit', 'Depth']);
     expect(labels(watch)).not.toContain('Supervisor reads');
 
     const off = press(walk(watch, 'tab', 'up'), 'enter').state;
-    expect(labels(off)).toEqual(['Autonomy', 'Supervisor', 'Automerge', 'Autorun', 'Parallel', 'Connectors', 'Subplanners']);
+    expect(labels(off)).toEqual(['Autonomy', 'Supervisor', 'Automerge', 'Autorun', 'Parallel', 'Connectors', 'Subplanners', 'Limit', 'Depth']);
     expect(labels(off)).not.toContain('Supervisor reads');
 
     const asked = press(walk(watch, 'tab', 'down'), 'enter');
@@ -228,11 +261,11 @@ describe('/settings', () => {
 
   it('hides the supervisor retries step as soon as the supervisor is saved Off', () => {
     const atOff = typed(base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off' } }), '/settings').state;
-    expect(stepper(atOff).trail.map((t) => t.label)).toEqual(['Autonomy', 'Supervisor', 'Automerge', 'Autorun', 'Parallel', 'Connectors', 'Subplanners']);
+    expect(stepper(atOff).trail.map((t) => t.label)).toEqual(['Autonomy', 'Supervisor', 'Automerge', 'Autorun', 'Parallel', 'Connectors', 'Subplanners', 'Limit', 'Depth']);
 
     const { state, effects } = press(walk(typed(base(), '/settings').state, 'tab', 'up'), 'enter');
     expect(effects).toEqual([save({ supervisorLevel: 'off' }, 'Settings: Supervisor Off')]);
-    expect(stepper(state).trail.map((t) => t.label)).toEqual(['Autonomy', 'Supervisor', 'Automerge', 'Autorun', 'Parallel', 'Connectors', 'Subplanners']);
+    expect(stepper(state).trail.map((t) => t.label)).toEqual(['Autonomy', 'Supervisor', 'Automerge', 'Autorun', 'Parallel', 'Connectors', 'Subplanners', 'Limit', 'Depth']);
     expect(onScreen(state).step).toBe('Supervisor');
     expect(onScreen(walk(state, 'right')).step).toBe('Automerge');
   });
@@ -273,8 +306,9 @@ describe('/settings', () => {
   });
 
   describe('Subplanners', () => {
-    const atSubplanners = (state: TuiState = base()) => walk(typed(state, '/settings').state, ...Array<string>(7).fill('tab'));
-    const withBudget = (over: Partial<typeof RUN_SETTINGS_DEFAULTS>) => base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', ...over } });
+    const off = () => base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', delegationTokens: 0 } });
+    const atSubplanners = (state: TuiState = off()) => walk(typed(state, '/settings').state, ...Array<string>(7).fill('tab'));
+    const withBudget = (over: Partial<typeof RUN_SETTINGS_DEFAULTS>) => base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', delegationTokens: 0, ...over } });
     const hint = (state: TuiState): string => {
       const at = stepper(state).definition.steps[stepper(state).current];
       return at.hintFor?.(state) ?? at.hint ?? '';
@@ -310,14 +344,15 @@ describe('/settings', () => {
       expect(ownOlder.delegationOffered).toBe(true);
     });
 
-    it('is Off by default, with no limit step to show', () => {
+    it('is On by default, and Off with no limit step to show', () => {
+      expect(onScreen(walk(typed(base(), '/settings').state, ...Array<string>(7).fill('tab')))).toEqual({ step: 'Subplanners', highlighted: 'On' });
       expect(onScreen(atSubplanners())).toEqual({ step: 'Subplanners', highlighted: 'Off' });
       expect(stepper(atSubplanners()).trail.map((t) => t.label)).not.toContain('Limit');
       expect(walk(atSubplanners(), 'right')).toSatisfy((s: TuiState) => onScreen(s).step === 'Subplanners');
     });
 
     it('says a change reaches this session with the next message, and that one not there yet still waits', () => {
-      const apply = 'Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs.';
+      const apply = 'Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs. Turned off: a subplanner already at work finishes what it is running, then ends.';
       expect(hint(atSubplanners())).toContain(apply);
       expect(hint(atSubplanners())).not.toContain('Your change applies');
       const loaded = (delegationPending?: boolean) => reduce(base(), { type: 'settingsLoaded', sessionId: 's1', settings: { run: RUN_SETTINGS_DEFAULTS, delegationOffered: true, ...(delegationPending ? { delegationPending } : {}) } }).state;
@@ -330,7 +365,7 @@ describe('/settings', () => {
       expect(hint(atSubplanners())).toContain(SUBPLANNER_CHILD);
     });
 
-    it('turns on at 200 million the first time after one confirmation that says what it accepts, with no number to type', () => {
+    it('turns on at 200 million where no other was chosen after one confirmation that says what it accepts, with no number to type', () => {
       const asked = press(walk(atSubplanners(), 'up'), 'enter');
       expect(asked.effects).toEqual([]);
       expect(asked.state.overlay).toMatchObject({ kind: 'confirm', message: 'Settings: Subplanners on · Limit for each subplanner: 200M tokens' });
@@ -355,7 +390,7 @@ describe('/settings', () => {
     it('saves nothing when the confirmation is declined', () => {
       const declined = press(press(walk(atSubplanners(), 'up'), 'enter').state, 'escape');
       expect(declined.effects).toEqual([]);
-      expect(declined.state.runSettings).toMatchObject({ delegationTokens: 0, delegationBudget: 0 });
+      expect(declined.state.runSettings).toMatchObject({ delegationTokens: 0, delegationBudget: 200_000_000 });
       expect(onScreen(declined.state)).toEqual({ step: 'Subplanners', highlighted: 'Off' });
     });
 
@@ -452,7 +487,7 @@ describe('/settings', () => {
     });
 
     it('is not shown while Subplanners is off', () => {
-      const off = base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', delegationBudget: 100 } });
+      const off = base({ runSettings: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'watch', delegationTokens: 0, delegationBudget: 100 } });
       const labels = stepper(typed(off, '/settings').state).trail.map((t) => t.label);
       expect(labels).not.toContain('Depth');
     });

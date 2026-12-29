@@ -95,6 +95,10 @@ export function sanitize(text: string): string {
  * line or paragraph separator. A newline is not: text is wrapped on it.
  */
 const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+/** A letter or mark drawn as nothing, but for what picks an emoji's look. The planner's card counts these as blanks, so `visible` leaves them. */
+const UNDRAWN = /(?![\ufe0e\ufe0f])\p{Default_Ignorable_Code_Point}/gu;
+
+const codeOf = (char: string): string => `<U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`;
 
 /**
  * Text a yes consents to, every character of it on screen: what a terminal
@@ -105,7 +109,7 @@ const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
  * control, so it is unchanged by `sanitize`, and by this again.
  */
 export function visible(text: string): string {
-  return text.replace(UNSEEN, (char) => (char === '\n' ? char : `<U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`));
+  return text.replace(UNSEEN, (char) => (char === '\n' ? char : codeOf(char)));
 }
 
 /**
@@ -113,7 +117,26 @@ export function visible(text: string): string {
  * `visible` writes it, with tabs and line endings laid out as `sanitize` does.
  */
 export function visibleQuestion(question: string): string {
-  return visible(question.replace(/\r\n?/g, '\n').replace(/\t/g, ' '));
+  return visible(question.replace(/\r\n?/g, '\n').replace(/\t/g, ' ')).replace(UNDRAWN, codeOf);
+}
+
+/**
+ * What a tool request or a script would do, as every screen that asks for a
+ * yes to it shows it: the whole of it, as `visible` writes it. Only a tab and
+ * a Windows line ending are laid out; a lone carriage return ends no line of a
+ * command, so it is shown as its code.
+ */
+export function visibleRequest(request: string): string {
+  return visible(request.replace(/\r\n/g, '\n').replace(/\t/g, '    ')).replace(UNDRAWN, codeOf);
+}
+
+/**
+ * Text of several lines printed after words of Ordewell's own: each further
+ * line stands in from the margin by `by`, where none of Ordewell's lines start,
+ * so none of the text reads as one.
+ */
+export function inset(text: string, by = '    '): string {
+  return text.replace(/\n/g, `\n${by}`);
 }
 
 /**

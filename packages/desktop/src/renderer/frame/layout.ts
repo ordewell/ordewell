@@ -240,6 +240,8 @@ export type LayoutAction =
   | { type: 'reset' }
   | { type: 'open'; tab: TabRef; preview?: boolean; group?: number }
   | { type: 'keep'; group: number; key: string }
+  /** Renames an open tab in every pane that holds it, and keeps it; what is shown and focused stays. */
+  | { type: 'retitle'; key: string; title: string }
   | { type: 'activate'; group: number; key: string }
   | { type: 'close'; group: number; key: string }
   | { type: 'closeActive' }
@@ -531,6 +533,12 @@ function reduce(layout: Layout, action: LayoutAction): Layout {
       if (!group) return layout;
       const tabs = group.tabs.map((tab) => (tab.key === action.key ? { ...tab, preview: false } : tab));
       return withGroup(layout, action.group, { ...group, tabs });
+    }
+    case 'retitle': {
+      const old = (tab: Tab): boolean => tab.key === action.key && (tab.title !== action.title || tab.preview);
+      if (!layout.groups.some((group) => group.tabs.some(old))) return layout;
+      const groups = layout.groups.map((group) => ({ ...group, tabs: group.tabs.map((tab) => (old(tab) ? { ...tab, title: action.title, preview: false } : tab)) }));
+      return { ...layout, groups };
     }
     case 'activate':
       return activate(layout, action.group, action.key);

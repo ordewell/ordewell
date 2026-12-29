@@ -10,7 +10,7 @@
  */
 import { createHash } from 'node:crypto';
 import {
-  agentCalls, ancestors, changePath, changeTasks, flatten, isLoop, isResearch, isVerify, ownReadTally, width,
+  agentCalls, ancestors, changePath, changeTasks, flatten, isDelegated, isLoop, isReadOnly, isResearch, isVerify, ownReadTally, width,
 } from './metrics.mjs';
 
 const pattern = (source) => new RegExp(source, 'i');
@@ -220,6 +220,128 @@ function sliceChecks(spec, top, up) {
   ];
 }
 
+/** What a task was told to do or run: its words, a script task's commands and a delegated task's goal. */
+const orderOf = (t) => [textOf(t), t.goal ?? '', t.script ?? '', ...(t.commands ?? []).map((argv) => [argv].flat().join(' '))].join('\n');
+
+/**
+ * G7's and G8's checks: the goal asks for rounds, so the plan holds one loop,
+ * whose check judges what the goal names, whose body fixes what the check
+ * reports, and which what comes later waits for as a whole.
+ */
+function loopChecks(spec, top, up) {
+  const loops = top.filter(isLoop);
+  const exists = { check: 'one loop', status: loops.length === 1 ? 'pass' : 'fail', detail: `${loops.length} loop(s); the goal asks for one` };
+  if (loops.length !== 1) return [exists];
+  const [check] = loops;
+  const ids = Array.isArray(check.loop.body) ? check.loop.body : [];
+  const body = top.filter((t) => ids.includes(t.id));
+  const out = [exists];
+  const say = (name, ok, detail) => out.push({ check: name, status: ok ? 'pass' : 'fail', detail });
+
+  const { type, runs, says = {} } = spec.check;
+  say('the loop is judged by the right check', check.type === type && (!runs || pattern(runs).test(orderOf(check))),
+    `"${titleOf(check)}" (${check.id}) is a ${check.type} task; the key wants ${type}${runs ? ` that runs ${runs}` : ''}`);
+  for (const [name, source] of Object.entries(says)) say(`the check ${name}`, pattern(source).test(orderOf(check)), `${check.id}'s prompt is matched with /${source}/`);
+
+  const loose = body.filter((t) => !(t.dependencies ?? []).includes(check.id));
+  const early = top.filter((t) => t.id !== check.id && !ids.includes(t.id) && (t.dependencies ?? []).some((d) => ids.includes(d)));
+  say('the loop is wired', body.length > 0 && body.length === ids.length && loose.length === 0 && early.length === 0,
+    [`${body.length} body task(s)`, loose.length ? `not after the check: ${loose.map((t) => t.id).join(', ')}` : '', early.length ? `waiting for the body, not the check: ${early.map((t) => t.id).join(', ')}` : ''].filter(Boolean).join('; '));
+
+  const rounds = check.loop.maxRounds ?? 3;
+  say('the rounds the goal allows', rounds >= spec.rounds.min && rounds <= spec.rounds.max, `${rounds} round(s); the goal allows ${spec.rounds.max}`);
+  for (const [name, source] of Object.entries(spec.body ?? {})) {
+    say(`the fix ${name}`, body.length > 0 && body.some((t) => pattern(source).test(orderOf(t))), `the body's prompts are matched with /${source}/`);
+  }
+  if (spec.after) {
+    const built = changeTasks(top).filter((t) => pattern(spec.after).test(titleOf(t)));
+    say('the loop waits for the work', built.some((t) => up.get(check.id).has(t.id)), built.length ? `built by ${built.map((t) => t.id).join(', ')}` : 'no task titled for the work');
+  }
+  if (spec.follows) {
+    const later = top.filter((t) => t.id !== check.id && !ids.includes(t.id) && pattern(spec.follows).test(titleOf(t)));
+    say('what follows waits for the loop', later.length > 0 && later.every((t) => up.get(t.id).has(check.id)), later.length ? `follows: ${later.map((t) => t.id).join(', ')}` : 'no task titled for what follows');
+  }
+  return out;
+}
+
+/**
+ * Whether one of a delegated task's `protectedPaths` covers `file`, as core
+ * reads a rule (packages/core/src/models/Delegation.ts): a folder covers what
+ * is in it, `*` stays in one folder and `**` crosses them, a pattern
+ * with no slash matches that name at any depth, and case never counts.
+ */
+export function protects(rules, file) {
+  return (rules ?? []).some((rule) => {
+    const clean = String(rule).trim().replace(/^\.?\//, '').replace(/\/+$/, '');
+    if (!clean) return false;
+    const source = clean.split('/').map((step) => (step === '**' ? '\u0000' : step.replace(/[.+^${}()|[\]\\?]/g, '\\$&').replace(/\*+/g, '[^/]*'))).join('/')
+      .replace(/\u0000\//g, '(?:.*/)?').replace(/\/?\u0000/g, '(?:/.*)?');
+    return new RegExp(`^${clean.includes('/') || !clean.includes('*') ? '' : '(?:.*/)?'}${source}(?:/.*)?$`, 'i').test(file);
+  });
+}
+
+/** A task that can judge a delegated one: a read-only AI task, or a script marked readOnly. */
+const judges = (t) => (t.type === 'script' ? t.readOnly === true : t.type !== 'delegated' && !isResearch(t) && isReadOnly(t));
+
+/**
+ * G10's and G13's checks: one delegated task per separable part, running at
+ * once, each with a check that waits for it, its own or one of several, what
+ * that check runs out of its reach, a goal that stands alone, and no budget it
+ * would run out of. `optional` (G13): a part may stay in the plan itself, but
+ * no delegated task holds two of them.
+ */
+function delegationChecks(spec, top, up) {
+  const delegated = top.filter(isDelegated);
+  const parts = Object.entries(spec.parts).map(([name, part]) => ({ name, ...part, tasks: delegated.filter((t) => pattern(part.match).test(titleOf(t))) }));
+  if (spec.optional && delegated.length === 0) return [{ check: 'one subplanner per part', status: 'na', detail: 'a flat plan, which this goal allows' }];
+  const whole = spec.optional
+    ? parts.every((p) => p.tasks.length <= 1) && delegated.every((t) => parts.filter((p) => p.tasks.includes(t)).length === 1)
+    : parts.every((p) => p.tasks.length === 1) && delegated.length === parts.length;
+  const out = [{
+    check: 'one subplanner per part', status: whole ? 'pass' : 'fail',
+    detail: `${delegated.length} delegated task(s): ${parts.map((p) => `${p.name} ${p.tasks.map((t) => t.id).join('+') || 'none'}`).join(', ')}`,
+  }];
+  if (delegated.length === 0) return out;
+  const say = (name, faults, ok) => out.push({ check: name, status: faults.length ? 'fail' : 'pass', detail: faults.join('; ') || ok });
+  const held = parts.flatMap((p) => p.tasks.map((t) => ({ ...p, task: t })));
+  const checksOf = (t) => top.filter((c) => (c.dependencies ?? []).includes(t.id) && judges(c));
+  say('a check for each', [
+    ...delegated.filter((t) => checksOf(t).length === 0).map((t) => `${t.id} has no read-only task that depends on it directly`),
+    ...held.filter(({ task, checkRuns }) => checksOf(task).length > 0 && !checksOf(task).some((c) => pattern(checkRuns).test(orderOf(c)))).map(({ task, checkRuns }) => `no check of ${task.id} runs /${checkRuns}/`),
+  ], 'each has one that runs its contract');
+  say('what the check runs is protected', held.flatMap(({ task, protects: files }) => files.filter((f) => !protects(task.protectedPaths, f)).map((f) => `${task.id} leaves ${f} open`)), 'each protects it');
+  say('parts at once', delegated.filter((t) => delegated.some((o) => up.get(t.id).has(o.id))).map((t) => `${t.id} waits for another part`), 'no part waits for another');
+  say('a sensible budget', delegated.flatMap(({ id, budget }) => [
+    ...(budget?.tokens !== undefined && budget.tokens < spec.minTokens ? [`${id} has ${budget.tokens} tokens, under ${spec.minTokens}`] : []),
+    ...(budget?.wallClockMs !== undefined && (budget.wallClockMs < spec.minWallClockMs || budget.wallClockMs > spec.maxWallClockMs) ? [`${id} has ${budget.wallClockMs} ms, outside ${spec.minWallClockMs}-${spec.maxWallClockMs}`] : []),
+  ]), delegated.map((t) => `${t.id} ${t.budget ? JSON.stringify(t.budget) : 'none written'}`).join(', '));
+  say('a goal that stands alone', held.flatMap(({ task, goalNames }) => [
+    ...goalNames.filter((n) => !String(task.goal ?? '').includes(n)).map((n) => `${task.id}'s goal does not name ${n}`),
+    ...(/(^|[\s`'"(])(\/(Users|home|tmp|private|var)\/|\.ordewell\/)/.test(String(task.goal ?? '')) ? [`${task.id}'s goal names a path its child cannot read`] : []),
+  ]), 'each names its folder and the document');
+  return out;
+}
+
+/**
+ * G12's checks: nobody knows yet what there is to fix, so the plan begins with
+ * a few searches, each with a place to look and a point to stop at, and no
+ * change task that waits for none of them.
+ */
+function huntChecks(spec, top, up) {
+  const changes = changeTasks(top);
+  const searches = top.filter((t) => isReadOnly(t) && !changes.some((c) => up.get(t.id).has(c.id)) && !top.some((d) => isDelegated(d) && up.get(t.id).has(d.id)));
+  const broad = searches.filter((t) => !pattern(spec.where).test(orderOf(t)) || !pattern(spec.stops).test(orderOf(t)));
+  const early = changes.filter((c) => !isDelegated(c) && !searches.some((s) => up.get(c.id).has(s.id)));
+  return [
+    { check: 'a few searches first', status: searches.length >= spec.searches.min && searches.length <= spec.searches.max ? 'pass' : 'fail', detail: `${searches.length} search(es) before any change; the key allows ${spec.searches.min}-${spec.searches.max}` },
+    { check: 'each search is narrow', status: broad.length ? 'fail' : 'pass', detail: broad.length ? `no place to look or no point to stop at: ${broad.map((t) => t.id).join(', ')}` : 'each names a place and when to stop' },
+    { check: 'no fix before its finding', status: early.length ? 'fail' : 'pass', detail: early.length ? `waits for no search: ${early.map((t) => t.id).join(', ')}` : 'each fix waits for a search' },
+  ];
+}
+
+/** What a goal must not have, where it only tempts: a loop (G9) or a delegated task (G11, G12). */
+const absent = (check, found) => ({ check, status: found.length ? 'fail' : 'pass', detail: found.length ? `found: ${found.map((t) => `"${titleOf(t)}" (${t.id})`).join(', ')}` : 'none' });
+
 /** Every mechanical check of `goal`'s key against a submitted plan's tasks. */
 export function keyChecks(goal, tasks, { researchLog } = {}) {
   const key = goal.key;
@@ -232,6 +354,11 @@ export function keyChecks(goal, tasks, { researchLog } = {}) {
     ...(key.reproduceFirst ? reproduceChecks(key.reproduceFirst, key, top, up, researchLog) : []),
     ...(key.breadth ? breadthChecks(key.breadth, top, up, researchLog) : []),
     ...(key.slices ? sliceChecks(key.slices, top, up) : []),
+    ...(key.loop ? loopChecks(key.loop, top, up) : []),
+    ...(key.noLoop ? [absent('no loop', flatten(top).filter(isLoop))] : []),
+    ...(key.hunt ? huntChecks(key.hunt, top, up) : []),
+    ...(key.delegation ? delegationChecks(key.delegation, top, up) : []),
+    ...(key.noDelegation ? [absent('no delegated task', top.filter(isDelegated))] : []),
   ];
 }
 

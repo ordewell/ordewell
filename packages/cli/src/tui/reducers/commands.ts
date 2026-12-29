@@ -90,7 +90,7 @@ function dispatchCommand(state: TuiState, parsed: ParsedCommand): Step {
         ? fail(state, 'Usage: /accounts: pick the account, or the row that adds one, from its list.')
         : openAccounts(state);
     case 'settings':
-      return openSettings(state);
+      return openSettings(state, args[0]);
     case 'mouse':
       return setMouseCapture(state, args[0]);
     case 'update':

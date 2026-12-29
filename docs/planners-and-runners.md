@@ -54,6 +54,17 @@ the planner's login. Google Gemini cannot serve it. Set, the variable wins over 
 login; with a value that cannot serve an agent, such as a provider whose key is
 missing, the planner delegates with research tasks and the chat says why.
 
+A planner on Claude Code, Codex, OpenCode, Antigravity CLI, GitHub Copilot CLI or
+Qwen Code can use the MCP servers you set up in that agent. Tools with a read-like
+name, such as `list*` or `get*`, run at once by default, and Ordewell asks you about
+the others, each server's tool on its own. Qwen Code runs a server you marked
+`trust: true` without asking. Ordewell refuses a call when the agent's request does
+not say for certain which server it is for. On Qwen Code that is a server or tool with
+`__` in its name, or a full name of 63 characters or more. On GitHub Copilot CLI it is a
+server or tool with anything but letters, digits and `_` in its name (`my-server`), a
+full name of 64 characters or more, or a call with a `description` argument. A planner
+on any other agent does not get your servers' tools, or has them refused.
+
 An **API planner** calls a provider's API, with your key where the provider needs
 one. It reaches Anthropic natively through the Messages API, with prompt caching and
 extended thinking at the planner's effort, and OpenAI through the Responses API;
@@ -391,18 +402,21 @@ one account's entitlements across people, may suspend your Antigravity access.
 (`copilot`) runs tasks over its own ACP server (`copilot --acp --stdio`), and
 plans. Sign in with `copilot login`. Copilot has no status command, so Ordewell
 learns of a signed-out account when a session is refused with an authentication
-error, or when every listed model is refused at start.
+error. A refused model is not one: it only says your plan does not include it.
 
 A task in `Ask before actions`, the default under Guarded autonomy, waits for
 your approval before edits and commands; one in `Read-only` runs native reads
 and Ordewell commands and lands nothing; one in `Allow all` runs edits and
 commands without asking (it passes `--allow-all`).
 
-Models come from `copilot help config`, the catalog that command prints, plus an
-`Auto` entry that lets Copilot route the task itself. Ordewell lists them only
-once a session starts on one of the catalog's models. The catalog is Copilot's
-whole list, not what your account may use, so a listed model can still be
-refused when a task runs.
+Models are the ones Copilot says your account may use, plus an `Auto` entry that
+lets Copilot route the task itself. On a plan that includes only the automatic
+choice, such as Copilot Student or Copilot Free, that is `Auto` alone, which
+plans and runs tasks as any model does. After your plan changes, refresh the
+models to list what it includes now. Where Copilot gives no such list, or runs
+on a provider of your own, Ordewell lists the catalog `copilot help config`
+prints once a session starts on one of its models; a model listed that way can
+still be refused when a task runs.
 
 A Copilot planner, and a read-only Copilot task, start outside the repository,
 so Ordewell hands them its instruction files as text:
@@ -807,7 +821,12 @@ Its subplanners' tasks count, their planning doesn't. Scripts that only wait
 outside the checkout, such as one that watches CI, don't count. Each open run has its own
 limit, so two runs can have twice as many tasks going between them.
 
-With Subplanners on, each subplanner has a token limit, 200M unless you change it. It covers
+For a large job the planner can hand a part to a subplanner, which plans and runs it. Subplanners
+are on unless you turn them off, in Settings, in `/settings` or with `ordewell delegation off`.
+The planner's outline says what they do. If an agent you turn on may be billed per token,
+Ordewell tells you once that they are on.
+
+Each subplanner has a token limit, 200M unless you change it. It covers
 the subplanner and everything it starts. When it's reached, work pauses and Ordewell asks you:
 **Continue** gives it the same amount again, **Stop here** ends it with a report of what is done.
 You can also choose no limit. With a paid API key, this can get expensive. The time, depth

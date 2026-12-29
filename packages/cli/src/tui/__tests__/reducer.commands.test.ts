@@ -931,3 +931,47 @@ describe('Tab completes command arguments', () => {
     expect(tab('/accounts ', { tasks: [task] }).focus).toBe('plan');
   });
 });
+
+describe('commands that take no argument', () => {
+  it.each(['/stop 2', '/run 2', '/new add dark mode', '/refresh the plan', '/help delete'])('%s does nothing and says how it is written', (typed) => {
+    const { state, effects } = run(typed, planned);
+    const name = typed.split(' ')[0];
+
+    expect(effects).toEqual([]);
+    expect(state.sessionId).toBe('session-1');
+    expect(state.overlay).toBeNull();
+    expect(lastMessage(state)?.role).toBe('error');
+    expect(lastMessage(state)?.text).toContain(`Usage: ${name}`);
+  });
+
+  it.each(['resume-run', 'inbox', 'settings', 'sessions', 'plans', 'fork', 'update', 'feedback', 'star'])('/%s refuses extra words too', (name) => {
+    const { state, effects } = run(`/${name} now`, planned);
+
+    expect(effects).toEqual([]);
+    expect(state.overlay).toBeNull();
+    expect(lastMessage(state)).toMatchObject({ role: 'error', text: `Usage: /${name}` });
+  });
+
+  it.each([
+    ['/stop 2', 'Usage: /stop. To stop one task, use /cancel <id>.'],
+    ['/new add dark mode', 'Usage: /new. Type your goal after it.'],
+    ['/resume last', 'Usage: /sessions'],
+    ['/approve 2', 'Usage: /run'],
+  ])('%s answers "%s"', (typed, text) => {
+    const { state, effects } = run(typed, planned);
+
+    expect(effects).toEqual([]);
+    expect(lastMessage(state)).toMatchObject({ role: 'error', text });
+  });
+
+  it('keeps the refused line in history', () => {
+    expect(run('/stop 2', planned).state.editor).toMatchObject({ text: '', history: ['/stop 2'] });
+  });
+
+  it('leaves /quit, /accounts and the bare commands as they were', () => {
+    expect(run('/quit now', planned).effects).toEqual(run('/quit', planned).effects);
+    expect(lastMessage(run('/accounts work', planned).state)?.text).toContain('pick the account');
+    expect(run('/run', planned).effects).toEqual([{ type: 'execute', sessionId: 'session-1' }]);
+    expect(run('/stop', planned).effects).toEqual([{ type: 'stopExecution', sessionId: 'session-1' }]);
+  });
+});

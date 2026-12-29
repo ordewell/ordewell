@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import {
-  AccountLimitMonitor, SettingsService, delegationOffered, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, installedPlannerAnswered, installedPlannerDetected, isPlannerBackend, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, sessionTrimmedAt, taskRefOf,
+  AccountLimitMonitor, SettingsService, claimSubplannerNote, delegationOffered, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, installedPlannerAnswered, installedPlannerDetected, isPlannerBackend, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, sessionTrimmedAt, taskRefOf,
   type IIsolationPreview, type PlannerBackendId, type GlobalRunSettings, type LastGoal, type LegacyPlanState, type RunnerId, type Session, type SessionDeps,
 } from '@ordewell/core';
 import { registerCommands, type CommandDeps } from './commands/CommandRegistry';
@@ -503,6 +503,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
         if (!saved) log(`Ignored a request to switch the unknown runner "${runnerId}" ${enabled ? 'on' : 'off'}.`);
         return enabledHere().includes(runnerId);
       },
+      claimSubplannerNote: async (runners) => claimSubplannerNote(runners),
       runnerOn: (runnerId) => enabledHere().includes(runnerId),
       runnersSettled: () => services.chatProvider.setEnabledRunnerIds(enabledHere()),
     },
@@ -566,15 +567,15 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     const run = shownRunSettings();
     // A session started next opens with the file, and with no plan open there is no run this can move.
     if (!managerDeps.session.planState) managerDeps.session.applyRunSettings(run);
-    services.chatProvider.setRunSettings(services.config.autonomousMode, run, services.config.maxParallelSessions, managerDeps.session.delegationPending);
+    services.chatProvider.setRunSettings(services.config.autonomousMode, run, services.config.maxParallelSessions, managerDeps.session.delegationPending, services.config.traces);
   }
 
   function shownRunBlock(): RunBlock {
-    return { autonomous: services.config.autonomousMode, run: shownRunSettings(), maxParallel: services.config.maxParallelSessions, delegationOffered: delegationOffered(), delegationPending: managerDeps.session.delegationPending };
+    return { autonomous: services.config.autonomousMode, run: shownRunSettings(), maxParallel: services.config.maxParallelSessions, traces: services.config.traces, delegationOffered: delegationOffered(), delegationPending: managerDeps.session.delegationPending };
   }
 
   /** A click in the Settings panel's Run block, its risks accepted. A limit that is no whole number from 1 up is not saved. */
-  async function saveRunBlock({ autonomous, run, maxParallel }: SettingsChange): Promise<RunBlock> {
+  async function saveRunBlock({ autonomous, run, maxParallel, traces }: SettingsChange): Promise<RunBlock> {
     if (autonomous !== undefined) services.settingsService.setAutonomousMode(autonomous);
     if (run) {
       services.settingsService.updateRunSettings(run);
@@ -584,6 +585,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     }
     const limit = maxParallel === undefined ? null : parseMaxParallel(maxParallel);
     if (limit !== null) await services.config.update('maxParallelSessions', limit);
+    if (traces !== undefined) await services.config.updateTraces(traces);
     return shownRunBlock();
   }
 

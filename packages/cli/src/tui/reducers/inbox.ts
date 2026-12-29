@@ -1,6 +1,7 @@
 import type { Escalation, EscalationOption } from '@ordewell/core';
 import { waitWords } from '@ordewell/core';
-import { sanitize, truncate, visibleQuestion } from '../ansi';
+import { sanitize, truncate, visibleQuestion, visibleRequest } from '../ansi';
+import { askedText } from '../askedText';
 import type { PickerExplain, PickerItem, PickerState, PromptAction, TuiState } from '../state';
 import { say } from '../transcript';
 import { fail, step, type Effect, type Step } from './shared';
@@ -46,12 +47,9 @@ const clean = (text: string): string => sanitize(text).replace(/\s+/g, ' ').trim
 /** Said after the line of a failure the planner is on: its answers are there for whoever opens it, and none is asked for. */
 const withPlanner = (e: Escalation): string => (e.withPlanner ? ' The planner is on it.' : '');
 
-/** A checkpoint's words hold its question, which is answered here, so they are shown whole. */
-const asWritten = (e: Escalation, text: string): string => (e.kind === 'checkpoint' ? visibleQuestion(text) : text);
-
 /** What a row says of an escalation: its one line. What `?` holds is not repeated here. */
 const detailOf = (state: TuiState, e: Escalation): string => {
-  const text = `${whereOf(e, e.guide ? 40 : 24)}${asWritten(e, waitWords(e).line)}${withPlanner(e)}`;
+  const text = `${whereOf(e, e.guide ? 40 : 24)}${askedText(e, waitWords(e).line)}${withPlanner(e)}`;
   return e.guide ? truncate(clean(text), Math.max(1, 3 * state.cols)) : oneLine(state, text);
 };
 
@@ -85,12 +83,12 @@ function inboxPicker(state: TuiState, index = 0): PickerState {
 }
 
 /** What an unapproved script runs, a line each as written. */
-const scriptOf = ({ script }: Escalation): string[] => (script ? script.split('\n').map((line) => sanitize(line)) : []);
+const scriptOf = ({ script }: Escalation): string[] => (script ? visibleRequest(script).split('\n') : []);
 
 /** Under the title: the same one line, a question or a request whole, and what a script the answers would start runs. The picker cuts it short only where the terminal has no room. */
 function hintOf(state: TuiState, e: Escalation): string {
-  if (!e.guide && !e.plan) return oneLine(state, asWritten(e, e.reason));
-  return [clean(`${whereOf(e)}${asWritten(e, waitWords(e).line)}${withPlanner(e)}`), ...scriptOf(e)].join('\n');
+  if (!e.guide && !e.plan) return oneLine(state, askedText(e, e.reason));
+  return [clean(`${whereOf(e)}${askedText(e, waitWords(e).line)}${withPlanner(e)}`), ...scriptOf(e)].join('\n');
 }
 
 /** What `?` reads, the Details of a card: the reason whole, since this takes the place of the line above it, what each offered option does, and what happens after. */
@@ -105,7 +103,7 @@ function explanationOf(e: Escalation, open: boolean, scroll?: number): PickerExp
     ...(scroll ? { scroll } : {}),
     lines: [
       // A question's whole text opens with, or holds, the line that stands for it.
-      ...asWritten(e, e.question && more ? more : `${line}\n${more ?? ''}`).split(/\n+/).map(clean).filter(Boolean).map((text) => ({ text })),
+      ...askedText(e, e.question && more ? more : `${line}\n${more ?? ''}`).split(/\n+/).map(clean).filter(Boolean).map((text) => ({ text })),
       ...scriptOf(e).filter((line) => line.trim()).map((text) => ({ text })),
       ...(effects.length > 0 ? [{ text: 'What each choice does:' }, ...effects] : []),
       { text: clean(guide.afterwards.text) },
@@ -151,7 +149,7 @@ export function chooseAnswer(state: TuiState, escalationId: string, itemId: stri
       ...state,
       overlay: {
         kind: 'prompt',
-        title: `${option.label}: ${oneLine(state, asWritten(e, e.question ? waitWords(e).line : e.reason))}`,
+        title: `${option.label}: ${oneLine(state, askedText(e, e.question ? waitWords(e).line : e.reason))}`,
         hint: option.note === 'required' ? 'A note is required. Enter sends it, esc cancels.' : 'A note is optional: enter alone sends none, esc cancels.',
         value: '',
         action: { kind: 'escalation-note', escalationId, option: option.id, required: option.note === 'required', ...(option.confirm ? { confirm: option.confirm } : {}) },
@@ -184,7 +182,7 @@ function askFirst(state: TuiState, escalationId: string, option: EscalationOptio
     overlay: {
       kind: 'confirm',
       title: `${option.label}?`,
-      message: sanitize(option.confirm ?? ''),
+      message: visibleQuestion(option.confirm ?? ''),
       action: { kind: 'answer-escalation', escalationId, option: option.id, ...(note ? { note } : {}) },
     },
   });

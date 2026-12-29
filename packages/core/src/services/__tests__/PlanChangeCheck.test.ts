@@ -27,7 +27,7 @@ function fakeSession(tasks: Task[] = []) {
     handles: () => live.handles,
     guard: (before, after) => live.guard?.(before, after),
   };
-  return { live, check: new PlanChangeCheck(scope) };
+  return { live, scope, check: new PlanChangeCheck(scope) };
 }
 
 const raw = (id: string, over: Record<string, unknown> = {}) => ({
@@ -382,5 +382,56 @@ describe('a goal that names what its child cannot read', () => {
 
   it('is not for a route, a path of the repository, a URL or a committed skill', async () => {
     expect(await warned('Serve /users and /api/v2/home from src/tmp/x.ts, as https://example.com/home/x says; use .ordewell/skills/tdd/SKILL.md')).toBe('');
+  });
+});
+
+// Three of four areas of one tree built on their searches with no dependency on one, so each brief retyped the findings and each task read the same files again (#769/F3).
+describe('a change task that follows finished searches and depends on none', () => {
+  const found = (path = 'src/writer.ts') => ({ summary: 'It races.', findings: [{ id: 'F1', severity: 'major' as const, title: 'A race', evidence: [{ kind: 'file' as const, path, line: 12 }] }], findingCount: 1 });
+  const search = (over: Partial<Task> = {}) => createTask({ id: 's', order: 1, title: 'Does the writer race?', prompt: 'look', research: true, readOnly: true, status: 'completed', handoff: found(), assignedRunner: 'claude-code', ...over });
+  const change = (over: Partial<Task> = {}) => createTask({ id: 'old', order: 2, title: 'Older work', prompt: 'p', status: 'completed', assignedRunner: 'claude-code', ...over });
+  const notices = async (before: Task[], ...added: Record<string, unknown>[]) => {
+    const { scope } = fakeSession(before);
+    const runnerModes = { 'claude-code': [{ id: 'plan', label: 'Plan', description: '', readOnly: true }, { id: 'build', label: 'Build', description: '' }] };
+    const check = new PlanChangeCheck({ ...scope, catalog: (runners) => ({ ...scope.catalog(runners), runnerModes }) });
+    const ops = added.map((task) => ({ op: 'add', task: { title: 'Fix it', description: 'd', prompt: 'p', sliceType: 'AFK', autonomy: 'AFK', assignedRunner: 'claude-code', ...task } })) as unknown as TaskOp[];
+    return passed(await check.check({ kind: 'ops', ops }, 'land')).warnings.filter((said) => said.includes('finished search'));
+  };
+
+  it('is told so, once for all of an edit, naming the tasks and the search', async () => {
+    const said = await notices([search()], { title: 'Fix the race' }, { title: 'Fix the queue' });
+    expect(said).toEqual(['"Fix the race", "Fix the queue" depend on no finished search, and no earlier change task read what these found: #1 Does the writer race?. Where a task rests on one, make it depend on it: it then reads the findings and the map of the code itself, and its brief only names those it acts on.']);
+  });
+
+  it('is told so for a delegated task too, and for a whole plan as it lands', async () => {
+    const { live, scope } = fakeSession([search()]);
+    const mandate = rootMandate({ level: 'watch', autorun: false, autonomous: true, delegationTokens: 10_000_000, runners: live.enabled, models: {} });
+    const check = new PlanChangeCheck({ ...scope, node: () => ({ mandate, level: 0, offered: true }) });
+    const tasks = [
+      search(), createTask({ id: 'n', order: 2, title: 'Fix the race', prompt: 'p', assignedRunner: 'claude-code' }),
+      createTask({ id: 'd', order: 3, title: 'Move the queue', type: 'delegated', goal: 'Move it', protectedPaths: ['tests/'], assignedRunner: 'claude-code' }),
+      createTask({ id: 'c', order: 4, title: 'Judge the queue', type: 'script', readOnly: true, commands: [['npm', 'test']], dependencies: ['d'] }),
+    ];
+    expect(passed(await check.check({ kind: 'plan', tasks }, 'land')).warnings).toEqual([expect.stringContaining('"Fix the race", "Move the queue" depend on no finished search')]);
+  });
+
+  it('hears nothing where it depends on one, through another task too, or where the search found nothing or still runs', async () => {
+    expect(await notices([search()], { dependencies: ['s'] })).toEqual([]);
+    expect(await notices([search(), createTask({ id: 'plan', order: 2, title: 'Decide', prompt: 'p', readOnly: true, dependencies: ['s'], assignedRunner: 'claude-code' })], { dependencies: ['plan'] })).toEqual([]);
+    expect(await notices([search({ handoff: { summary: 'Nothing.', findings: [], findingCount: 0 } })], {})).toEqual([]);
+    expect(await notices([search({ status: 'in_progress', handoff: undefined })], {})).toEqual([]);
+    expect(await notices([search()], { title: 'Look further', readOnly: true })).toEqual([]);
+    // It does depend on a finished search, one that found nothing, so the notice would be false.
+    const empty = search({ id: 'none', order: 2, title: 'Does the reader race?', handoff: { summary: 'Nothing.', findings: [], findingCount: 0 } });
+    expect(await notices([search(), empty], { dependencies: ['none'] })).toEqual([]);
+  });
+
+  it('is told in a plan that already changed code only where its brief names the search or a file the search cites', async () => {
+    const before = [search(), change()];
+    expect(await notices(before, { prompt: 'Rename the button.' })).toEqual([]);
+    expect(await notices(before, { prompt: 'Close the race in src/writer.ts.' })).toHaveLength(1);
+    expect(await notices(before, { prompt: 'Fix #1/F1.' })).toHaveLength(1);
+    expect(await notices([search({ handoff: found('app/src/writer.ts') }), change()], { prompt: 'Close the race in src/writer.ts.' })).toHaveLength(1);
+    expect(await notices([search(), change({ dependencies: ['s'] })], { prompt: 'Close the race in src/writer.ts.' })).toEqual([]);
   });
 });

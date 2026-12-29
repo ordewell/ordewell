@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { IsolationRun } from '../interfaces/IWorktreeIsolation';
 import { filtersOff, git, isAncestor, NO_REPO_COMMANDS, plainDiff, submodulesUnread, tryGit, type GitInvoker } from './gitExec';
-import { integratedIn } from './LandingLedger';
+import { branchRepairOf, integratedIn, tookBaseIn } from './LandingLedger';
 import { runRecordFault } from './savedRunCheck';
 import { stateRootOf } from './stateRoot';
 import { realPathOf } from '../utils/realPath';
@@ -142,11 +142,12 @@ export async function landedChange(invoker: GitInvoker, root: string, merge: str
 /**
  * {@link landedChange}, with the paths it counted from the repository's top:
  * every one the landing added, changed or removed, in the one read of git
- * the count takes.
+ * the count takes. `from`: what else it is counted against, where its first
+ * parent would count the user's own commits as its work.
  */
-export async function landedFiles(invoker: GitInvoker, root: string, merge: string): Promise<{ change: HandoffChange; paths: string[] }> {
+export async function landedFiles(invoker: GitInvoker, root: string, merge: string, from = `${merge}^1`): Promise<{ change: HandoffChange; paths: string[] }> {
   const common = await readOnlyGitArgs(invoker, root);
-  const files = stats(await git(invoker, root, [...common, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--numstat', '-z', `${merge}^1`, merge]));
+  const files = stats(await git(invoker, root, [...common, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--numstat', '-z', from, merge]));
   const binary = files.filter((file) => file.added === '-').length;
   const lines = (count: (file: { added: string; removed: string }) => string) => files.reduce((sum, file) => sum + (file.added === '-' ? 0 : Number(count(file))), 0);
   return { change: { files: files.length, added: lines((f) => f.added), removed: lines((f) => f.removed), binary }, paths: files.map((file) => file.path) };
@@ -453,6 +454,8 @@ export async function readTaskDiff(invoker: GitInvoker, run: IsolationRun, taskI
     const files: DiffFile[] = [];
     // A child's worktrees and its code root both sit under the state root (ADR-0055 D11).
     const workspaceRoot = fs.realpathSync(stateRootOf(run));
+    // How it settled a conflict with the user's branch: see `readAgainstGitsMerge`. One that landed without the user's commits is read as any landing.
+    const tookBase = branchRepairOf(run, taskId) !== undefined && (record.status !== 'merged' || tookBaseIn(run, taskId));
     for (const repo of run.repos) {
       if (options.repo !== undefined && repo.path !== options.repo) continue;
       const entry = record.repos[repo.path];
@@ -474,12 +477,12 @@ export async function readTaskDiff(invoker: GitInvoker, run: IsolationRun, taskI
       const common = await readOnlyGitArgs(reader, cwd);
       let target: string[] = [];
       if (!live) {
-        const tip = entry.taskTip ?? (await git(reader, repo.root, [...common, 'rev-parse', '--verify', `refs/heads/${record.branch}^{commit}`])).trim();
+        const tip = (tookBase ? entry.landedTip : undefined) ?? entry.taskTip ?? (await git(reader, repo.root, [...common, 'rev-parse', '--verify', `refs/heads/${record.branch}^{commit}`])).trim();
         if (!/^[a-f0-9]{40,64}$/.test(tip)) throw new Error('Invalid task commit.');
         target = [tip];
       }
       // A merged task's branch is in the integration branch, which no longer says where it began: a record from before landed tips were kept is read from its start.
-      const base = await taskForkPoint(reader, cwd, common, { start: entry.baseRef, head: live ? 'HEAD' : target[0], landedTip: entry.landedTip, ...(record.status === 'merged' ? {} : { integrated: integratedIn(run, repo.path) }) });
+      const base = tookBase ? entry.baseRef : await taskForkPoint(reader, cwd, common, { start: entry.baseRef, head: live ? 'HEAD' : target[0], landedTip: entry.landedTip, ...(record.status === 'merged' ? {} : { integrated: integratedIn(run, repo.path) }) });
       const ordewells = (file: string) => entry.linked.some((linked) => file === linked || file.startsWith(`${linked}/`))
         || run.shared.some((shared) => repo.path === '.' && (file === shared || file.startsWith(`${shared}/`)));
       if (options.names) {

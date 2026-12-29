@@ -187,8 +187,15 @@ writes repository files.**
   into a script task), takes it out of the approved set, and the new body needs
   consent by the same rule. Under Full with autorun that rule asks nobody: the
   edit that writes the new body approves it as it commits. Otherwise a script
-  approved as shown could run as something else. The same question for an AI task's prompt belongs to the
-  mandate (#23).
+  approved as shown could run as something else. What is approved is the task as
+  it would have run, so an edit that takes a script out of its seal, or lets an AI
+  task do more (leave read-only, change between a change and an ops task, write to
+  further repositories, or take over a person's step), takes the approval back too.
+  So does one that hands a task to a subplanner, or lets a delegated task do more:
+  a grant it did not ask for, read-only lifted, or a protected path dropped. An
+  edit that narrows a task keeps the approval, and a budget has a question of its
+  own (ADR-0056 M5). The same question for an AI task's prompt, or a delegated
+  task's goal, belongs to the mandate (#23).
 
 ### The effect allowlist
 

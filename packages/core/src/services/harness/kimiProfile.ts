@@ -4,6 +4,7 @@ import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpAskedCall, AcpProfile } from './acpProfiles';
 import { KIMI_KEY_ROUTE, KIMI_QUIET_ENV } from './kimiKeyRoute';
 import { NO_SERVERS, readInstruction, repoLevels, repoRoot, type InstructionFile, type RepoConfigReader } from './repoConfig';
+import type { LimitMessages } from './limitMessages';
 
 /** Kimi names an MCP tool `mcp__<server>__<tool>`, in what it shows the model and in the title of its reports and requests. */
 const SERVER_PREFIX = `mcp__${ORDEWELL_MCP_SERVER_NAME}__`;
@@ -70,6 +71,17 @@ export const KIMI_REPO_CONFIG: RepoConfigReader = {
   projectServers: () => NO_SERVERS,
 };
 
+const KIMI_CODE_LIMITS: LimitMessages = {
+  messages: [
+    {
+      means: 'usage-limit',
+      example: "403 You've reached your usage limit for this billing cycle. Your quota will be refreshed in the next cycle.",
+      says: /\bYou['’]ve reached your (?:[\w-]+ )?usage limit\b/,
+      source: 'https://github.com/MoonshotAI/kimi-code/issues/1813, and issues/6562 for "your 5-hour usage limit"',
+    },
+  ],
+};
+
 /**
  * Kimi Code over ACP (`kimi acp`), checked against the recordings in
  * `__tests__/fixtures/acp/kimi-code/` (ADR-0060). It plans, on a key Ordewell
@@ -78,6 +90,7 @@ export const KIMI_REPO_CONFIG: RepoConfigReader = {
  */
 export const KIMI_CODE_PROFILE: AcpProfile = {
   manifest: KIMI_CODE_MANIFEST,
+  limits: KIMI_CODE_LIMITS,
   args: KIMI_ACP_ARGS,
   // Kimi's telemetry and update check are off on every start, whatever signs it in.
   env: KIMI_QUIET_ENV,
@@ -98,6 +111,7 @@ export const KIMI_CODE_PROFILE: AcpProfile = {
     const name = toolOf(call);
     return name?.startsWith(SERVER_PREFIX) ? name.slice(SERVER_PREFIX.length) : null;
   },
+  mcpTool: { none: 'A planner starts in a Kimi home of its own that registers only the tools of Ordewell, and a call of any other ends the session.' },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   kindOf: (call) => titlesOf(call).flatMap((title) => (Object.hasOwn(KIND_OF_TOOL, title) ? [KIND_OF_TOOL[title]] : []))[0],
   // The key configured in Ordewell signs Kimi in through its own variables,

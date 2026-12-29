@@ -190,6 +190,20 @@ everything below applies per repo of the group.
   ([ADR-0034](../supervision/0034-a-failed-task-blocks-only-its-dependents.md)). The work is
   finished, its completion call the evidence, and it sits intact in its
   worktree.
+- **A person's git settings shape their branch, not Ordewell's.** Every merge
+  between Ordewell's own branches, one a runner is told to make included, goes
+  as git does out of the box (`OWN_MERGE`): over `merge.ff`,
+  `merge.verifySignatures`, `merge.log` and `rerere.autoUpdate`, each of which
+  refused it, wrote internal names into it or hid its conflict. What Ordewell
+  reads, git is asked for in a form no setting changes. Merge all goes into
+  their branch, so a setting that would refuse that merge or leave it
+  uncommitted (`merge.ff=only`, `merge.verifySignatures`, or the branch's own
+  `mergeOptions` with `--ff-only`, `--verify-signatures`, `--squash` or
+  `--no-commit`) is named before anything merges, and never overridden. That
+  holds too where Merge all needs a merge commit because the run took in
+  commits from their branch: under `merge.ff=only` it stops.
+  A child plan's Merge all goes into its delegated task's branch, which is
+  Ordewell's own. Commit signing and commit hooks stay the person's everywhere.
 - **What happens to a worktree.** `merged` removes the task's worktree and branch
   and keeps its record, which is what the handoff's `landed` list is read from.
   A failed verdict, a stop and a cancel keep the worktree (`keep: true`) — a
@@ -211,7 +225,7 @@ everything below applies per repo of the group.
   it, its parent and its own subtasks included, which start with it under
   ADR-0034) is told, in its first message, the integration branch, how to list what
   landed since (`git log HEAD..<integration>`), and the exact merge that takes
-  it in: `git merge --no-edit` of the integration branch with
+  it in: `git merge --no-edit`, with the options below, of the integration branch with
   `Merge: <subject> (take in landed work)`, written by `landingMessage` like a
   repair's. It merges only when its own work calls code a sibling owns and
   that work has landed, and once more before it finishes; a conflict it cannot
@@ -236,6 +250,64 @@ everything below applies per repo of the group.
   landings it took in are kept in `landedOn` as it lands, so a revert of the
   sibling takes the task with it; while the task is at work, a revert of what
   its branch took in is refused (ADR-0054).
+- **A run takes in what is new on the user's branch.** Several sessions work in
+  one repository and the user commits beside them, so a run that stayed on the
+  commit it forked from built on stale code and met every difference at Merge
+  all. It was so until 2026-12-28, on purpose: a branch that moved on did not
+  retarget the run. Now, before a fresh worktree is cut and before Merge all
+  merges, each repo whose base branch has new commits has them merged into its
+  integration branch (`takeInBase`). Each repo of a group on its own.
+  - *Only where it is clean.* `git merge-tree` tries it with no tree touched. On
+    a conflict nothing changes and the run goes on as it did before; a Merge all
+    that meets it has it repaired (ADR-0015). No merge driver or filter the repository's own
+    config names runs: nobody asked for this merge.
+  - *Never under anything.* It holds the landing turn, so no landing is under
+    way, and it touches no task's worktree: a running task takes in the
+    integration branch itself, as above. A restored attempt is cut without one,
+    since new commits below kept work could only make it conflict.
+  - *Only the branch the run started on*, checked out, with new commits on top of
+    what the run last knew there. Renamed, deleted, reset, rebased or not
+    checked out, it is left alone. A run that started detached, and a child
+    plan's, take in nothing.
+  - *Not runner configuration.* New commits that add, change or remove a path the
+    launch check knows (ADR-0028) are not taken in, since that check would then
+    hold every later start of the run, or at Act fail it. The consent stays what
+    it is: a person's start of a new run from a branch that holds it.
+  - *Never the run's work.* Each merge is on the run's record (`baseTakeIns`), and
+    the commit the run's own work is read against moves with it: the base ref
+    with all that came in on it, and nothing the run did (`ownWorkBase`). So the
+    review diff and the host's integration view show only the run's work, work
+    the user merged part-way included, unless what came in changes that very
+    work. A task's fork point knows the merges as it knows landings, so a task's
+    diff and the protected-path check leave them out. "Has work", a clear-up and
+    a discard ask for the run's newest own commit (`ownTip`), so a take-in alone
+    is nothing to merge or keep.
+  - *Safe across a crash.* The merge is a commit made off to the side and saved
+    on the record before the branch moves onto it, in one step, as a revert's
+    is. One the branch does not hold counts for nothing and is dropped at the
+    next look.
+  - *Beside other sessions.* The base branches are read under the checkouts' turn
+    (below), so a group another session is merging is never read half merged.
+    Where that session holds it, nobody waits: the next start looks again.
+  - *The user's line stays theirs.* A run that took something in is merged with a
+    merge commit, as a branch that had moved on always was; a fast-forward
+    would take their own commits off the first-parent line of their branch.
+  - *What the user took back stays away.* A commit taken in can be reset, amended
+    or rebased away before Merge all, whose merge would then put it back with
+    nobody saying so, where before the run never had it. So Merge all compares
+    what git would merge with the run's own work alone on their branch
+    (`wouldBringBack`): the same, as after a rebase or a new message, and it
+    merges; anything more, and it is `blocked` with `dropped-commits`, naming them,
+    with nothing changed. Rejected: merging the run's own work alone, since the
+    dropped commits would still enter their history, a removed secret among them;
+    and rewriting the integration branch without them, under tasks that run on it.
+  - *Quiet.* One line in the timeline, never a notification, and never in the
+    transcript, which a replay sends to the planner whole. The planner's next
+    turn has the same line, once, however often it happened; no turn opens for
+    it, and no prompt or tool mentions it.
+  - `ORDEWELL_NO_TAKE_IN=1` is the emergency stop: no run takes anything in, no
+    conflict with the user's branch is repaired (ADR-0015), and
+    what one took in before still counts as none of its work.
 - **A landing can be taken back until it is merged.** One merge per task is what
   makes a landing undoable on its own. Until the user's branch holds it, the user
   can revert a task on the integration branches: a revert commit, never a
@@ -429,7 +501,7 @@ everything below applies per repo of the group.
   (integration branches, base refs, what landed) is broadcast *before*
   `execution_complete` — the TUI closes its execution stream on the latter, so
   anything after it is lost. What follows is the user's: review the diff against
-  the base refs (one section per repo), *Merge all* (preflighted in every repo,
+  the base refs, with what the run took in on them (one section per repo), *Merge all* (preflighted in every repo,
   merging all or none, ADR-0014; a normal `git merge`, aborted on conflict so
   the user's tree is left as it was), clean up, or discard. Two cases hand the
   merge to Ordewell instead. With *merge automatically* on, a task that reaches
@@ -853,6 +925,15 @@ literal git command lines or private fields.
   it; `carriedIn` records what it brought. A take-in that took the landing
   turn, a tool of Ordewell's rather than the runner's merge, would close it.
 
+- An amend of the very lines a run took in stops its Merge all, which merged before
+  take-ins: the user commits or merges with git. After any rewrite of what it took
+  in, the run takes in nothing more.
+- A run whose user changes runner configuration on their branch takes in nothing
+  of that repo from then on, silently, until a new run starts.
+- A long-lived group whose user commits often takes a snapshot of a repo a task
+  only reads for each take-in it reads it at; one no task has linked any more
+  goes as the next is taken.
+
 ## History
 
 - 2026-09-25 — accepted; wired into the orchestrator, Session, planner prompt and
@@ -932,3 +1013,5 @@ literal git command lines or private fields.
 - 2026-12-27 — below Act the user may start a run from their last commit, their edits left alone: the rejection was of doing it unasked. Such a run never falls back to their checkout, and Merge all stops on a file they deleted or ignore. Seen: git merged over both in silence, a failed `git worktree add` ran the tasks beside the edits, a task wrote a staged `.env.example` through its link and an edited nested repository, and an autostash lost a staged version.
 - 2026-12-28 — what Merge all keeps of the user's in a run from their last commit it keeps in every run ([ADR-0014](0014-multi-repo-workspaces.md)).
 - 2026-12-28 — sessions take turns to merge into one checkout, across processes, and Merge all aborts only a merge it began. Seen on real git: a session whose merge was refused over another's aborted that one, so neither landed or each reported the other's conflict, and a merge the user had just begun by hand lost its half-made resolution.
+- 2026-12-28 — a run takes in what is new on the user's branch before a fresh worktree is cut and before Merge all, where it merges cleanly and brings no runner configuration. This reverses the rule that a branch that moved on does not retarget the run: with several sessions in one repository, runs built on stale code and met at Merge all. The base ref still never moves; what came in is recorded beside it and is never the run's work.
+- 2026-12-28 — a person's git settings no longer reach the merges between Ordewell's own branches, and one that stands against Merge all is named. Seen on real git: `merge.verifySignatures` kept every task from landing, `merge.log` wrote internal branch names into history, `diff.ignoreSubmodules=all` dropped a task's moved submodule from its landing, `merge.ff=only` merged half a group, and a branch's `--squash` left a merge uncommitted that was reported as done.

@@ -97,6 +97,6 @@ describe('delegation in the TUI, until its daemon says it is offered', () => {
 
   it('shows it once its daemon says it is offered, and a budget is set', () => {
     const state = reduce(withBudget(), { type: 'settingsLoaded', settings: { run: { ...RUN_SETTINGS_DEFAULTS, delegationTokens: 5_000_000 }, delegationOffered: true } }).state;
-    expect(render({ ...state, tasks: [], focus: 'chat' }).join('\n')).toMatch(/delegation/i);
+    expect(render({ ...state, tasks: [], focus: 'chat' }).join('\n')).toMatch(/subplanners on/i);
   });
 });

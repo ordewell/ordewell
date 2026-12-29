@@ -51,6 +51,16 @@ export function packFiles(files, count, durations = JSON.parse(readFileSync(dura
   return shards;
 }
 
+/**
+ * What a shard says once its tests near the job's limit: the record goes stale
+ * as suites grow and new files join it by hash. Balanced, a shard's tests take
+ * some eight minutes, and nearly eleven on the slowest runners seen.
+ */
+export function slowShardWarning(shard, milliseconds) {
+  if (milliseconds <= 11 * 60_000) return undefined;
+  return `Windows shard ${shard} ran its tests for ${Math.round(milliseconds / 60_000)} minutes. If it keeps doing so, refresh scripts/windows-durations.json (CONTRIBUTING.md, "Refreshing the Windows shard durations").`;
+}
+
 /** Fail on a new script shape rather than silently losing its selection flags. */
 export function suiteArgs(script) {
   if (typeof script !== 'string') throw new Error('Windows suite has no test script');

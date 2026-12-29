@@ -32,6 +32,7 @@ import { boundedReplay } from './boundedReplay';
 import { PlannerBriefing, type TurnBriefing } from './PlannerBriefing';
 import { PromptBlocks, type LoadedSkills, type LostContext, type PlanRow, type PlanView, type TurnBlocks, type UnlistedRow } from './PromptBlocks';
 import { listedIds, namedRefs, unlistedSummary } from './planWindow';
+import type { TookIn } from '../interfaces/IWorktreeIsolation';
 import { joinRuns, noteRun, writtenOver as writtenOverRuns } from './settleReply';
 import type { StartWait, StartWaitKind } from './readiness';
 import { SubagentRuns } from './SubagentRuns';
@@ -410,6 +411,8 @@ export interface PlannerConversationHost {
   delegationSetting?(): string;
   /** A change of it no longer waits: the context it had not reached is gone, and the next one opens on it. */
   delegationTold?(): void;
+  /** Ordewell's own rules this planner may load now, by name (ADR-0024). */
+  rules?(): readonly string[];
   /** The enabled runners and allowlist as of now; the planner is told in the turn after either changes. */
   assignmentScope(): AssignmentScope;
   tasks(): readonly Task[];
@@ -1079,11 +1082,22 @@ export class PlannerConversation {
     const turn = this.openTurn;
     const held = turn?.writes.entries.map(({ entry }) => entry) ?? [];
     return {
-      loaded: [...new Set([...skillsNamed([...this.transcript, ...held]), ...turn?.called ?? []])],
+      loaded: [...new Set([...skillsNamed([...this.transcript, ...held].filter((entry) => this.loadsAgain(entry))), ...turn?.called ?? []])],
       replayed: skillsNamed(modelContext(this.transcript)).filter((name) => !this.replayCut.has(name)),
       message: turn?.message.skills.flatMap(({ name, attaches }) => (attaches ? [] : [name])) ?? [],
       called: turn?.called ?? [],
     };
+  }
+
+  /**
+   * Whether a loaded text is worth naming once it is gone. Ordewell's own rules
+   * are not where load_skill would refuse them, since no user can send them: a
+   * planner without tools reads them in its instructions, and one that may no
+   * longer delegate needs none.
+   */
+  private loadsAgain({ skill }: ConversationMessage): boolean {
+    if (skill?.source !== 'ordewell') return true;
+    return (this.host.aiService().plannerToolsAttached?.() ?? false) && (this.host.rules?.() ?? []).includes(skill.name);
   }
 
   /** Every message of the user's, oldest first, those the open turn holds included. */
@@ -1199,6 +1213,11 @@ export class PlannerConversation {
     return this.openTurn?.handles.get(name);
   }
 
+  /** Whether a tool's answer has this fixed wording to say: the live context does not hold it yet (ADR-0012 T10). */
+  firstInAnswer(text: string): boolean {
+    return this.blocks.firstInAnswer(text);
+  }
+
   /** The handles the open turn's committed edits gave, for its next edit to name their tasks by. */
   turnHandles(): ReadonlyMap<string, string> {
     return this.openTurn?.handles ?? new Map();
@@ -1254,6 +1273,11 @@ export class PlannerConversation {
   /** A run update for the planner's next turn, whoever opens it (ADR-0029). */
   tellRunUpdate(text: string): void {
     this.briefing.runUpdate(text);
+  }
+
+  /** What a run took in from the user's branch, for the planner's next turn, whoever opens it: one line however often it did (ADR-0013). */
+  tellTookIn(took: readonly TookIn[]): void {
+    this.briefing.tookIn(took);
   }
 
   /** What a replay sends of `history`: a harness planner takes it in one message, which must be one its agent can read; an API planner's chat budgets its own. */
@@ -2022,6 +2046,7 @@ export class PlannerConversation {
       userTurn.overlap?.told();
       if (!userTurn.repaired) userTurn.blocks?.heard();
     }
+    if (settles && !unheard) this.blocks.answersHeard();
     this.warnSkills(skillWarnings);
     return plan!;
   }
@@ -2445,7 +2470,7 @@ export class PlannerConversation {
       '<current_plan>',
       ...rows.map(({ line }) => line),
       '</current_plan>',
-      overflow,
+      overflow && `${overflow.counts} ${overflow.note}`,
       ...(settled ? [] : [
         'The block above is the CURRENT task plan — short fields only. Choose how to respond:',
         '- To answer a question or discuss, reply in plain prose (no JSON).',

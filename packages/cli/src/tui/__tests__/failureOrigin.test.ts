@@ -67,7 +67,7 @@ describe('a failure that is not the planner turn\'s', () => {
   });
 
   it('an approval answer that cannot be delivered mid-turn keeps "Planning…" and the queue held', async () => {
-    const { state, effects } = await settle(midTurn(), { type: 'respondApproval', sessionId: 's1', approvalId: 'ap1', granted: true }, { respondToApproval: rejects });
+    const { state, effects } = await settle(midTurn(), { type: 'respondApproval', sessionId: 's1', approvalId: 'ap1', granted: true }, { respondToApproval: () => Promise.reject(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })) });
 
     expect(chatActivity(state)?.label).toBe('Planning…');
     expect(state.queuedPrompts).toEqual([{ text: 'and a README' }]);

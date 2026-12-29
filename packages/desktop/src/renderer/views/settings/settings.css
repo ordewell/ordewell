@@ -20,7 +20,6 @@
 .settings-advanced-body { display: flex; flex-direction: column; gap: var(--ow-space-3); }
 .settings-advanced-body[hidden] { display: none; }
 .settings-group { display: flex; flex-direction: column; gap: var(--ow-space-1); padding-top: var(--ow-space-2); border-top: 1px solid var(--ow-surface-card-border); }
-.settings-group h4 { margin: 0; font: var(--ow-type-body-strong); color: var(--ow-fg-secondary); }
 .settings-field { display: flex; flex-direction: column; gap: var(--ow-space-1); max-width: 560px; min-width: 0; }
 .settings-label { font: var(--ow-type-body-strong); color: var(--ow-fg); }
 .settings-field select,
@@ -77,7 +76,7 @@
 .settings-error svg { flex: none; margin-top: var(--ow-space-half); color: var(--ow-status-failed); }
 .settings-error span { flex: 1; min-width: 0; }
 .settings-saving { margin: 0; color: var(--ow-fg-secondary); font: var(--ow-type-small); }
-/* An agent's runner accounts (ADR-0082) sit in its row under a rule, as Experimental's group does in Advanced. */
+/* An agent's runner accounts (ADR-0082) sit in its row under a rule, as Subplanners' group does in Advanced. */
 .settings-accounts { display: flex; flex-direction: column; gap: var(--ow-space-1); min-width: 0; padding-top: var(--ow-space-2); border-top: 1px solid var(--ow-surface-card-border); }
 .settings-accounts-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ow-space-2); }
 .settings-accounts-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
@@ -107,6 +106,7 @@
 .settings-phones-problem { color: var(--ow-status-failed); }
 /* The dialog holds focus only until a button takes it: no ring round the whole of it. */
 .phone-pair:focus { outline: none; }
+.phone-pair-app { align-self: flex-start; color: var(--ow-fg-link, var(--accent)); }
 /* White in every theme, and sized so each module is a few pixels: a camera reads it from an arm's length. In a short window, or with large text, it gives way so the code to type is seen without scrolling. */
 .phone-pair-code { display: block; flex: none; align-self: center; width: min(340px, 100%, max(220px, 100vh - 370px)); aspect-ratio: 1; margin: var(--ow-space-2) 0; border-radius: var(--ow-radius-md); background: #fff; }
 div.phone-pair-code { background: var(--ow-surface-inset); }

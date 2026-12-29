@@ -187,7 +187,7 @@ describe('a re-arm of a failed task by the supervisor\'s edit', () => {
     expect((await edit(env, { op: 'rearm', taskId: '#1', changes: { prompt: 'do t1, try 3' } })).isError).toBe(true);
     const run = await runPlan(env);
     expect(run.isError, run.text).toBeFalsy();
-    expect(said(run)).toContain('Task #1 "Task t1" failed and stays failed');
+    expect(said(run)).toContain('Task #1 failed and stays failed');
     await endTurn(env);
     expect(spawns(env, 't1')).toBe(3);
   });

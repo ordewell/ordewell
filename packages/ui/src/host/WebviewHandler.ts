@@ -6,7 +6,7 @@ import type { ChatSessionHost } from './ChatSessionHost';
 import type { ConversationViewHost } from './ConversationViewHost';
 import { agreedToEnd, livePlanOf, livePlansUnder } from './childStops';
 import { discardRunConfirmation, removeAttachmentsConfirmation, removeTaskConfirmation, runSettingRiskConfirmations } from './confirmations';
-import { messageOf } from './daemonTransport';
+import { LostCall, messageOf } from './daemonTransport';
 import type { PlannerChange } from './plannerChoice';
 import type { TaskActionPort } from './TaskControls';
 import { taskMessageCommand, type TaskComposerAction } from './taskMessages';
@@ -131,6 +131,8 @@ export interface WebviewHandlerPort {
   setPlannerModel(change: PlannerChange): Promise<void>;
   /** Switches a runner in the open session (ADR-0086), and answers whether it is on now. A refusal is thrown. */
   setRunnerEnabled(runnerId: RunnerId, enabled: boolean): Promise<boolean>;
+  /** Whether this computer still owes the note on subplanners for these runners, recording that it is shown if so (ADR-0055 D22). */
+  claimSubplannerNote(runners: RunnerId[]): Promise<boolean>;
   /** Whether the session on screen has the runner on, as this host holds it. */
   runnerOn(runnerId: RunnerId): boolean;
   /** A switch was answered: the lists are drawn again from what is held. */
@@ -348,6 +350,11 @@ export class WebviewHandler {
     if (shown) await port.runnersSettled();
   }
 
+  async claimSubplannerNote({ runners, requestId }: Message<'claimSubplannerNote'>): Promise<void> {
+    const show = await this.port.claimSubplannerNote(runners).catch(() => false);
+    this.port.post({ type: 'subplannerNoteClaimed', requestId, show });
+  }
+
   /**
    * A change in the Run block: the risk questions first, then one write. The
    * values are shown again as held either way, so a no to any question, which
@@ -479,7 +486,8 @@ export class WebviewHandler {
 
 /** How an act on the run's isolated work that failed is said, whichever view asked for it. */
 export function isolationFailed(error: unknown): string {
-  return `Isolation action failed: ${messageOf(error)}`;
+  // A lost call says for itself what is known of it, which may be that it was done.
+  return error instanceof LostCall ? error.message : `Isolation action failed: ${messageOf(error)}`;
 }
 
 /**

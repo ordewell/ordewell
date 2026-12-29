@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionMessage } from '../SessionMessage';
+import { PLANNER_TOOLS } from '../mcp/tools';
+import { plannerToolHandler, type PlannerToolsHost } from '../plannerTools';
+import { taskOpsProtocol } from '../TaskOps';
 import { fakeConfig, makeSession, saves, taskOf, type SessionOverrides } from './sessionTestKit';
 import { ctx, heldPlanner, NOW, plan, prose, settled, supervised, task, until, type Options } from './supervisorTestKit';
 
@@ -156,12 +159,12 @@ describe('a task an edit_plan call adds', () => {
     return env;
   }
 
-  it('is answered with its id and reference, and its handle names it to a later call of the same reply', async () => {
+  it('is answered with its reference, and its handle names it to a later call of the same reply', async () => {
     const env = await finishedRun();
 
     const edit = await env.planner.tools().editPlan!({ ops: [{ op: 'add', task: { title: 'Add a cache', prompt: 'add a cache' }, handle: 'cache' }] }, ctx);
     const id = env.session.planTasks[1].id;
-    expect(body(edit)).toMatchObject({ added: [{ id, ref: '#2', title: 'Add a cache' }], handles: { cache: { id, ref: '#2', title: 'Add a cache' } } });
+    expect(body(edit)).toEqual({ ok: true, added: [{ ref: '#2', handle: 'cache' }], next: expect.any(String) });
 
     const again = await env.planner.tools().editPlan!({ ops: [{ op: 'update', taskId: 'cache', changes: { prompt: 'add an LRU cache' } }] }, ctx);
     expect(again.isError).toBeFalsy();
@@ -171,6 +174,98 @@ describe('a task an edit_plan call adds', () => {
     expect(started.isError).toBeFalsy();
     await until(() => env.run.spawnedIds().includes(id));
     expect(env.run.runner.spawn.mock.calls.find(([o]) => o.taskId === id)?.[0].prompt).toContain('add an LRU cache');
+  });
+});
+
+describe('the answer to an edit_plan call', () => {
+  const ADVICE = 'The edit is applied: the plan holds it now, and the user is shown what changed. A further edit_plan call is a batch of its own, against the plan as it is now. Tell the user briefly; do not repeat it as JSON.';
+  const add = (title: string, handle?: string) => ({ op: 'add' as const, task: { title, prompt: 'do it' }, ...(handle ? { handle } : {}) });
+
+  it('names each added task once, by its title where the planner gave no handle, and says what else it did', async () => {
+    const { planner } = await openTurn();
+
+    const edited = body(await planner.tools().editPlan!({ ops: [add('Add a cache', 'cache'), add('Write the docs'), ...rename.ops] }, ctx));
+
+    expect(edited).toEqual({
+      ok: true,
+      summary: ['Updated "Task t1" (title)'],
+      added: [{ ref: '#3', handle: 'cache' }, { ref: '#4', title: 'Write the docs' }],
+      next: ADVICE,
+    });
+  });
+
+  it('is promised to the planner as it is given: a reference, and no id', () => {
+    const promised = PLANNER_TOOLS.filter(({ name, description }) => name === 'edit_plan' || description.includes("this reply's edit_plan added")).map(({ description }) => description);
+
+    expect(promised).toHaveLength(3);
+    for (const text of promised) expect(text).toMatch(/each added task's ref|that call's ref or handle/);
+    for (const text of [...promised, taskOpsProtocol('', true).join('\n')]) expect(text).not.toMatch(/the id and ref|that call's id/);
+  });
+
+  it('names the task a merge made beside what the merge did', async () => {
+    const { planner } = await openTurn();
+
+    const edited = body(await planner.tools().editPlan!({ ops: [{ op: 'merge', taskIds: ['t1', 't2'], merged: { title: 'Both', prompt: 'do both' }, handle: 'both' }] } as never, ctx));
+
+    expect(edited).toMatchObject({ summary: ['Merged 2 tasks into "Both"'], added: [{ ref: expect.stringMatching(/^#\d+$/), handle: 'both' }] });
+  });
+
+  it('gives its advice once per context, and again once the context may have lost it', async () => {
+    const { session, planner, reply } = await openTurn();
+    let compactions = 0;
+    Object.assign(planner.aiService, { compactions: () => compactions });
+    const next = async (n: number) => body(await planner.tools().editPlan!({ ops: [{ op: 'update', taskId: 't1', changes: { title: `Renamed ${n}` } }] }, ctx)).next;
+    const turn = async (n: number) => {
+      const said = session.continueConversation('again');
+      await until(() => planner.calls.length === n);
+      return said;
+    };
+
+    expect([await next(1), await next(2)]).toEqual([ADVICE, undefined]);
+    planner.calls[0].finish(prose('Renamed.'));
+    await reply;
+
+    void turn(2);
+    await until(() => planner.calls.length === 2);
+    expect(await next(3)).toBeUndefined();
+    compactions = 1;
+    expect([await next(4), await next(5)]).toEqual([ADVICE, undefined]);
+  });
+
+  it('gives its advice again after a turn that was stopped, whose context may not hold it', async () => {
+    const { session, planner, reply } = await openTurn();
+    await planner.tools().editPlan!(rename, ctx);
+    planner.state.saidBeforeStop = '';
+    session.abortPlannerTurn();
+    await reply.catch(() => undefined);
+
+    void session.continueConversation('again');
+    await until(() => planner.calls.length === 2);
+
+    expect(body(await planner.tools().editPlan!({ ops: [add('Docs')] }, ctx)).next).toBe(ADVICE);
+  });
+
+  it('gives its advice to a subagent whole, and does not count that as told to the planner', async () => {
+    const { planner } = await openTurn();
+    const ask = async (n: number, over = {}) => body(await planner.tools().editPlan!({ ops: [add(`Task ${n}`)] }, { ...ctx, ...over })).next;
+
+    expect([await ask(1, { caller: { subagent: true } }), await ask(2), await ask(3), await ask(4, { caller: { subagent: true } })]).toEqual([ADVICE, ADVICE, undefined, ADVICE]);
+  });
+
+  it('keeps a warning and a change Ordewell made by itself whole', async () => {
+    const coerced = { taskId: 'x', title: 'Docs', field: 'assignedModel', from: 'gone', to: 'a-model' };
+    const reply = await plannerToolHandler({
+      turnId: () => 'turn', firstInAnswer: () => false,
+      editPlan: async () => ({
+        ok: true, summary: ['Added "Docs"'], tasks: [{ id: 'x', ref: '#3', title: 'Docs' }],
+        coerced: [coerced], warnings: ['Skill "x" was not found.'],
+      }),
+    } as unknown as PlannerToolsHost).editPlan!({ ops: [] } as never, ctx);
+
+    expect(body(reply)).toEqual({
+      ok: true, added: [{ ref: '#3', title: 'Docs' }],
+      coerced: [coerced], warnings: ['Skill "x" was not found.'],
+    });
   });
 });
 

@@ -324,6 +324,7 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
         // piped output is still no place for the notice (ADR-0075).
         claimFirstRunFeedback: () => claimFirstRunFeedback({ interactive: process.stdin.isTTY === true && process.stdout.isTTY === true }),
         claimShareHint: (workspace) => claimShareHint({ workspace, interactive: process.stdin.isTTY === true && process.stdout.isTTY === true }),
+        claimSubplannerNote: async (runners) => process.stdin.isTTY === true && process.stdout.isTTY === true && api.claimSubplannerNote(runners),
         openLink: (url) => openLink(url),
         ...(sessionList ? { followSessionList: () => sessionList.ensure() } : {}),
         ...(sessionListPoll ? { sessionListRead: () => sessionListPoll.ensure() } : {}),

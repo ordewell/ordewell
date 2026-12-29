@@ -15,6 +15,7 @@ import { resolveAssignments, type AssignmentAdjustment, type AssignmentCatalog }
 import { checkOpSkills, checkPlanSkills, unprovidedSkills, type SkillCheck, type SkillLookup } from './taskSkills';
 import { SCRIPT_PAST_THE_RULES, delegatedRequest, delegationStance, mandateRefusalText, missingGrant, narrow, type Grant, type Mandate, type NodeAuthority } from './Mandate';
 import { scopeOverlaps } from '../models/Delegation';
+import { unreadSearches } from './unreadSearches';
 import { MIN_DELEGATED_TOKENS } from './runSettingsDefaults';
 import { scriptBodyOf } from '../models/ScriptTask';
 import { effectRuleFor, userExcludes, userNames } from './effectAllowlist';
@@ -281,7 +282,7 @@ export class PlanChangeCheck {
       if (phase === 'land') broken.push(...replacesRefusals(before, tasks).map((r) => ({ ...r, field: 'replaces' })));
       skillErrors.push(...unprovided(tasks));
       if (broken.length > 0 || skillErrors.length > 0) return this.refused(change, [...broken, ...skillErrors]);
-      const warnings = [...(read?.ok ? read.warnings ?? [] : []), ...normal.notes ?? [], ...skills.warnings, ...unreadableInGoals(before, tasks), ...unsealedReadOnly(normal, canSeal)];
+      const warnings = [...(read?.ok ? read.warnings ?? [] : []), ...normal.notes ?? [], ...skills.warnings, ...unreadableInGoals(before, tasks), ...unreadSearches(before, tasks, readOnlyIn(catalog)), ...unsealedReadOnly(normal, canSeal)];
       if (phase !== 'land') return { ok: true, tasks, adjustments: normal.adjustments, warnings, summary: [], handles: new Map() };
       // A rewrite that keeps any of the plan's tasks lands in the order it was written, which is its word on what starts first (ADR-0012 T11).
       const had = new Set(before.map((t) => t.id));
@@ -309,7 +310,7 @@ export class PlanChangeCheck {
       ok: true,
       tasks: resolved.tasks,
       adjustments: [...applied.adjustments ?? [], ...resolved.adjustments],
-      warnings: [...skills.warnings, ...broughtOverlaps(before, resolved.tasks), ...unreadableInGoals(before, resolved.tasks), ...unsealedReadOnly(normal, canSeal)],
+      warnings: [...skills.warnings, ...broughtOverlaps(before, resolved.tasks), ...unreadableInGoals(before, resolved.tasks), ...unreadSearches(before, resolved.tasks, readOnlyIn(catalog)), ...unsealedReadOnly(normal, canSeal)],
       summary: applied.summary,
       handles: applied.handles ?? new Map(),
       ...(applied.numbers ? { numbers: applied.numbers } : {}),

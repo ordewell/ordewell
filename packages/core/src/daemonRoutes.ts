@@ -87,6 +87,7 @@ import type {
   ResumeRunResponse,
   RewindTargetsResponse,
   RunnersResponse,
+  SubplannerNoteResponse,
   SkillsResponse,
   ServerInfoResponse,
   SessionListResponse,
@@ -159,6 +160,11 @@ export interface RouteSpec {
    * The turn's progress reaches the view over the session socket meanwhile.
    */
   turn?: true;
+  /**
+   * Asked twice, it leaves what asking once does, so a client may repeat it
+   * after a lost connection. Every `GET` is; any other row says so here.
+   */
+  repeatable?: true;
   /**
    * The path param naming a session whose live host answers this route. For
    * a session a window joined, the desktop sends it to the holder's daemon
@@ -266,7 +272,7 @@ export const DAEMON_ROUTES = {
   'sessions.open': row<SessionOpenedResponse>()({ method: 'POST', path: '/api/sessions/:id/open', query: WS, phone: 'in-project' }),
   'sessions.get': row<SessionResponse>()({ method: 'GET', path: '/api/sessions/:id', query: WS, live: 'id', phone: 'in-project' }),
   // The rest of the query asks for the session in parts (ADR-0090): `SessionChatPart`, `SessionPlanPart` or `SessionTaskPart` is the answer then, from a daemon that knows them.
-  'sessions.load': row<AdoptSessionResponse>()({ method: 'POST', path: '/api/sessions/:id/load', query: [...WS, 'part', 'since', 'after', 'before', 'light', 'task'], phone: 'in-project' }),
+  'sessions.load': row<AdoptSessionResponse>()({ method: 'POST', path: '/api/sessions/:id/load', query: [...WS, 'part', 'since', 'after', 'before', 'light', 'task'], repeatable: true, phone: 'in-project' }),
   'sessions.close': row<OkResponse>()({ method: 'POST', path: '/api/sessions/:id/close', query: WS, phone: 'in-project' }),
   'sessions.delete': row<OkResponse>()({ method: 'DELETE', path: '/api/sessions/:id', query: [...WS, 'discardUnmerged'], phone: 'in-project' }),
   'sessions.taskLog': row<TaskLogAttemptsResponse>()({ method: 'GET', path: '/api/sessions/:id/tasks/:taskId/log', query: WS, live: 'id', phone: 'in-project' }),
@@ -422,6 +428,8 @@ export const DAEMON_ROUTES = {
   'settings.get': row<SettingsResponse>()({ method: 'GET', path: '/api/settings', query: ['workspace', 'sessionId'], sessionIn: 'query', phone: 'in-project' }),
   // Run settings and credentials ride one body: a phone's update is judged by its keys (`phoneSettingsRefusal`).
   'settings.update': row<SettingsUpdateResponse, SettingsUpdateRequest>()({ method: 'PATCH', path: '/api/settings', sessionIn: 'body', phone: 'by-key' }),
+  // The surface that is about to show it claims it, for the runners it names; a phone's showing counts as any other's.
+  'settings.subplannerNote': row<SubplannerNoteResponse, { runners: string[] }>()({ method: 'POST', path: '/api/settings/subplanner-note', phone: 'no-folder' }),
   'settings.containers': row<ContainerStatus>()({ method: 'GET', path: '/api/settings/containers', query: ['workspace', 'prove'], phone: 'computer-only' }),
   // Its workspace rides in the body beside the one change, as `settings.update`'s does. The image is what the computer pulls and runs, and a login is a credential.
   'settings.updateContainers': row<ContainerChangeResponse, ContainerChange & { workspace?: string }>()({ method: 'PATCH', path: '/api/settings/containers', phone: 'computer-only' }),

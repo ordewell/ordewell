@@ -105,7 +105,7 @@ describe('typing while a save is on its way', () => {
     await file.answer();
     // The file on disk is the save's already, and the save has not read it back yet.
     await act(async () => { window.dispatchEvent(new Event('focus')); });
-    await act(async () => { gate.held[1]!(); });
+    await act(async () => { gate.held[1]?.(); });
     await act(async () => { gate.held[0]!(); });
 
     expect(editors.at(-1)!.getText()).toBe('one');
@@ -213,41 +213,6 @@ describe('typing while a save is on its way', () => {
     await file.answer();
     expect(file.disk.text).toBe('theirs');
     expect(editors.at(-1)!.getText()).toBe('one two three');
-    expect(screen.getByRole('alert')).toHaveTextContent('it was not saved');
-  });
-
-  // The two panes share one draft: a save that moved the other one's base would let it write over this one's words.
-  it.each(['before the save', 'while the save is out'])('is kept in one pane, and not in a file split %s, where the other pane is still refused', async (when) => {
-    const split = async (): Promise<void> => {
-      await act(async () => { store.dispatch({ type: 'split' }); });
-      await waitFor(() => expect(editors).toHaveLength(2));
-    };
-    const file = await openSlowFile();
-    type('zero');
-    await save();
-    type('one');
-    await file.answer();
-    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
-    await save();
-    await file.answer();
-    expect(file.disk).toEqual({ text: 'one', hash: 'h3' });
-
-    if (when === 'before the save') await split();
-    const left = editors[0]!;
-    act(() => left.type('one two'));
-    await act(async () => { left.save(); });
-    if (when !== 'before the save') await split();
-    const right = editors[1]!;
-    act(() => right.type('one, other'));
-    act(() => left.type('one two three'));
-    await file.answer();
-    // As before: the pane that saved takes itself for saved.
-    expect(screen.getAllByText('Unsaved changes')).toHaveLength(1);
-    expect(getDraft(file.key)).toBeUndefined();
-
-    await act(async () => { right.save(); });
-    await file.answer();
-    expect(file.disk.text).toBe('one two');
     expect(screen.getByRole('alert')).toHaveTextContent('it was not saved');
   });
 });

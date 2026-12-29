@@ -2,9 +2,11 @@ import { assignmentFlagText } from '../tui/blocks';
 import { writeFileSync } from 'fs';
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
 import { iconFor, sessionGoalPreview, sessionStatusWord } from '../utils/output';
-import { blockedByLabel, handoffBaseLine, holdLabel, redoneByLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunTask, type RunView, type Task } from '@ordewell/core';
+import { blockedByLabel, canContinue, handoffBaseLine, holdLabel, redoneByLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunTask, type RunView, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
 import { limitAnswers } from '../utils/limitAnswers';
+import { sanitize } from '../tui/ansi';
+import { wholeTitle } from './belowRoot';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type SessionMeta } from '../apiClient';
 import { taskHandoffLines } from './taskHandoff';
@@ -156,20 +158,20 @@ function printOneSession(
     const shortId = (t.id ?? '').slice(-8);
     const row = taskRowView({ ...t, dependencies: t.dependencies ?? [], waitsForApproval: waitsForApproval(t, record), holdReason: holds.get(t.id), loopStranded: stranded.has(t.id) }, { parent, tasks: allTasks, runnerScope });
     const icon = iconFor(blocked.has(t.id) ? 'blocked' : goesOn(t.id) ? 'pending' : t.status);
-    console.log(`${indent}${parent ? label : label.padStart(2)}. ${icon} [${shortId}]${row.kind === 'script' ? ' [SCR]' : row.kind === 'delegated' ? ' [SUB]' : row.research ? ' [RES]' : ''} ${t.title}${model}`);
+    console.log(`${indent}${parent ? label : label.padStart(2)}. ${icon} [${shortId}]${row.kind === 'script' ? ' [SCR]' : row.kind === 'delegated' ? ' [SUB]' : row.research ? ' [RES]' : ''} ${wholeTitle(t.title)}${model}`);
     // What the user approves and what runs: the body as the plan holds it, not a summary (ADR-0035).
     if (t.type === 'script') {
       for (const line of scriptTaskText(t).split('\n')) console.log(line ? `${detailIndent}${line.replace(/\t/g, '    ')}` : '');
     }
     const waiting = approval(row, label);
     if (waiting) console.log(`${detailIndent}${waiting}`);
-    if (row.holdReason) console.log(`${detailIndent}${holdLabel(row.holdReason)}`);
+    if (row.holdReason) console.log(`${detailIndent}${sanitize(holdLabel(row.holdReason))}`);
     if (repairs.has(t.id)) console.log(`${detailIndent}${repairs.get(t.id)}`);
     if (row.assignmentFlag) console.log(`${detailIndent}⚠ ${assignmentFlagText(row)}`);
     if (row.blockedBy) console.log(`${detailIndent}${blockedByLabel(row.blockedBy)}`);
     if (row.redoneBy) console.log(`${detailIndent}${redoneByLabel(row.redoneBy)}`);
     if (row.loop) console.log(`${detailIndent}↻ ${loopRowParts(row.loop).join(' · ')}`);
-    if (row.status === 'skipped') console.log(`${detailIndent}${skippedLabel(row.skipReason)}`);
+    if (row.status === 'skipped') console.log(`${detailIndent}${sanitize(skippedLabel(row.skipReason))}`);
     const usage = row.usage && usageText(row.usage);
     if (usage) console.log(`${detailIndent}${usage}`);
     const liveTask = live.get(t.id);
@@ -177,14 +179,15 @@ function printOneSession(
     const answers = {
       checkpoint: liveTask?.atLimit ? `The token limit you set: ${limitAnswers(label, scope)}` : `\`ordewell checkpoint ${label} approve|reject [reason]${scope}\` answers it${delegated ? ' (approve takes --answer <words> and --raise <tokens>)' : ''}.`,
       other: `\`ordewell tui\`, then \`/open ${label}\`, answers it.`,
+      paused: `It does not resume by itself: ${canContinue(t) ? `\`ordewell continue ${label} "<message>"${scope}\` resumes it` : `\`ordewell retry ${label}${scope}\` starts it again`} once the limit has reset.`,
     };
     for (const line of [
       ...summaryLines({ type: t.type ?? 'ai', goal: t.goal, handoff: t.handoff, delegation: liveTask?.delegation }),
-      ...waitLines(liveTask, run?.escalations ?? [], answers),
+      ...waitLines(liveTask ?? t, run?.escalations ?? [], answers),
       ...(delegated && childPlans ? childLines(childPlans, sessionId, t, [label], scope) : []),
     ]) console.log(`${detailIndent}${line}`);
     if (t.handoff && (t.status === 'completed' || t.status === 'failed')) {
-      for (const line of taskHandoffLines(t.handoff, detailIndent)) console.log(line);
+      for (const line of taskHandoffLines(t.handoff, detailIndent)) console.log(sanitize(line));
     }
   }
 }

@@ -49,7 +49,7 @@ describe('provider credentials a host holds outside its environment', () => {
 
     held.ANTHROPIC_API_KEY = 'sk-ant-held';
     expect(await probe.filterInstalled([...PROVIDER_PRIORITY])).toEqual(['anthropic']);
-    expect(await probe.runnerUsability('anthropic')).toEqual({ usable: true, auth: { state: 'signed-in' } });
+    expect(await probe.runnerUsability('anthropic')).toEqual({ usable: true, perToken: true, auth: { state: 'signed-in' } });
     expect(defaultEnabledRunners()).toEqual(['anthropic']);
     expect(process.env.ANTHROPIC_API_KEY).toBeUndefined();
   });

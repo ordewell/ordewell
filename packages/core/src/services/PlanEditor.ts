@@ -477,16 +477,7 @@ export class PlanEditor {
     // Re-read after the wait: a repair or another resolver may have the conflict by now.
     const { task, draft } = discovered ? this.resolverDraft(taskId) : asked;
     const admitted = task.assignedRunner === runner ? discovered : undefined;
-    // A delegated or script task has no mode to hand on, and with none a
-    // runner gets the spawn's `build`, which not every runner has (ADR-0055 D14).
-    if (draft.taskMode === undefined) {
-      const { runnerModes, autonomousDefault } = this.catalog.edit();
-      const mode = resolveDefaultMode(admitted?.modes ?? runnerModes?.[task.assignedRunner], autonomousDefault ?? false);
-      if (mode !== undefined) {
-        draft.taskMode = mode;
-        draft.taskModeSource = 'default';
-      }
-    }
+    this.fillMode(draft, task.assignedRunner, admitted?.modes);
     return this.commit(() => {
       if (admitted) this.admitRunner(task.assignedRunner, admitted.models);
       const resolver = this.store.add(draft);
@@ -496,6 +487,32 @@ export class PlanEditor {
       this.scheduler.startWhenAllowed(resolver.id);
       return true;
     });
+  }
+
+  /**
+   * The task that repairs a conflict with the user's branch, into the plan
+   * with nobody asked (ADR-0015): approved, since the work it repairs is, and
+   * started by the caller, once its conflict is held for it.
+   */
+  addBranchRepair(draft: Partial<Task>): Readonly<Task> | null {
+    if (draft.assignedRunner) this.fillMode(draft, draft.assignedRunner);
+    let added: Task | null = null;
+    this.mutate(() => {
+      added = this.store.add(draft);
+      this.approve([added.id]);
+      return true;
+    });
+    return added;
+  }
+
+  /** A delegated or script task has no mode to hand on, and with none a runner gets the spawn's `build`, which not every runner has (ADR-0055 D14). */
+  private fillMode(draft: Partial<Task>, runner: RunnerId, modes?: RunnerCatalog['modes']): void {
+    if (draft.taskMode !== undefined) return;
+    const { runnerModes, autonomousDefault } = this.catalog.edit();
+    const mode = resolveDefaultMode(modes ?? runnerModes?.[runner], autonomousDefault ?? false);
+    if (mode === undefined) return;
+    draft.taskMode = mode;
+    draft.taskModeSource = 'default';
   }
 
   /** The resolver {@link addConflictResolver} would add for `taskId` now; throws on a refusal. */

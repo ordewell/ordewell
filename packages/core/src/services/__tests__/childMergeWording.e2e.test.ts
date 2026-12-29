@@ -66,7 +66,7 @@ describe('a child plan\'s own merge, as whoever watches it reads it', () => {
     release();
     await vi.waitFor(() => expect(said).toContainEqual(expect.stringMatching(/^Automatic Merge all at the end of the run stopped/)), WAIT);
 
-    expect(said).toContainEqual(expect.stringMatching(/^Merging ordewell\/\S+ conflicted, so nothing changed\.$/));
+    expect(said).toContainEqual(expect.stringMatching(/^Merging ordewell\/\S+ conflicted in a\.txt, so nothing changed\.$/));
     expect(said).toContainEqual(expect.stringMatching(/stopped: merging into its delegated task's branch conflicts in a\.txt: .*Ordewell tries again by itself once its delegated task's branch moves\.$/));
     expect(said.filter((line) => USERS.test(line))).toEqual([]);
     await vi.waitFor(() => expect(waits(child)).toContain('merging into its delegated task\'s branch conflicts in a.txt'), WAIT);

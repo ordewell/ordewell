@@ -203,7 +203,7 @@ describe('HandoffCard — repo group (ADR-0014)', () => {
     render(<HandoffCard {...handoff} mergeResult={conflict} onAction={vi.fn()} />);
 
     expect(document.querySelector('.isolation-merge-result')!.textContent).toBe(
-      'Merging ordewell/run-1/integration conflicted, so nothing changed. Merge it with git and resolve the conflict.',
+      'Merging ordewell/run-1/integration conflicted in src/a.ts, so nothing changed. Merge it with git and resolve the conflict.',
     );
   });
 });

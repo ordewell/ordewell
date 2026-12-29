@@ -1,7 +1,7 @@
 import { baseRunnerOf } from './runnerAccountIds';
 import { execFile } from 'child_process';
 import { resolve } from 'path';
-import { runnerCommand, type RunnerManifest, type RunnerAuthSpec, type RunnerAuthStatus } from '../plugins/types';
+import { runnerCommand, type RunnerManifest, type RunnerAuthSpec, type RunnerAuthStatus, type RunnerBilling } from '../plugins/types';
 import { augmentedPath } from '../utils/shellPath';
 import { planDirectLaunch, type LaunchDeps } from '../utils/launch';
 import { BUILTIN_MANIFESTS } from '../plugins/builtin';
@@ -24,6 +24,8 @@ export interface RunnerAuth {
   loginCommand?: string[];
   /** Every way into the agent, which each surface words with `describeSignIn` (ADR-0052). */
   signIn?: RunnerSignIn;
+  /** How the sign-in pays, where the status command told; absent wherever nobody knows. */
+  billing?: RunnerBilling;
   /** A short, credential-free reason — the status command's own wording, never its output. */
   detail?: string;
 }
@@ -156,7 +158,10 @@ async function probeRunnerAuth(manifest: RunnerManifest, options: ReadRunnerAuth
     // A reader that cannot make sense of the output answered nothing.
     return { state: 'unknown' };
   }
-  if (state === 'signed-in') return { state };
+  if (state === 'signed-in') {
+    const billing = spec.billing?.({ ...answer, output, env, kind: 'status' });
+    return { state, ...(billing ? { billing } : {}) };
+  }
   if (state === 'signed-out') return { state, detail: 'not logged in' };
   return { state: 'unknown' };
 }

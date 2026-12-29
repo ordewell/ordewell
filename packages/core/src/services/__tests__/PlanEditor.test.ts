@@ -713,6 +713,27 @@ describe('PlanEditor.addConflictResolver', () => {
   });
 });
 
+describe('PlanEditor.addBranchRepair', () => {
+  const draft = (over: Partial<Task>): Partial<Task> => ({ id: 'r1', title: 'Resolve conflicts with main', type: 'ai', prompt: 'both', ...over });
+  const qwen = { ...CATALOGS, 'qwen-code': { models: [], modes: QWEN_CODE_MANIFEST.modes ?? [] } };
+
+  it.each<[string, Partial<Task>, string]>([
+    ['keeps the mode of the work it repairs', { assignedRunner: 'qwen-code', taskMode: 'yolo' }, 'yolo'],
+    ['gives a repair with none its runner\'s Guarded mode', { assignedRunner: 'qwen-code' }, 'default'],
+    ['leaves the spawn\'s own where the runner\'s modes are not known', { assignedRunner: 'pi' }, 'build'],
+  ])('%s, and leaves its start to the caller', (_name, over, mode) => {
+    const { editor, store, scheduler, events } = setup({ runners: ['claude-code', 'qwen-code', 'pi'], catalogs: qwen });
+    expect(editor.addBranchRepair(draft(over))?.id).toBe('r1');
+    expect(store.get('r1')).toMatchObject({ status: 'pending', taskMode: mode });
+    expect(events).toEqual(['saved', 'plan announced']);
+    expect(scheduler.startWhenAllowed).not.toHaveBeenCalled();
+  });
+
+  it('adds nothing without a plan', () => {
+    expect(setup({ plan: false }).editor.addBranchRepair(draft({ assignedRunner: 'pi' }))).toBeNull();
+  });
+});
+
 describe('PlanEditor.admitRunner', () => {
   it('adds a runner once, and remembers only a catalog discovery filled', () => {
     const { editor, plan, remembered } = setup();

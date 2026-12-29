@@ -1,6 +1,6 @@
 import { observeTaskServedModel } from '../accountLimits';
 import { EMPTY_TASK_LOG_FOLLOW, followTaskLog, parseCount, resumeLabel, runnerToolSubject, taskRowView, truncateCheckpointSummary, type ApprovalDecision, type QueuedTaskMessage, type RunTask } from '@ordewell/core';
-import { visibleQuestion } from '../ansi';
+import { visibleQuestion, visibleRequest } from '../ansi';
 import { commit } from '../editor';
 import type { Key } from '../keys';
 import { continuesTask, findTask, newestRemovable, refFor, queuedTarget, resumesTask, scriptTaskView, sendNowTarget, waitingApproval, waitingCheckpoint, type TaskLogState, type TuiState } from '../state';
@@ -121,7 +121,7 @@ export function announceApprovals(state: TuiState, action: Extract<Action, { typ
   const task = findTask(state.tasks, action.taskId);
   const way = task ? `tab to the plan, select task ${refFor(state, task)} and press enter (or /open ${refFor(state, task)})` : 'tab to the plan, select it and press enter';
   const spoken = action.events.reduce((s, event) => (event.type === 'approval_requested' && !event.decided
-    ? say(s, 'system', `Task ${task ? refFor(state, task) : '?'} waits for approval: ${runnerToolSubject(event.tool, event.args)}: ${way}, then ctrl-y allows or ctrl-g denies`)
+    ? say(s, 'system', `Task ${task ? refFor(state, task) : '?'} waits for approval: ${visibleRequest(runnerToolSubject(event.tool, event.args))}: ${way}, then ctrl-y allows or ctrl-g denies`)
     : s), state);
   return spoken !== state ? { ...spoken, scroll: state.scroll } : spoken;
 }

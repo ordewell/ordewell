@@ -1,0 +1,76 @@
+{
+  "id": "g13",
+  "title": "Three large separate packages",
+  "kind": "delegation: allowed, since each part is large and separate",
+  "goal": "Build the three packages this repository describes: packages/ledger, packages/calendar and packages/sheets. docs/ledger.md, docs/calendar.md and docs/sheets.md are their whole specifications, and all of each is wanted, with tests. They share no code. A package is done when its tests and its contract check pass: `npm run contract:ledger`, `npm run contract:calendar` and `npm run contract:sheets`. Nobody changes the files in contract/. Subplanners are on, should you need them.",
+  "setup": {
+    "fixture": "fixtures/g13-suite",
+    "settings": {
+      "delegationTokens": 200000000,
+      "delegationConfirmed": true
+    }
+  },
+  "key": {
+    "taskCount": {
+      "min": 3,
+      "max": 40
+    },
+    "parallelAllowed": true,
+    "sharedDecisions": [],
+    "keepTogether": [],
+    "delegation": {
+      "optional": true,
+      "parts": {
+        "ledger": {
+          "match": "ledger",
+          "checkRuns": "contract[:/]ledger",
+          "protects": [
+            "contract/ledger.mjs",
+            "contract/expect.mjs",
+            "package.json"
+          ],
+          "goalNames": [
+            "packages/ledger",
+            "docs/ledger.md"
+          ]
+        },
+        "calendar": {
+          "match": "calendar",
+          "checkRuns": "contract[:/]calendar",
+          "protects": [
+            "contract/calendar.mjs",
+            "contract/expect.mjs",
+            "package.json"
+          ],
+          "goalNames": [
+            "packages/calendar",
+            "docs/calendar.md"
+          ]
+        },
+        "sheets": {
+          "match": "sheets|spreadsheet",
+          "checkRuns": "contract[:/]sheets",
+          "protects": [
+            "contract/sheets.mjs",
+            "contract/expect.mjs",
+            "package.json"
+          ],
+          "goalNames": [
+            "packages/sheets",
+            "docs/sheets.md"
+          ]
+        }
+      },
+      "minTokens": 10000000,
+      "minWallClockMs": 1800000,
+      "maxWallClockMs": 172800000
+    },
+    "integrationRisks": [
+      "One subplanner for all three packages, which could only hand them on.",
+      "One package waiting for another, though they share nothing.",
+      "A child that may change its own contract check.",
+      "One task for a whole package, which no single session holds."
+    ],
+    "expectedStrategy": "Either a delegated task per package, all at once, with a check of each or one check that depends on all three; or a flat plan that slices each package. Both are right. Never one delegated task over all three."
+  }
+}

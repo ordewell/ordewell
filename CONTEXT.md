@@ -383,11 +383,14 @@ goes whole again when the list's order changed (a reorder, or a task put between
 others) or a task's reference did, and after anything that drops the live context or
 leaves the last whole block uncertain: a reset, a compaction, a turn that
 failed, was stopped or was abandoned (ADR-0012 T10). The catalog block follows
-the same rule. A plan past 60 tasks lists only the ones a planner acts on, the
-failed and waiting first, then the running (`planWindow`); a line says how many
-are not listed, by status, names any failed or waiting among them, and says that
-`task_query` reads any of them by reference. A task that leaves the list but stays in the plan is named in `<plan_changes>` by its
-status, never as removed.
+the same rule. A plan past 60 tasks lists the unfinished ones, the failed and waiting first
+where not all fit, then the running, and the 12 that ended last (`planWindow`);
+a line says how many are not listed, by status, names any failed or waiting
+among them, and once per context says that `task_query` reads any of them by
+reference. A task that leaves the list but stays in the plan is named in
+`<plan_changes>` by its status, never as removed, but a finished one that only
+made room is not named. A whole block of such a plan names the same way what changed
+outside its list since the context was last shown the plan.
 The live model context — a vendor service's message list, a harness planner's
 process and native session id — is disposable: dropping it makes the next turn
 replay from the transcript (it is dropped before every replay, so a harness
@@ -463,8 +466,8 @@ plan change lands (ADR-0022, P2): a successful `submit_plan` or `edit_plan` is
 held to the *Plan change check* and adopted, saved and broadcast in one step,
 before the call answers and while the turn is still open, so `task_query`, the
 next call, every surface and the saved session read the changed plan. Its
-answer names the tasks it produced by id and reference, and the task each
-handle names. Each `edit_plan` call is a batch of its own, whole or not at
+answer names a plan's tasks by id and reference, and each task an edit added
+once, by its reference and its handle, or its title without one. Each `edit_plan` call is a batch of its own, whole or not at
 all, against the plan as it stands; a later call, `run_task` or `retry_task`
 of the same turn names a task an earlier call added by its handle
 (`PlannerConversation.turnHandle`). The first commit lands the turn's inputs
@@ -930,6 +933,8 @@ planning conversation. The user loads it with `/name`; the message text stays
 as typed and the planner is sent the body beside it. A model-invocable one can
 also be loaded by the planner through the `load_skill` MCP tool, which is
 tool-only: the catalog appears in the prompt only when tools are attached.
+The same tool answers `delegation-rules`, a part of the planner's own
+instructions, which is no skill: no folder holds it and no user edits it.
 *Avoid:* "mode", "persona".
 
 **Task skill** — a skill with `applies-to: task`: instructions for a runner
@@ -1367,14 +1372,23 @@ more, so asking twice does nothing twice. The terminal's words for it are
 *Avoid:* "recover", "re-attach" (a runner dies with its host, ADR-0049 L3),
 "restart" for the act.
 
+**Limit messages** (`LimitMessages`, `withDeclaredLimit`; ADR-0018, U1) — what one
+runner is known to say when a limit stops it, each with its source and what it
+means: `usage-limit` pauses the task, `throttle` is retried, `funds` and
+`plan` are no wait's to fix. Every connector declares them or writes down why it
+has none, which a test holds. A runner that sends the message as the last line
+of a reply and ends the turn as completed (Antigravity CLI, Cursor) says so with
+`inReply`, and that turn fails.
+*Avoid:* "rate limit" for a *usage limit*: the first passes in seconds.
+
 **Usage-limit resume** (`readUsageLimitReset`, `LimitPauses`,
 `cancelScheduledResume`; ADR-0018, U1) — a task whose runner stopped on its
 account's usage limit is `awaiting_user` with reason `usage-limit`, however the
 limit arrived: its runner exited mid-turn on it, a turn failed with it, or it
 refused the start. That pause is no verdict and nothing of it is archived; a pause with
 a reset to wait for holds the run, and one without a time keeps only that
-runner's tasks from starting. The limit counts only under the *in-flight rule*. When the runner's message names the reset (Claude Code and Codex do,
-read by their connectors' `usageLimitReset`; OpenCode does not), the task carries a `resumeAt` saved with the plan, and at
+runner's tasks from starting. The limit counts only under the *in-flight rule*. What each runner says at a limit is declared by its connector or ACP profile (`limits`, *Limit messages*). When the runner's message names the reset
+(read by its connector's `usageLimitReset`), the task carries a `resumeAt` saved with the plan, and at
 that time it is retried as a *Continue* of its saved session. Tasks paused on
 one runner share one wait — the latest of their resets — and resume together;
 the hold on the run is released once nothing waits on a reset, whether or not
@@ -1954,7 +1968,9 @@ latest.
 *Handoff* carries past any task's, all from Ordewell: counts of its subtree, its
 findings by severity, what is `open` for the parent to decide and what its
 subplanner `promote`d, each by its *Pinned reference* and in its author's words,
-and the paths its branch changed outside its scope. It is pushed within the same
+the blockers and majors below that are `stillOpen`, by title, and the paths its
+branch changed outside its scope. Every other finding is counted and read by its
+reference. It is pushed within the same
 ceiling at every level, so a parent's context depends on its fan-out and not on
 its subtree. *Avoid:* "summary of the subtree": no model writes it.
 
@@ -2703,9 +2719,25 @@ it is not a conflict to act on, and the *Escalation* list leaves it out. A Stop
 or a load withdraws it, and its conflict waits on the user, with no repair spent.
 A conflict has one worker: a repair or a resolver, never both and never two
 resolvers (`Landing.liveResolvers`; see *Isolation handoff*).
+A conflict between the run and the user's branch has a repair of its own kind of
+task: see *Branch repair*.
 *Avoid:* "auto-merge" (there is still a real merge conflict to resolve, not a
 fast-forward); "resolver" (that names `resolveConflictAsTask`, the explicit
 `x` action a person asks for — a repair runs before anyone is asked); "auto-resolve" (implies the model's word stands in for the Verdict, which it never does).
+
+**Branch repair** (`BranchRepairs`, `IsolationRun.branchRepairs`; ADR-0015) — the
+*conflict repair* of a conflict *Merge all* met between the run and what is new on the
+user's branch. The user's tip is held as the branch of a task added to the plan,
+"Resolve conflicts with main", whose landing conflicted, so everything above
+applies to it. It runs on the run's side, never in the user's checkout or on
+their branch, with the runner, model and mode of the task that last landed a
+change to the files in conflict. Its landing is a *base take-in*: the
+integration branch then contains the user's branch, Merge all is clean, and the
+user makes it. One at a time in a run; one that failed is not repeated until
+one of the two sides has moved; `conflictRepairAttempts` counts them until a Merge
+all goes through, and after that the user resolves it with git. It cannot be
+reverted. `ORDEWELL_NO_TAKE_IN=1` stops it. *Avoid:* "resolver", which a person
+asks for; "auto-merge": nothing reaches the user's branch by it.
 
 **Merge all** — the handoff's one merge, `merge_all` at the command seam
 (`TaskOrchestrator.mergeRun`). It merges each repo's integration branch
@@ -2717,6 +2749,8 @@ anything of the user's the merge would write over: edits, deletions, and
 untracked or ignored files at a path it adds. A multi-repo run on git 2.38
 or newer is checked for conflicts against HEAD too. If any repo fails,
 nothing merges.
+A merge that found nothing the branch lacked is `merged` with `nothing`, and is
+told as "Nothing was merged", never as a merge.
 Merge all proceeds one repo at a time and stops at the first refusal or
 failure. A merge that Ordewell started and that failed is aborted, and that
 repository is left as it was. Even a single repo can be `blocked` if git
@@ -2883,9 +2917,26 @@ supervisor's `merge_all` both off, Ordewell never merges for the user
 not the user's; *Avoid:* "auto-resolve" — a conflict is never resolved by it.
 
 **Base ref** — the commit the user's checked-out branch pointed at when a run
-minted its record, resolved once at that moment. The integration branch forks from it and
-the review diff is taken against it, so switching or advancing the user's branch
-mid-run does not retarget the run.
+minted its record, resolved once at that moment. The integration branch forks from it, and
+it never moves. What the user commits to that branch later comes in by a *base
+take-in*, and the review diff is then taken against the base ref with all of
+that on it, so it shows the run's own work alone. Switching to another branch, or
+a rename, a reset or a rebase of this one, does not retarget the run.
+
+**Base take-in** (`IsolationRun.baseTakeIns`; ADR-0013) — Ordewell's merge of the
+new commits on the user's branch into a running run's integration branch, so its
+next tasks build on them. Made only before a fresh worktree is cut and before
+*Merge all*, only in a repo where it merges cleanly and brings no runner
+configuration (ADR-0028), and saved on the run before the branch moves. Where it
+does not merge cleanly the run goes on without it, and a Merge all that meets
+the conflict has it repaired (*branch repair*), whose landing counts as one. It is
+never the run's work: a session's diff, a task's, protected paths, a revert and
+"has work" all leave it out. One the user took off their branch since stops
+Merge all where merging would bring it back (`dropped-commits`). A child plan's run makes none. People see one line,
+"Took in 3 new commits from main"; the planner is told as much with its next
+turn. `ORDEWELL_NO_TAKE_IN=1` stops it. *Avoid:* "sync", "rebase", "pull": it
+is a merge, and nothing is fetched; *Avoid:* a bare "take-in", which is a running
+task's own merge of the integration branch.
 
 **Base branch** (`IsolationRepo.baseBranch`, `startedDetached`; ADR-0042) — the
 branch a repo had checked out when the run minted its record, as opposed to the
@@ -4343,20 +4394,20 @@ plan rewrites no history.
 **Delegation** — the **Run setting** that lets a plan hand a separable part of
 its goal to a child plan (ADR-0055 D21): `delegationTokens`, the token limit of each **Main
 subplanner**, 0 being off. `delegationUnlimited` says there is no limit, with a number above
-0 left beside it that only says delegation is on; `subplannerLimit` reads the two. Off by
-default, and read from the session's copy at each check, so a run keeps no copy of it. Surfaces call the control **Subplanners**: an on/off
+0 left beside it that only says delegation is on; `subplannerLimit` reads the two. On by
+default at 200 million, and read from the session's copy at each check, so a run keeps no copy of it. Surfaces call the control **Subplanners**: an on/off
 switch with the limit as a row only while it is on. `delegationBudget` is the limit
 the user last entered, kept while off and across restarts; it turns nothing on, and
 the mandate reads `delegationTokens` only. Turning on takes the user's last choice, no limit
-included, and the first time 200 million tokens (`turnSubplannersOn`), so nobody types a
-number for it. It always asks for a confirmation that names that limit and says a subplanner
+included, or else 200 million tokens (`turnSubplannersOn`), so nobody types a
+number for it. Turning it on again asks for a confirmation that names that limit and says a subplanner
 plans in Act with autorun and no person reads its plan; cancelling saves nothing. Every
 surface shows the limit as one row, "Limit for each subplanner", with Change and No limit
 and one line under it, in the words of `runSettingsText.ts`. It takes and shows millions of
 tokens, refuses a chosen limit under 3,000,000, and warns under 30,000,000. A tree's depth is one more run setting beside it (ADR-0055 D19):
 `delegationDepth`, the levels below the root, 1 to 4, and kept, like the
 limit, while delegation is off. Nothing limits how many tasks a plan holds over its life, only what runs at once. The desktop's Settings puts **Subplanners** in
-Advanced's Experimental group, with the limit and the depth beside it while it is
+Advanced, with the limit and the depth beside it while it is
 on, and says that a change applies to that session with the user's next message, which opens
 its planner's conversation again (`Session.delegationPending` while it waits), and to no
 other open session. The
@@ -4364,11 +4415,16 @@ TUI's `/settings` and `ordewell delegation` (`depth`) set the
 same fields, the chat's Run block in the desktop and in VS Code too. Every build offers
 it (`delegationOffered`, which a daemon's settings carry for its clients, and which each
 surface reads instead of a constant of its own) unless the kill switch
-`ORDEWELL_DELEGATION=0` is set: the limit is the user's switch. A limit
-counts once confirmed: the write that turns delegation on records
-`delegationConfirmed` in the settings file, turning off removes it, and a limit
-saved without it (the desktop's from before every build offered delegation, or one
-written in by hand) reads as off with that limit kept, so turning on asks again.
+`ORDEWELL_DELEGATION=0` is set: the limit is the user's switch. Only a
+saved 0 is off, and only the user's own off writes it; a file without the field is on.
+`delegationConfirmed` is still written beside a number for older builds, and nothing here
+reads a number without it as off.
+
+**Subplanner note** (`subplannerNoteAbout`, `claimSubplannerNote`, ADR-0055 D22) — the one
+note that subplanners are on, to who may be billed per token (`mayBillPerToken`). It
+shows beside the switch that turns such an agent on, or in the planner chat as a session
+opens, once on each computer for each agent, and nothing waits for it.
+*Avoid:* "warning", "confirmation" (it asks nothing).
 
 **Delegated task** (`type: 'delegated'`, `models/Delegation.ts`, ADR-0055) — a
 top-level task that holds a `goal`, not a prompt: its attempt is a **Child plan**. It

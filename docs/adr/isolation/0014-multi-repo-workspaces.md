@@ -251,7 +251,8 @@ on, or the answer is `blocked` with `wrong-branch`
 
 It merges all repos only if every repo passes; otherwise it merges none and
 answers `blocked` with each repo, its reason (`merge-in-progress`, `conflict`,
-`uncommitted-changes`, `partial-landing`, `wrong-branch`, `git-error`) and its files. A merge
+`uncommitted-changes`, `partial-landing`, `wrong-branch`, `dropped-commits`,
+`git-setting`, `git-error`) and its files. A merge
 that still fails part-way answers `conflict` or `failed`, naming the repo it
 stopped in and the repos already `landed`, which stay merged; a `failed` one
 carries the first line git said, which the notice quotes. A repo that stops it
@@ -473,3 +474,4 @@ Core, daemon, TUI, CLI and VS Code.
 - 2026-12-25 — a task given snapshots is told which repositories they are and that git there shows no local branches: a snapshot names no ref of the user's repo on purpose, and a task that listed its worktrees there took the empty answer for the user's.
 - 2026-12-27 — below Act the user may start a dirty group from its last commits, all repos with the one choice, where each has a commit (ADR-0013, which adds the rule for a lone repo's nested ones).
 - 2026-12-28 — in every run, Merge all stops on a file the user deleted or git ignores that it would write, and never autostashes. Seen on real git: both were merged over in silence, a conflicting merge deleted an ignored file as it was aborted, and an autostash lost a staged version. So does what stands where both deleted a file, an edit under `--assume-unchanged`, and work in a submodule the run replaced: a merge taken back, or git's own, deleted each.
+- 2026-12-28 — a repo a task only reads, where no task it depends on landed, is read as the run last took it in from the user's branch, or at the run's start where it took in nothing (ADR-0013); "has work" does not count what a run took in.

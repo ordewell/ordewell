@@ -124,6 +124,8 @@ export const CODEX_MANIFEST: RunnerManifest = {
       if (!NOT_LOGGED_IN.test(output)) return null;
       return statusCannotJudgeLogin(env) ? null : 'signed-out';
     },
+    // "Logged in using an API key - sk-…" or "Logged in using ChatGPT".
+    billing: ({ output }) => (/^logged in using an api key\b/im.test(output) ? 'per-token' : /^logged in using chatgpt\b/im.test(output) ? 'subscription' : undefined),
   },
 
   // Proven on Codex 0.172.0 (ADR-0082): a fresh folder reads as signed out,

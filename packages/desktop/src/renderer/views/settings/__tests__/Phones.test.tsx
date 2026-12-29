@@ -167,6 +167,18 @@ describe("Settings' Phones", () => {
     expect(screen.getByText('No phones are paired with this computer.')).toBeInTheDocument();
   });
 
+  it('leads someone without the app to the App Store from the pairing dialog, by keyboard too', async () => {
+    const { daemon } = await mount();
+    const dialog = await openDialog();
+    const link = within(dialog).getByRole('link', { name: 'Get the iPhone app' });
+    // The dialog keeps Tab to itself, so it has to hand it on to the link.
+    fireEvent.keyDown(dialog, { key: 'Tab' });
+    expect(link).toHaveFocus();
+    // Not followed by the window itself: it opens in the person's browser.
+    expect(fireEvent.click(link)).toBe(false);
+    expect(daemon.openExternal).toHaveBeenCalledWith('https://apps.apple.com/app/id6852482132');
+  });
+
   it("draws the daemon's code dark on white, and keeps its text out of the page", async () => {
     await mount();
     const dialog = await openDialog();
