@@ -126,8 +126,8 @@ export type JoinResult =
 
 export type DaemonCallResult =
   | { ok: true; status: number; data: unknown }
-  /** `status` is absent when no response came back at all. */
-  | { ok: false; status?: number; error: string; data?: unknown };
+  /** `status` is absent when no response came back at all; `lost` then says what is known of a call that changes something. */
+  | { ok: false; status?: number; error: string; data?: unknown; lost?: 'not-made' | 'unanswered' };
 
 export type StreamEvent =
   | { kind: 'frame'; frame: unknown }

@@ -595,7 +595,6 @@ describe('ApiClient — endpoints the TUI drives', () => {
       await client.getRunners();
       await client.sendConversationMessage('s1', 'hi');
       expect(seen.map((s) => s.timeout)).toEqual([1234, 1234]);
-      expect(seen[1].agent).toBe(seen[0].agent);
     });
   });
 });
@@ -777,6 +776,61 @@ describe('ApiClient — adopting a saved session', () => {
   });
 });
 
+
+describe('a connection that breaks under a call', () => {
+  /** Reads each call, and resets the connection of the first `resets` of them. */
+  async function resetting(resets: number) {
+    const read: string[] = [];
+    const server = await startCustomServer((req, res) => {
+      read.push(`${req.method} ${req.url?.split('?')[0]}`);
+      if (read.length <= resets) { req.socket.resetAndDestroy(); return; }
+      res.setHeader('Content-Type', 'application/json');
+      res.end('{"runners":[]}');
+    });
+    return { server, read };
+  }
+
+  it('asks a read again, and the caller never knows', async () => {
+    const { server, read } = await resetting(1);
+    try {
+      await expect(new ApiClient(server.port).getRunners()).resolves.toEqual({ runners: [] });
+      expect(read).toEqual(['GET /api/runners', 'GET /api/runners']);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('sends what changes something once, and says in plain words that it may be done', async () => {
+    const { server, read } = await resetting(9);
+    try {
+      const err = await new ApiClient(server.port).respondToApproval('s1', 'ap-1', true).catch((e: unknown) => e);
+      expect((err as Error).message).toBe('The connection to Ordewell\'s background service broke before it answered, so this may or may not have been done. Check before you do it again.');
+      expect(err).toMatchObject({ code: 'ECONNRESET' });
+      expect(deliveryOf(err)).toBe('unknown');
+      expect(read).toEqual(['POST /api/approvals/s1/ap-1']);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('never sends what changes something on a connection left from another call', async () => {
+    const ports: Array<number | undefined> = [];
+    const server = await startCustomServer((req, res) => {
+      ports.push(req.socket.remotePort);
+      res.setHeader('Content-Type', 'application/json');
+      res.end('{"runners":[]}');
+    });
+    try {
+      const client = new ApiClient(server.port);
+      await client.getRunners();
+      await new Promise((resolve) => { setTimeout(resolve, 20); });
+      await client.respondToApproval('s1', 'ap-1', true);
+      expect(new Set(ports).size).toBe(2);
+    } finally {
+      server.close();
+    }
+  });
+});
 
 describe('deliveryOf', () => {
   it('reads a daemon refusal as an answer', () => {

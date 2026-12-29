@@ -443,3 +443,17 @@ describe('a turn that ends after another session was loaded', () => {
     expect(messagesOf(t.state).some((m) => /no key configured/.test(m.text))).toBe(true);
   });
 });
+
+it('waits for a first message the daemon has and is yet to open, instead of asking for it again', async () => {
+  const opening = new DaemonRefusal('Session not found', 404, { code: 'session_not_found', opening: true });
+  const adoptSession = vi.fn().mockRejectedValueOnce(opening).mockResolvedValue({ plan: { tasks: [] }, goal: 'Ship it' });
+  const startConversation = vi.fn().mockRejectedValue(timedOut());
+  const t = tui({ startConversation, adoptSession });
+
+  await t.run({ type: 'startConversation', goal: 'Ship it' });
+
+  expect(adoptSession).toHaveBeenCalledTimes(2);
+  expect(startConversation).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(t.state.conversation)).not.toMatch(/holds no session/);
+  expect(t.state.sessionId).not.toBeNull();
+});

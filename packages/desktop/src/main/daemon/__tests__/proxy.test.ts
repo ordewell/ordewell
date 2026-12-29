@@ -112,7 +112,7 @@ describe('DaemonProxy.call', () => {
     const port = await unusedPort();
     const onUnreachable = vi.fn();
     const proxy = new DaemonProxy({ port: () => port, token: () => 't', onUnreachable });
-    expect(await proxy.call({ method: 'GET', path: '/api/server' })).toEqual({ ok: false, error: 'The daemon is not running.' });
+    expect(await proxy.call({ method: 'GET', path: '/api/server' })).toEqual({ ok: false, error: 'Ordewell\'s background service is not running, so nothing was done. Try again in a moment.' });
     expect(onUnreachable).toHaveBeenCalledTimes(1);
   });
 
@@ -129,7 +129,7 @@ describe('DaemonProxy.call', () => {
       setTimeout(() => { if (!res.destroyed) res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"plan":{}}'); }, 120);
     });
     const proxy = new DaemonProxy({ port: () => d.port, token: () => 't', timeoutMs: 40 });
-    expect(await proxy.call({ method: 'GET', path: '/api/server' })).toEqual({ ok: false, error: 'The daemon did not answer in time.' });
+    expect(await proxy.call({ method: 'GET', path: '/api/server' })).toEqual({ ok: false, error: 'Ordewell\'s background service took too long to answer. Nothing was changed: try again in a moment.' });
     expect(await proxy.call({ method: 'POST', path: '/api/plans/s/converse/message', body: '{}', turn: true })).toEqual({ ok: true, status: 200, data: { plan: {} } });
   });
 
@@ -139,7 +139,7 @@ describe('DaemonProxy.call', () => {
     });
     const proxy = new DaemonProxy({ port: () => d.port, token: () => 't', timeoutMs: 40 });
     expect(await proxy.call({ method: 'POST', path: '/api/plans/s/execute?workspace=%2Fw' })).toEqual({ ok: true, status: 200, data: { started: true } });
-    expect(await proxy.call({ method: 'GET', path: '/api/server' })).toEqual({ ok: false, error: 'The daemon did not answer in time.' });
+    expect(await proxy.call({ method: 'GET', path: '/api/server' })).toEqual({ ok: false, error: 'Ordewell\'s background service took too long to answer. Nothing was changed: try again in a moment.' });
   });
 
   it('still gives up on a write that says nothing past its own bound', async () => {
@@ -147,7 +147,7 @@ describe('DaemonProxy.call', () => {
       setTimeout(() => { if (!res.destroyed) res.writeHead(200).end('{}'); }, 120);
     });
     const proxy = new DaemonProxy({ port: () => d.port, token: () => 't', writeTimeoutMs: 40 });
-    expect(await proxy.call({ method: 'POST', path: '/api/plans/s/execute' })).toEqual({ ok: false, error: 'The daemon did not answer in time.' });
+    expect(await proxy.call({ method: 'POST', path: '/api/plans/s/execute' })).toEqual({ ok: false, lost: 'unanswered', error: 'Ordewell\'s background service took too long to answer, so this may or may not have been done. Check before you do it again.' });
   });
 
   it('bounds a read at 30 s and any other call at the CLI\'s 15 minutes by default', async () => {
