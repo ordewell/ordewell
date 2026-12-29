@@ -42,6 +42,7 @@ struct SettingsView: View {
 enum Website {
     static let privacy = URL(string: "https://ordewell.ai/privacy")!
     static let support = URL(string: "https://ordewell.ai/support")!
+    static let github = URL(string: "https://ordewell.ai/github")!
     static let source = URL(string: "https://github.com/ordewell/ordewell")!
 }
 

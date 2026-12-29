@@ -5,7 +5,8 @@ the end-to-end encrypted relay of
 [ADR-0088](../docs/adr/surfaces/0088-phones-reach-a-computer-through-an-end-to-end-encrypted-relay.md).
 It pairs with a computer, remembers it and stays connected to it, lists the
 computer's sessions, starts new ones, and follows and controls each one. *Try the demo* opens
-the same screens over a recording, with no computer needed. It reaches a computer
+the same screens over a recording, with no computer needed, and *No computer? Use GitHub.*
+opens [ordewell.ai/github](https://ordewell.ai/github) in the browser. It reaches a computer
 through Ordewell's relay or one you run.
 
 To use the app, [install it from the App Store](https://apps.apple.com/app/id6852482132);

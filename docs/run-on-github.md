@@ -5,6 +5,22 @@ answer `run`, and get a branch and a filled-in pull request. It works in GitHub'
 own app on a phone, needs no computer of yours and no AI account, and runs on
 GitHub's machines, in your repository.
 
+## On a phone or at a computer
+
+[ordewell.ai/github](https://ordewell.ai/github) fills everything in for you. Enter
+your repository, choose **Add to GitHub** and save the file, once per repository. Then
+choose **Write a goal**. The rest happens in the issue, in GitHub's app or a browser.
+
+At a computer, the [GitHub CLI](https://cli.github.com) can write the issue and the answers too:
+
+```bash
+gh issue create --title "Ordewell: add a dark mode" --body ""
+gh issue comment 12 --body "run"
+```
+
+The work goes on with your computer closed. If you want to watch each task and answer
+while it runs, use Ordewell on your computer instead.
+
 ## Add it to a repository
 
 Save this as `.github/workflows/ordewell.yml` on the default branch. `COMMIT` is

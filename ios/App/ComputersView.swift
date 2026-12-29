@@ -66,7 +66,8 @@ private struct WelcomeView: View {
                     Spacer(minLength: 32)
                     Button { path.append(.scan) } label: { Text("Pair a computer").frame(maxWidth: .infinity) }.mainAction()
                     Button("Try the demo") { path.append(.demo) }.buttonStyle(.borderless).padding(.vertical, 14)
-                    Text("You need Ordewell on your computer: ordewell.ai.").font(.footnote).foregroundStyle(.secondary)
+                    Link(destination: Website.github) { Text("No computer? Use GitHub.").padding(.vertical, 14).contentShape(Rectangle()) }
+                    Text("To pair, you need Ordewell on your computer: ordewell.ai.").font(.footnote).foregroundStyle(.secondary)
                     // Settings, where these are too, is reached only once a computer is paired.
                     // Each is 44 points tall to the finger (the words alone are 16), which is the room above them too.
                     HStack(spacing: 24) {

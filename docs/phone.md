@@ -9,6 +9,9 @@ The phone and the computer do not connect to each other. Both connect out to a
 small server, the relay, which passes messages between them. Your computer opens
 no port.
 
+No computer at hand? [Ordewell in a GitHub issue](run-on-github.md) runs on GitHub's
+machines instead.
+
 ## Turn on remote access
 
 It is off until you turn it on, and until then Ordewell does not contact the relay.
