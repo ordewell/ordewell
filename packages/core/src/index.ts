@@ -282,6 +282,8 @@ export { globalDataDir, migrateOldConfigDir } from './utils/globalDataDir';
 export { writePrivateFile, ensurePrivateDir } from './utils/privateFile';
 export { withFileLock } from './utils/fileLock';
 export { ensureSealKey } from './utils/sessionSeal';
+export { coveredSession, isSessionFingerprint, readSessionFile, savedSessionFingerprint, sessionFingerprint, UnreadableSessionError, type SessionDifference, type SessionFingerprint } from './utils/sessionFingerprint';
+export { SessionTakeOverRefusal, takeOverSession, type TakenOver, type TakeOverOptions } from './utils/sessionTakeOver';
 export { previewRestore, restoreSession, sessionOpenings, SessionRestoreRefusal, type RestorePreview, type SessionFileOpening, type SessionOpening } from './utils/sessionRestore';
 export { globalEnvFile, loadEnvFileInto, readEnvFile, writeEnvFileVars } from './utils/globalEnvFile';
 export { moveAutonomyToSettings } from './services/moveAutonomyToSettings';

@@ -408,6 +408,36 @@ export function savedCopies(sessionId: string, baseDir?: string): SessionData[] 
   return sessionFiles(sessionsDir, sessionId, raise).map(({ session }) => session);
 }
 
+/**
+ * Every file of the folder a load could read `sessionId` from, or a save of it
+ * could write over: each that holds the id, whatever its name, and each named
+ * for it that will not parse. `own` as {@link savedOnThisMachine} has it.
+ */
+export function filesOfSession(sessionId: string, baseDir?: string): { file: string; text: string; own: boolean }[] {
+  const sessionsDir = getSessionsDir(baseDir);
+  if (!fs.existsSync(sessionsDir)) return [];
+  const endings = filenameEndings(sessionId);
+  const holdsId = (name: string, text: string): boolean => {
+    try {
+      return (JSON.parse(text) as Partial<SessionData> | null)?.meta?.id === sessionId;
+    } catch {
+      return endings.some((ending) => name.toLowerCase().endsWith(ending.toLowerCase()));
+    }
+  };
+  return fs.readdirSync(sessionsDir, { withFileTypes: true }).filter((entry) => entry.name.endsWith('.json') && !entry.isDirectory()).flatMap(({ name }) => {
+    const file = path.join(sessionsDir, name);
+    let text: string;
+    try {
+      text = fs.readFileSync(file, 'utf-8');
+    } catch (err: unknown) {
+      // A link that leads nowhere holds no session. Any other failure may hide the user's own, so it is raised.
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw err;
+    }
+    return holdsId(name, text) ? [{ file, text, own: savedOnThisMachine(file, text) }] : [];
+  });
+}
+
 /** The file a session is read from, or null when none holds it. */
 export function sessionFileOf(sessionId: string, baseDir?: string): string | null {
   const sessionsDir = getSessionsDir(baseDir);
