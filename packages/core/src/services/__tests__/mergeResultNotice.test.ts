@@ -70,6 +70,13 @@ describe('blockNotice — one repo, one line', () => {
       .toBe('ordewell/r1/integration is gone from your repository, and it held work this run landed there: put that right with git');
   });
 
+  it('names the user\'s git setting a merge would meet, and leaves the choice to them', () => {
+    const block = { reason: 'git-setting' as const, files: [], setting: 'merge.ff=only', effect: 'refuse it, as the branch has commits this run does not' };
+    expect(blockNotice({ repo: 'api', ...block })).toBe('the git setting merge.ff=only, in api, has git refuse it, as the branch has commits this run does not');
+    expect(describeMergeResult({ outcome: 'blocked', blocked: [{ repo: '.', ...block }] }, 'ordewell/r1/integration', false).message)
+      .toBe('Merged nothing: the git setting merge.ff=only has git refuse it, as the branch has commits this run does not. Merge ordewell/r1/integration with git the way you want it, or change the setting and press Merge all again.');
+  });
+
   it('keeps every blocked repo in the order Merge all named them', () => {
     expect(blockNotices([
       { repo: 'api', reason: 'conflict', files: ['a.ts'] },

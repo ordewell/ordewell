@@ -4,7 +4,7 @@ import * as path from 'path';
 import type { OwnSealedRuns, TaskShell, ToolOutcome } from '../interfaces/IFileSystem';
 import { HANDOFF_LIMITS, byteSize, patchFlagText, readableTaskIds, savedPatchOf, type HandoffPatch, type PatchFlag } from '../models/Handoff';
 import { flattenTasks, type Task } from '../models/Task';
-import { git, tryGit, type GitInvoker } from './gitExec';
+import { CONFLICTS_STAY, git, tryGit, type GitInvoker } from './gitExec';
 import { patchFiles, unquoted } from './taskDiffRead';
 import { loggedHandoff, type TaskLogReader } from './readTask';
 import { listed } from './harness/ordewellBinding';
@@ -567,7 +567,7 @@ export type PatchApplyResult =
   | { kind: 'stopped'; reason: string; changed: string[] };
 
 // A change task's worktree is the user's own repository, so git's fsmonitor hook is not run for it.
-const APPLY_GIT = ['--no-pager', '-c', 'core.fsmonitor=false'];
+const APPLY_GIT = ['--no-pager', '-c', 'core.fsmonitor=false', ...CONFLICTS_STAY];
 
 /** The paths the index holds unmerged, sorted. */
 async function unmergedPaths(invoker: GitInvoker, worktree: string): Promise<string[]> {

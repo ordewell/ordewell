@@ -284,7 +284,7 @@ describe('Landing', () => {
       const prompt = landing.repairPrompt(t1);
 
       expect(prompt).toContain('conflicted in a.ts');
-      expect(prompt).toContain("git merge --no-edit -m 'Merge: Task t1 (resolve conflicts with integration)' ordewell/run1/integration");
+      expect(prompt).toContain("git merge --ff --no-log --no-verify-signatures --no-rerere-autoupdate --no-edit -m 'Merge: Task t1 (resolve conflicts with integration)' ordewell/run1/integration");
       expect(prompt).toContain('What the task was asked to do:\ndo t1');
     });
 
@@ -292,7 +292,7 @@ describe('Landing', () => {
       const { landing, t1, record } = await repairing({ commit: { subject: "Fix the user's greeting", body: 'Body.' } });
 
       expect(record('t1')?.commit).toEqual({ subject: "Fix the user's greeting", body: 'Body.' });
-      expect(landing.repairPrompt(t1)).toContain(`git merge --no-edit -m 'Merge: Fix the user'\\''s greeting (resolve conflicts with integration)' ordewell/run1/integration`);
+      expect(landing.repairPrompt(t1)).toContain(`git merge --ff --no-log --no-verify-signatures --no-rerere-autoupdate --no-edit -m 'Merge: Fix the user'\\''s greeting (resolve conflicts with integration)' ordewell/run1/integration`);
     });
 
     it('is asked to end its merge message with the Planned-with trailer while the setting is on, and to stop when it is turned off', async () => {
@@ -300,7 +300,7 @@ describe('Landing', () => {
       const { landing, t1 } = await repairing({ plannedWith: () => on });
 
       expect(landing.repairPrompt(t1)).toContain(
-        "git merge --no-edit -m 'Merge: Task t1 (resolve conflicts with integration)' -m 'Planned-with: Ordewell' ordewell/run1/integration",
+        "git merge --ff --no-log --no-verify-signatures --no-rerere-autoupdate --no-edit -m 'Merge: Task t1 (resolve conflicts with integration)' -m 'Planned-with: Ordewell' ordewell/run1/integration",
       );
 
       on = false;
@@ -310,7 +310,7 @@ describe('Landing', () => {
     it('is asked to name the task by its title when its landing stated no commit', async () => {
       const { landing, t1 } = await repairing();
 
-      expect(landing.repairPrompt(t1)).toContain(`git merge --no-edit -m 'Merge: Task t1 (resolve conflicts with integration)' ordewell/run1/integration`);
+      expect(landing.repairPrompt(t1)).toContain(`git merge --ff --no-log --no-verify-signatures --no-rerere-autoupdate --no-edit -m 'Merge: Task t1 (resolve conflicts with integration)' ordewell/run1/integration`);
     });
 
     it('is owed only to a task whose record is in conflict', async () => {
@@ -403,14 +403,14 @@ describe('Landing', () => {
         sliceType: 'AFK',
         dependencies: [],
       });
-      expect(resolver?.prompt).toContain("git merge --no-ff -m 'Merge: Task t1 (resolve conflicts with integration)' ordewell/run1/1-t1");
+      expect(resolver?.prompt).toContain("git merge --ff --no-log --no-verify-signatures --no-rerere-autoupdate --no-ff -m 'Merge: Task t1 (resolve conflicts with integration)' ordewell/run1/1-t1");
     });
 
     it('is asked to end its merge message with the Planned-with trailer when the setting is on', async () => {
       const { runs } = await resolving();
 
       expect(conflictResolverTask(task('t1', 1), runs, undefined, true)?.prompt)
-        .toContain("git merge --no-ff -m 'Merge: Task t1 (resolve conflicts with integration)' -m 'Planned-with: Ordewell' ordewell/run1/1-t1");
+        .toContain("git merge --ff --no-log --no-verify-signatures --no-rerere-autoupdate --no-ff -m 'Merge: Task t1 (resolve conflicts with integration)' -m 'Planned-with: Ordewell' ordewell/run1/1-t1");
       expect(conflictResolverTask(task('t1', 1), runs)?.prompt).not.toContain('Planned-with');
     });
 

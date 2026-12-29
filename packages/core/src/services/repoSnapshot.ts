@@ -72,7 +72,8 @@ export async function takeSnapshot(git: (cwd: string, args: string[]) => Promise
   fs.mkdirSync(dir, { recursive: true });
   try {
     const common = (await git(repoRoot, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
-    await git(dir, [...NO_HOOKS, 'init', '-q']);
+    // As the repository whose objects it borrows, whatever the user's git makes new ones: a git that knows no such setting has one format.
+    await git(dir, [...NO_HOOKS, '-c', `init.defaultObjectFormat=${commit.length === 64 ? 'sha256' : 'sha1'}`, 'init', '-q']);
     fs.writeFileSync(path.join(dir, '.git', 'objects', 'info', 'alternates'), `${path.join(common, 'objects')}\n`);
     fs.mkdirSync(path.join(dir, '.git', 'info'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.git', 'info', 'attributes'), RAW_CHECKOUT);

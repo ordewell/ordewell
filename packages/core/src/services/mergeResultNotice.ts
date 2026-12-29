@@ -20,7 +20,7 @@ const FILES_NAMED = 20;
 const inFiles = (files: readonly string[] | undefined): string => (files?.length ? ` in ${capConflictFiles([...files], FILES_NAMED)}` : '');
 
 /** One repo that kept "Merge all" from touching anything, as part of one line. */
-export function blockNotice({ repo, reason, files, expected, actual, rebasing, branch, commits }: IsolationMergeBlock, inChildPlan = false): string {
+export function blockNotice({ repo, reason, files, expected, actual, rebasing, branch, commits, setting, effect }: IsolationMergeBlock, inChildPlan = false): string {
   const where = tree(repo, inChildPlan);
   switch (reason) {
     case 'merge-in-progress': return `${where} has a merge in progress`;
@@ -31,6 +31,7 @@ export function blockNotice({ repo, reason, files, expected, actual, rebasing, b
     case 'index-locked': return `another git process held ${where}'s index lock (.git/index.lock)`;
     case 'integration-gone': return integrationGoneNotice(repo, branch);
     case 'dropped-commits': return droppedCommitsNotice(repo, branch, commits);
+    case 'git-setting': return gitSettingNotice(repo, setting, effect);
     case 'git-error': return `git could not check ${where}`;
   }
 }
@@ -44,6 +45,11 @@ export function integrationGoneNotice(repo: string, branch = 'its integration br
 export function droppedCommitsNotice(repo: string, branch = 'your branch', commits: readonly string[] = []): string {
   const named = commits.length > 0 ? ` (${commits.map((subject) => `"${subject}"`).join(', ')})` : '';
   return `${branch}${repo === SELF_REPO ? '' : ` in ${repo}`} no longer has commits this run took in from it${named}, and merging would bring them back`;
+}
+
+/** A repo whose user's own git setting stands against the merge, as a clause. */
+export function gitSettingNotice(repo: string, setting = 'a merge setting', effect = 'refuse it'): string {
+  return `the git setting ${setting}${repo === SELF_REPO ? '' : `, in ${repo},`} has git ${effect}`;
 }
 
 /** Every repo's reason, in the order "Merge all" named them, so a surface can list them or join them. */
@@ -85,9 +91,10 @@ export function retriesWhen(stop: Exclude<IsolationMergeResult, { outcome: 'merg
     : `Ordewell tries again by itself once your checked-out branch moves${where}, or when you use Merge all`;
 }
 
-/** What to do about repos that are off their branch, or whose branch dropped what the run took in, when that is all that kept the merge back. */
+/** What to do about repos that are off their branch, whose branch dropped what the run took in, or whose user's git setting stands against the merge, when that is all that kept it back. */
 function branchFix(blocked: IsolationMergeBlock[], integration: string): string {
   if (blocked.length > 0 && blocked.every((b) => b.reason === 'dropped-commits')) return ` Commit again what you want to keep and press Merge all again, or merge ${integration} with git and leave out what you dropped.`;
+  if (blocked.length > 0 && blocked.every((b) => b.reason === 'git-setting')) return ` Merge ${integration} with git the way you want it, or change the setting and press Merge all again.`;
   if (blocked.length === 0 || blocked.some((b) => b.reason !== 'wrong-branch')) return '';
   const rebasing = blocked.filter((b) => b.rebasing);
   if (rebasing.length > 0) {

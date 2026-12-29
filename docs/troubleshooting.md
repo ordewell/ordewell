@@ -372,6 +372,31 @@ Where Stash and merge would not clear it, the desktop app says why in its place:
 The planner is told the same: it points you to the button or to git, and never
 commits, stashes or discards your changes itself.
 
+## Merge all names a git setting
+
+Merge all says **Merged nothing: the git setting `merge.ff=only` has git
+refuse it…**, or names another setting. Nothing was changed.
+
+### Cause
+
+Your git is set to take merges into your branch in one way only, and Ordewell
+does not go over that. `git config --show-origin --get <setting>` says which
+file sets it. These stop it:
+
+- `merge.ff=only`, or `--ff-only` in `branch.<name>.mergeOptions`, once your
+  branch has commits the run does not, or the run took in new commits from it:
+  its work then goes in as a merge commit. `git merge --ff-only <branch>` works
+  in the second case.
+- `merge.verifySignatures=true`, or `--verify-signatures` there, when the run's
+  last commit is not signed. Ordewell signs its commits when `commit.gpgSign` is on.
+- `--squash` or `--no-commit` in `branch.<name>.mergeOptions`, which leave a
+  merge uncommitted.
+
+### Fix
+
+Merge the run's branch with git the way you want it, for example
+`git merge --no-ff <branch>`, or change the setting and use Merge all again.
+
 ## Several sessions in one folder
 
 Sessions in one folder share its checkout, and each one merges into the branch

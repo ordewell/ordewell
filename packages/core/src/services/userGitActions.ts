@@ -47,6 +47,9 @@ export interface UserGitScope {
   repo?: string;
 }
 
+/** The hunks a person chose, byte for byte: `apply.whitespace=fix` would stage other lines than they saw, and `error` refuse them. */
+const AS_SHOWN = ['--whitespace=nowarn'];
+
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 const ORDEWELL_BRANCH = /^ordewell(-preserved)?\//;
 const WORKTREES = `${path.sep}.ordewell${path.sep}worktrees${path.sep}`;
@@ -209,7 +212,7 @@ export function createUserGit(deps: UserGitDeps) {
 
   /** Git's view of which files a patch touches, each one a path a person may name. */
   async function patchFiles(checkout: CheckoutScope, patch: string): Promise<string[]> {
-    const fields = (await run(checkout.root, ['apply', '--numstat', '-z'], patch)).stdout.split('\0');
+    const fields = (await run(checkout.root, ['apply', ...AS_SHOWN, '--numstat', '-z'], patch)).stdout.split('\0');
     const files: string[] = [];
     for (const field of fields) {
       const name = field.includes('\t') ? field.split('\t')[2] : field;
@@ -227,7 +230,7 @@ export function createUserGit(deps: UserGitDeps) {
   async function apply(checkout: CheckoutScope, patch: string, flags: string[]): Promise<GitResult> {
     const top = checkout.prefix === '' ? checkout.root : (await run(checkout.root, ['rev-parse', '--show-toplevel'])).stdout.trim();
     const directory = checkout.prefix === '' ? [] : [`--directory=${checkout.prefix.replace(/\/$/, '')}`];
-    return tryGit(invoker, top, ['apply', ...directory, ...flags], patch);
+    return tryGit(invoker, top, ['apply', ...AS_SHOWN, ...directory, ...flags], patch);
   }
 
   async function paths(checkout: CheckoutScope, files: readonly string[] | undefined): Promise<string[]> {

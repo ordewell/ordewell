@@ -33,7 +33,7 @@ import { manualOverrideConfirmation, manualOverrideStopFirst, type OverrideDirec
 import { actionPhrase, type SurfaceControls, type UserAction } from './surfaceControls';
 import { actsForUser, asksToApprove, startsUnattended } from './autonomy';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
-import { droppedCommitsNotice, integrationGoneNotice, landedNotice } from './mergeResultNotice';
+import { droppedCommitsNotice, gitSettingNotice, integrationGoneNotice, landedNotice } from './mergeResultNotice';
 import { checkpointNotWaiting } from './checkpointAnswer';
 import { runsSealed } from './PlanChangeCheck';
 import { parsePlanPath } from '../models/Handoff';
@@ -2765,6 +2765,7 @@ export function mergeStopped(result: IsolationMergeResult): string {
           case 'partial-landing': return `${where} holds part of a task whose landing could not be rolled back`;
           case 'integration-gone': return integrationGoneNotice(b.repo, b.branch);
           case 'dropped-commits': return droppedCommitsNotice(b.repo, b.branch, b.commits);
+          case 'git-setting': return gitSettingNotice(b.repo, b.setting, b.effect);
           case 'git-error': return `git could not check ${where}`;
           // Never reached: a repo off its branch is said above, alone.
           case 'wrong-branch': return overlap;

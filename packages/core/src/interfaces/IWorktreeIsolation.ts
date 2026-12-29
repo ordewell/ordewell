@@ -593,9 +593,10 @@ export interface IsolationView {
  * repo's integration branch is gone, and the run landed work there, which no
  * merge can bring in without it. `dropped-commits`: the user took commits off
  * their branch that the run had taken in from it, and the merge would bring
- * them back.
+ * them back. `git-setting`: the user's own git setting for their branch would
+ * refuse the merge, or leave it uncommitted.
  */
-export type IsolationMergeBlockReason = 'merge-in-progress' | 'conflict' | 'uncommitted-changes' | 'partial-landing' | 'wrong-branch' | 'index-locked' | 'integration-gone' | 'dropped-commits' | 'git-error';
+export type IsolationMergeBlockReason = 'merge-in-progress' | 'conflict' | 'uncommitted-changes' | 'partial-landing' | 'wrong-branch' | 'index-locked' | 'integration-gone' | 'dropped-commits' | 'git-setting' | 'git-error';
 
 export interface IsolationMergeBlock {
   repo: string;
@@ -612,6 +613,10 @@ export interface IsolationMergeBlock {
   branch?: string;
   /** `dropped-commits` only: the subjects of the commits taken off it, newest first, a few at most. */
   commits?: string[];
+  /** `git-setting` only: the setting, as `key=value`. */
+  setting?: string;
+  /** `git-setting` only: what git would do under it, as the end of "has git …". */
+  effect?: string;
 }
 
 /**

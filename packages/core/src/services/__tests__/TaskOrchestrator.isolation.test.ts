@@ -1073,7 +1073,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
       const [first, repair] = spawn.mock.calls.map(([o]) => o);
       expect(repair).toMatchObject({ taskId: 't1', cwd: first.cwd, runner: first.runner, modelId: 'opus', thinkingEffort: 'high', mode: 'acceptEdits' });
       expect(repair.prompt).toContain('conflicted in a.ts');
-      expect(repair.prompt).toContain("git merge --no-edit -m 'Merge: Task t1 (resolve conflicts with integration)' ordewell/run1/integration");
+      expect(repair.prompt).toContain("git merge --ff --no-log --no-verify-signatures --no-rerere-autoupdate --no-edit -m 'Merge: Task t1 (resolve conflicts with integration)' ordewell/run1/integration");
       expect(repair.prompt).toContain('What the task was asked to do:\ndo t1');
       expect(repair.prompt).toContain('only then call `task_complete`');
       expect(isolation.taskIdsFor('prepare')).toEqual(['t1']);
@@ -1282,7 +1282,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
       await orchestrator.approveReview();
       pass(t1);
       await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(2));
-      expect(spawn.mock.calls[1][0].prompt).toContain('In each repository the task changed — api, web — run `git merge --no-edit -m \'Merge: Task t1 (resolve conflicts with integration)\' ordewell/run1/integration`');
+      expect(spawn.mock.calls[1][0].prompt).toContain('In each repository the task changed — api, web — run `git merge --ff --no-log --no-verify-signatures --no-rerere-autoupdate --no-edit -m \'Merge: Task t1 (resolve conflicts with integration)\' ordewell/run1/integration`');
       expect(messages(notifications.info)).toContain('Repairing the conflict of task "Task t1" in its own worktrees (repair 1 of 2).');
       isolation.outcomes.set('t1', 'merged');
 
@@ -1424,7 +1424,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
 
         expect(isolation.taskIdsFor('reopen')).toEqual([]);
         expect(isolation.taskIdsFor('prepare')).toEqual(['t1']);
-        expect(spawn.mock.calls[0][0].prompt).not.toContain('git merge --no-edit');
+        expect(spawn.mock.calls[0][0].prompt).not.toContain('git merge ');
       });
     });
   });

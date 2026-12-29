@@ -11,6 +11,7 @@ import { SELF_REPO } from './isolationRecord';
 import { taskRefOf } from './TaskRefs';
 import { SKILL_WORD_CAP, skillTooLarge, skillWords, type SkillInfo } from './SkillsService';
 import { modelInvocablePlannerSkills, modelInvocableTaskSkills } from './skillInvocation';
+import { OWN_MERGE } from './gitExec';
 import { quotedMessageArgs } from './landingMessage';
 import { TASK_SEALED_LIMITS } from './sandbox/plannerSandbox';
 
@@ -1290,7 +1291,7 @@ export function buildConflictResolutionPrompt(
   const { branch } = conflict;
   const ref = taskRefOf(plan ?? [], task.id) ?? `#${task.order}`;
   const asked = `What the task was asked to do:\n${task.prompt ?? task.description}`;
-  const merge = `git merge --no-ff ${quotedMessageArgs(conflict.message)} ${branch}`;
+  const merge = `git merge ${OWN_MERGE.join(' ')} --no-ff ${quotedMessageArgs(conflict.message)} ${branch}`;
   const repos = conflict.repos.filter((repo) => repo !== SELF_REPO);
   if (repos.length === 0) {
     return [
@@ -1345,7 +1346,7 @@ export function buildConflictRepairPrompt(
   const { branch } = conflict;
   const ref = taskRefOf(plan ?? [], task.id) ?? `#${task.order}`;
   const files = (conflict.conflictFiles ?? []).map(onOneLine);
-  const merge = `git merge --no-edit ${quotedMessageArgs(conflict.message)} ${integrationBranch}`;
+  const merge = `git merge ${OWN_MERGE.join(' ')} --no-edit ${quotedMessageArgs(conflict.message)} ${integrationBranch}`;
   const asked = `What the task was asked to do:\n${task.prompt ?? task.description}`;
   const resolve = 'resolve every conflict so that both sides\' intent survives: keep the work already integrated and add what the task contributed.';
   const repos = conflict.repos.filter((repo) => repo !== SELF_REPO);

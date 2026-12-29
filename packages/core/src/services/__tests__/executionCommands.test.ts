@@ -1182,6 +1182,7 @@ describe('the command seam: merge_all', () => {
     ['uncommitted changes after a repo merged', { outcome: 'blocked', blocked: [{ repo: 'web', reason: 'uncommitted-changes', files: ['a.ts'] }], landed: ['api'] }, 'web has uncommitted changes'],
     ['a partial landing', { outcome: 'blocked', blocked: [{ repo: '.', reason: 'partial-landing', files: [] }] }, 'the user\'s checkout holds part of a task whose landing could not be rolled back'],
     ['a gone integration branch', { outcome: 'blocked', blocked: [{ repo: 'api', reason: 'integration-gone', files: [], branch: 'ordewell/x/integration' }] }, 'ordewell/x/integration is gone from api, and it held work this run landed there'],
+    ['the user\'s git setting', { outcome: 'blocked', blocked: [{ repo: '.', reason: 'git-setting', files: [], setting: 'merge.ff=only', effect: 'refuse it' }] }, 'the git setting merge.ff=only has git refuse it'],
     ['a git error', { outcome: 'blocked', blocked: [{ repo: 'api', reason: 'git-error', files: [] }] }, 'git could not check api'],
     ['another branch checked out', { outcome: 'blocked', blocked: [{ repo: '.', reason: 'wrong-branch', files: [], expected: 'main', actual: 'feature-x' }] }, 'the checkout is on feature-x, not main, which the run started on'],
   ])('words a Merge all held back by %s by its reason', (_why, result, clause) => {
