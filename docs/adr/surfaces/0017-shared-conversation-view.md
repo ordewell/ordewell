@@ -170,7 +170,10 @@ own presentation; it never re-derives the conversation from raw messages.
   and a denial once: on the call it stopped when that call stands beside it
   (a runner's call its denied request names reads `1 command denied`, though
   its result came back failed), and as the approval otherwise; and work still
-  running as running. A line with a
+  running as running. Thinking that follows a call opens the next run, and a
+  run that opens with thinking is titled by its first sentence
+  (`Should ls roles. · Listed a directory`), so a model that tells its steps
+  only in its thinking still reads as steps. A line with a
   failure, denial or interruption in it is coloured as one. Opening the line
   draws its rows as the TUI's collapsed previews; each row, each of a
   subagent's steps and each long report opens on its own. A waiting approval,
@@ -391,3 +394,4 @@ the same word.)
 - 2026-12-14 — R1: until the running turn's reply lands, a joining surface draws the transcript only as it stood when the turn started, and what it gained meanwhile from the record where it went out, so a mid-turn change's line, a compaction, a command's record or a skill the planner loaded is no longer drawn above the turn, or twice; the record keeps the turn's approval cards, and the desktop app puts back the cards the socket's greeting says still wait. A reasoning block the cap cuts into is led by `…`. Found in review of #467.
 - 2026-12-22 — U1: the Tasks total is drawn only when an attempt reported a cost, and names the runners that did not by their display names. Seen while recording a demo: `Tasks total: claude-code reports no cost` said nothing a reader could use.
 - 2026-12-28 — U1: a call whose runner states no cost is priced at list price from models.dev until one is stated; charged money and what a subscription covers are never added up; the Tasks total says once that some costs are unknown and that the planner is not in it. Reverses "no estimate made by Ordewell". Seen in one long run: 36 of 662 Claude Code attempts, one of 48 million tokens, held no cost, and $2,870 nobody was charged stood in one sum with the $3 that were, with no word to tell them apart. A stated cost takes the place only of the calls it holds, and the last call Codex tells of again as it resumes a thread is not counted twice.
+- 2026-12-29 — X1: thinking that follows a call opens the next folded line, titled by the thinking's first sentence. Seen live: Pi tasks on a local model (`faf/mistral-5-nano`) wrote no text between their calls, only thinking, so a task of 165 calls was one folded line until its answer.
