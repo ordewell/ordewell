@@ -52,12 +52,21 @@ function toolsPath(root: string): string | undefined {
   return [tools, '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(delimiter);
 }
 
+/** The server package a command starts its daemon from, standing for the bundled daemon. */
+function shimWebPackage(root: string): void {
+  const web = join(root, 'node_modules', '@ordewell', 'web');
+  mkdirSync(join(web, 'dist', 'server'), { recursive: true });
+  writeFileSync(join(web, 'package.json'), JSON.stringify({ name: '@ordewell/web', version: '0.0.0' }));
+  writeFileSync(join(web, 'dist', 'server', 'main.js'), `require(${JSON.stringify(join(root, 'app', 'daemon.js'))});\n`);
+}
+
 export class Headless {
   private daemon?: ChildProcess;
 
   private constructor(readonly root: string, readonly port: number, private readonly env: NodeJS.ProcessEnv) {}
 
-  static async start(): Promise<Headless> {
+  /** With `daemon: false` none is started: the first command that needs one starts it, as on a fresh machine. */
+  static async start({ daemon = true }: { daemon?: boolean } = {}): Promise<Headless> {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'ordewell-headless-')));
     const state = join(root, 'state');
     mkdirSync(state);
@@ -70,7 +79,8 @@ export class Headless {
     };
     for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete env[name];
     const ordewell = new Headless(root, await unusedPort(), env);
-    await ordewell.startDaemon();
+    if (daemon) await ordewell.startDaemon();
+    else shimWebPackage(root);
     return ordewell;
   }
 
