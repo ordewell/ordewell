@@ -27,15 +27,11 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Changed
 
-- **Subplanners are on by default.** Your planner may hand a large part of the work
-  to a planner of its own. That can use many tokens, so each one stops and asks
-  you at 200M tokens, and Ordewell tells you once if you use an agent that may be
-  billed per token. If you had turned them off, they stay off. To turn
-  them off, use Settings or `ordewell delegation off` (#968).
 - **The limit for subplanners is now one for each**, not one for all of them
   together. When a subplanner reaches it, its work is saved and Ordewell asks
   you: **Continue** gives it the same amount again, **Stop here** lets it report
-  what is done. You can also choose **No limit** (#916, #922, #932, #942).
+  what is done. You can also choose **No limit**. Subplanners are still off until
+  you turn them on in Settings (#916, #922, #932, #942).
 - **Costs are counted for every agent whose cost is stated or can be worked out
   from list prices**, also for tasks that were stopped. What you are charged and
   what your subscription covers are shown apart, and a cost nobody knows is
@@ -44,8 +40,9 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   a task is getting on well waits for the next update; signs of trouble do not
   (#927, #939).
 - **Planners, subplanners and tasks get shorter instructions and updates**, which
-  leaves more room for the work. Planners also search more narrowly and hand
-  only large parts to a subplanner (#933, #934, #936, #948, #958).
+  leaves more room for the work. Planners also search more narrowly and, where you
+  have turned subplanners on, hand them only large parts (#933, #934, #936, #948,
+  #958).
 - **A planner hears when another session has changed the same files** (#931).
 - **VS Code asks before opening another session stops the run you are in**, or
   loses the answer its planner is writing (#926).
