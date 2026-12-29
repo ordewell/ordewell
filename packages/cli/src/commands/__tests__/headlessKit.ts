@@ -24,9 +24,16 @@ export interface Ran {
 export const cue = (spec: unknown): string => `<fake-claude>${JSON.stringify(spec)}</fake-claude>`;
 
 /** One planner turn of the stand-in: the tool calls it makes, then what it says. */
-export type PlannerTurn = { calls?: [string, unknown][]; text?: string };
+export type PlannerTurn = { calls?: [string, unknown][]; text?: string; limit?: string };
 
 export const submits = (tasks: unknown[], text = 'The plan is ready.'): PlannerTurn => ({ calls: [['submit_plan', { tasks }]], text });
+
+/** Claude Code's words for a limit that resets in three hours, to the minute, and when that is; read from the clock, so the hour never matters. */
+export function limitInThreeHours(): { says: string; resetsAt: string } {
+  const at = new Date(Math.floor(Date.now() / 60_000) * 60_000 + 3 * 3_600_000);
+  const hour = at.getUTCHours();
+  return { says: `You've hit your session limit · resets ${hour % 12 || 12}:${String(at.getUTCMinutes()).padStart(2, '0')}${hour < 12 ? 'am' : 'pm'} (UTC)`, resetsAt: at.toISOString() };
+}
 
 export const aiTask = (id: string, order: number, over: Record<string, unknown> = {}) => ({
   id, order, title: `Write ${id}`, description: `Write ${id}`, type: 'ai', prompt: `write ${id}`, sliceType: 'AFK', autonomy: 'AFK', dependencies: [], ...over,
@@ -59,7 +66,7 @@ export class Headless {
     const env: NodeJS.ProcessEnv = {
       ...process.env, ...homeEnv(root), PATH: pathWithFake(FAKE_CLAUDE, 'claude', toolsPath(root)),
       AI_PROVIDER: 'claude-code', ORDEWELL_ENABLED_RUNNERS: 'claude-code', ORDEWELL_NO_VERSION_CHECK: '1', ORDEWELL_DIRENV: 'false',
-      FAKE_CLAUDE_STATE: state, NODE_PATH: join(REPO, 'node_modules'), NO_COLOR: '1',
+      FAKE_CLAUDE_STATE: state, FAKE_CLAUDE_LOG: join(root, 'said.jsonl'), NODE_PATH: join(REPO, 'node_modules'), NO_COLOR: '1',
     };
     for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete env[name];
     const ordewell = new Headless(root, await unusedPort(), env);
@@ -133,6 +140,14 @@ export class Headless {
       child.on('close', (code) => { clearTimeout(timer); done({ code, ...out }); });
       child.stdin.end(input);
     });
+  }
+
+  /** `ordewell resume-run`, and the run followed to its end, which a quick stand-in may reach before the follower is there. */
+  async resumeToTheEnd(cwd: string): Promise<void> {
+    const resumed = await this.run(cwd, ['resume-run'], { timeout: patient(25_000) });
+    if (resumed.code !== 0) throw new Error(`resume-run exited ${resumed.code}: ${resumed.stderr}`);
+    const done = await this.run(cwd, ['run', '--unattended', '--stop-on-limit'], { timeout: patient(25_000) });
+    if (done.code !== 0 && !done.stderr.includes('Every task has already completed')) throw new Error(`run exited ${done.code}: ${done.stderr}`);
   }
 
   async stop(): Promise<void> {

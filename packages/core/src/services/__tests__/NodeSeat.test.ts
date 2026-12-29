@@ -99,6 +99,7 @@ function seated(over: Partial<ChildSeatHost> = {}) {
     working: () => turns.turnRunning,
     turnUnderWay: () => turns.turnRunning,
     limitWaits: () => false,
+    limitsStoodOn: () => null,
     limitQuestion: () => undefined,
     goingOn: () => false,
     turnCut: () => false,

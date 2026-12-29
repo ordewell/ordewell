@@ -588,7 +588,15 @@ and completion evidence.
   automatic or asked for, that hits the limit again within five minutes waits
   for a manual retry, and says so. At Act no limit waits for a person: one with
   no readable reset, or hit again at once, gets the next step of E1's retry
-  delay as its resume time and is tried again for as long as it takes. Loading a saved session clears its scheduled
+  delay as its resume time and is tried again for as long as it takes. Nobody has
+  to pay for a machine that waits, either: a run says which limits it stands
+  still on (`RunView.limited`: nothing of it is at work, no turn or landing is
+  owed, and nothing can start, in its subplanners' runs neither), with the
+  latest reset, or none where one of them stated none. The delay at Act is no
+  reset, so it is not said as one. `ordewell run --stop-on-limit` acts on it: it
+  cancels the planner's resend and stops the run as the user's own Stop does, so
+  a paused task keeps its worktree and its session for *Resume run*. Only the
+  user's flag stops a run for a limit; nothing else does. Loading a saved session clears its scheduled
   resume times, whether still ahead or already passed, and leaves the tasks paused for the user to resume
   explicitly. The hold lives with the run, not the plan: opening an old session
   never starts a task or spends tokens. Cancelling
@@ -944,3 +952,4 @@ transport is retained for take-over.
 - 2026-12-28: W1: a script with a limit over four hours is quiet once half of it has passed in silence, a call that states a longer time limit than an hour is flagged only past it, Claude Code says when its model waits for background work (`background_wait`), and which flags wake the supervisor at once is ADR-0057 R4's.
 - 2026-12-28: U1: each runner declares the messages it stops with at a limit, what each means and where it was read; a reply that ends with the runner's own limit notice fails its turn.
 - 2026-12-29: U1: OpenCode 2.x's own limit error types are read, with the wait it sends, so a used-up free allowance resumes by itself.
+- 2026-12-29: U1: a run says when it stands still on usage limits alone and until when, and `ordewell run --stop-on-limit` stops it there. Seen in a trial on a build server: a rented machine idled until the reset.

@@ -311,6 +311,8 @@ export type {
   RunTaskStatus,
   RunView,
   RunActivity,
+  RunLimit,
+  LimitReset,
   ChildPlanEntry,
   ChildPlanView,
   PlannerTurnFrame,

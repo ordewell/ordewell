@@ -134,7 +134,9 @@ what it waits for, and a script's text. With `--goal` it prints the plan just ma
 without it the last one, or the one `--session-id` names. The output is Markdown
 that also reads well in a terminal: what a task says is always indented behind a
 bar, so nothing a model wrote is formatted, and a character you could not see is
-written as its code point. `--json` prints the same as one JSON document on stdout,
+written as its code point. Below the summary it says what else the session carries
+into the run: its planner, agents, run settings and recorded decisions, how many messages
+the conversation has, and the command that reads them. `--json` prints the same as one JSON document on stdout,
 with the field names `ordewell status --json` uses.
 
 When the planner asks a question it is read from the terminal, or from piped lines
@@ -173,6 +175,19 @@ following. It prints what waits and leaves the run as it is in the daemon:
 nothing is answered, stopped or skipped. It exits 0 when every task completed or was skipped, 2 when a task
 failed or is blocked, 3 as above, and 1 when the command itself failed; a
 stopped run exits 0.
+
+On a usage limit the run waits for the reset. `ordewell run --stop-on-limit` is for
+a machine that should not sit idle: once nothing in the run can go on before a limit
+resets, it stops the run, prints when the limit resets if the agent said so, and exits 4.
+While another task still works or can start, it keeps following. What the tasks did is
+kept, and `ordewell resume-run` goes on from it; `ordewell run` would start a paused task
+over. A subplanner that was stopped is carried on with the `ordewell continue` command it
+prints. It goes together with `--unattended`.
+
+`ordewell run --json` prints one JSON document on stdout when it returns, and everything
+else on stderr. `outcome` is `done`, `failed`, `stopped`, `waits` or `limit`. For a limit,
+`limit.resetsAt` is the time from which the run can go on, or null when no agent said, and
+`limit.runners` names each agent with its own reset time.
 
 Run `ordewell --help` for the full list, or `ordewell setup` to write a
 starter `.env` file.

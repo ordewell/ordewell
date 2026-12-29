@@ -160,6 +160,11 @@ Options:
                       A manual task, a merge gate, a task waiting to be started or one with
                       nothing to run counts once nothing else can run. The run stays in the
                       daemon: nothing is answered, stopped or skipped
+  --stop-on-limit     Exit 4 when nothing in the run can go on before a usage limit resets:
+                      stop the run, keep what its tasks did, and print when the limit
+                      resets, if the agent said. \`ordewell resume-run\` goes on from there.
+                      Without it, the run waits for the reset
+  --json              Print how the run ended as JSON, alone on stdout; the rest goes to stderr
 ${SESSION}
 ${WORKSPACE}
 ${PORT}
@@ -169,7 +174,8 @@ Exit status:
   0  every task completed or was skipped, or the run was stopped
   1  the command itself failed (no daemon, a lost connection, a refused start)
   2  a task failed or is blocked
-  3  with --unattended: the run waits on a person`,
+  3  with --unattended: the run waits on a person
+  4  with --stop-on-limit: the run stood still on a usage limit and was stopped`,
   status: () => `Usage: ordewell status [options]
 
 List recent sessions, or show one in full.
