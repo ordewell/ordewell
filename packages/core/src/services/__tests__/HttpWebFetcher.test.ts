@@ -123,6 +123,28 @@ describe('HttpWebFetcher.fetch', () => {
     ].join('\n\n'));
   });
 
+  // An option copied with a space in it, `--depth= <n>`, is another command.
+  it('adds no space where a page marks part of a word or a command', async () => {
+    const html = [
+      '<p><code class="literal">--depth=</code><em>&lt;depth&gt;</em></p>',
+      '<p><code>--</code>[<code>no-</code>]<code>tags</code></p>',
+      '<p>std::<wbr>collections::<wbr/>HashMap, or <B>pip</B>x.</p>',
+      '<p><kbd>Ctrl</kbd><kbd>K</kbd> <code>GET</code><code class="verb">POST</code></p>',
+      '<p>10<sup>6</sup> <span>Version</span><span>2</span> <a>Home</a><a>Docs</a> <button>Copy</button>text</p>',
+    ].join('');
+    const fetcher = makeFetcher({ approval: allow, fetchImpl: async () => response(html) });
+
+    const result = await fetcher.fetch('https://docs.rs/tokio');
+
+    expect(result.output.split('\n')).toEqual([
+      '--depth=<depth>',
+      '--[no-]tags',
+      'std::collections::HashMap, or pipx.',
+      'Ctrl K GET POST',
+      '10 6 Version 2 Home Docs Copy text',
+    ]);
+  });
+
   // A page is the web's, and the planner's process reads it: every opening tag
   // a closing one never follows must not rescan the rest of the page.
   it('stays linear on a page of tags that never close', async () => {
