@@ -2,9 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { AlertTriangle, Check, GitMerge } from 'lucide-react';
 import { AgentSettingsBadge, Badge, Icon } from '@ordewell/ui/design';
 import type { RunTask } from '@ordewell/core';
-import type { ConfirmationRequest } from '@ordewell/ui/host';
 import type { FrameApi } from '../../frame/api';
-import { confirmWith } from '../../session/ConfirmDialog';
+import { confirmWith, type WindowConfirmation } from '../../session/ConfirmDialog';
 import { callDaemon, messageOf } from '../../session/daemon';
 import type { DaemonHost } from '../../session/DaemonHost';
 import { parsePreflight, preflightModel, repoName, stashPlan, type PreflightChoice, type PreflightRow } from './preflight';
@@ -21,7 +20,7 @@ export function opsRunning(tasks: readonly RunTask[]): string[] {
   return tasks.filter((t) => t.ops && t.status === 'in_progress').map((t) => `#${t.order} "${t.title}"`);
 }
 
-export type Ask = (request: ConfirmationRequest<PreflightChoice>, body: JSX.Element) => Promise<PreflightChoice | null>;
+export type Ask = (request: WindowConfirmation<PreflightChoice>, body: JSX.Element) => Promise<PreflightChoice | null>;
 
 function Repos({ rows }: { rows: PreflightRow[] }): JSX.Element {
   return (
@@ -137,9 +136,12 @@ export async function mergeAll(api: FrameApi, host: DaemonHost, ask: Ask = confi
     return;
   }
 
-  const choice = await ask(model.request, <Repos rows={model.rows} />);
+  const choice = await ask({ ...model.request, link: { id: 'review', label: 'See the changes' } }, <Repos rows={model.rows} />);
   switch (choice) {
     case null:
+      return;
+    case 'review':
+      api.showActivity('changes');
       return;
     case 'commit':
       await stageOverlap(api, plan);

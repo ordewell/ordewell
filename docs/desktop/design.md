@@ -191,14 +191,14 @@ left, where VS Code users look for it.
   1. *Run*, when a plan is drafted, or a started plan is not running and has
      tasks left;
   2. *Stop*, while a run is live;
-  3. *Review & Merge all*, once a run has settled with unmerged landings.
+  3. *Merge all*, once a run has settled with unmerged landings.
 
   Everything else is in `⋯`: Retry failed, Clean up, Discard run, New session,
   Close session, Take over…, Open in editor, Reveal in Finder or Explorer,
   Reset layout, Check for updates….
 
   The same action may also appear where the decision is made: Run plan at
-  the foot of the plan's card, Review & Merge all on the run diff.
+  the foot of the plan's card, Merge all on the run diff.
   There it is the same action with the same label. A view never shows a second,
   different filled button.
 - **Status bar.** As in the first build, at 24 px, and always one line. It
@@ -916,7 +916,7 @@ so a plan of hundreds of tasks reads like one of twenty.
                                     │ Fix flaky CI                               │
                                     │ ⧉ Run r6                     merge-all     │
                                     │   3 tasks landed, nothing left to move it  │
-                                    │   [Review & Merge all]              [Open] │
+                                    │   [Merge all]              [Open] │
                                     └────────────────────────────────────────────┘
 ```
 
@@ -1039,7 +1039,7 @@ so a plan of hundreds of tasks reads like one of twenty.
     collapsible *Review* heading, each task a card of its changed files, then
     *Whole run vs base*, the conflicts, the merge gates and Merge all. Review
     folds the task list alone: the whole run, the waits and Merge all are never
-    folded away. Folded under a filter, Review says to open it to see the
+    folded away, and Merge all stays at the foot of what is in view. Folded under a filter, Review says to open it to see the
     tasks that match, and a folded task card shows how many of its files match
     (`2/7`, read as "2 of 7 files match").
 - **Actions.**
@@ -1051,8 +1051,8 @@ so a plan of hundreds of tasks reads like one of twenty.
   - A line comment, sent to the task as a `message_task` quoting the file and
     the line. A running task gets it now, a finished one on its next attempt,
     as ADR-0023 says.
-  - *Review & Merge all* from the run diff, which is the title bar's primary
-    when the run has settled.
+  - *Merge all*, which is the title bar's primary when the run has settled. Its
+    dialog links to these changes.
   - Revert a task from its diff (with `revert-preview`).
 - **Loading.** The file list first, then the selected patch.
 - **Empty.** "No changes in this task." A research or read-only task lands
@@ -2726,9 +2726,9 @@ not.
 | Line comment on a diff | — | — (no task to send to; comment per task) | ✓ sent to #N |
 | Open in editor | ✓ | — (no files on disk) | — (would race or be lost) |
 | Terminal | ✓ default | — (no worktree) | ✓ only while #N is not running (G11) |
-| Review & Merge all | ✓ | ✓ | ✓ |
+| Merge all | ✓ | ✓ | ✓ |
 
-*Review & Merge all* is the session's action, not the scope's. It is offered
+*Merge all* is the session's action, not the scope's. It is offered
 from any scope while the run has unmerged landings.
 
 A scope that no longer exists (`gone`) drops back to the checkout, with a line

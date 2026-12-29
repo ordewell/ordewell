@@ -1657,7 +1657,7 @@ test('the visual tour', async () => {
     await expect(reviewToggle()).toHaveAttribute('aria-expanded', 'false');
     await expect(need(changes).getByRole('region', { name: /^Task #1/ })).toHaveCount(0);
     await expect(need(changes).getByRole('region', { name: 'Whole run vs base' })).toBeVisible({ timeout: 30_000 });
-    await expect(need(changes).getByRole('button', { name: 'Merge all…' })).toBeVisible();
+    await expect(need(changes).getByRole('button', { name: 'Merge all' })).toBeVisible();
   }, {
     restore: async () => {
       if (await reviewToggle().getAttribute('aria-expanded') === 'false') await reviewToggle().click();

@@ -341,7 +341,7 @@ merge automatically on, it looks again by itself and merges once they are gone.
 
 - **Desktop:** press **Stash and merge**. It is beside the merge gate in Needs
   you and in the planner's list of what waits on you, on the stopped notice,
-  and in **Merge all…**. It sets aside only the overlapping files, in each
+  and in **Merge all**. It sets aside only the overlapping files, in each
   repository that has them, merges, then offers **Restore my changes**. A later
   Stash and merge adds its stash to that offer, and Restore my changes gives
   them all back, the oldest first. If they cannot be put back as they were, the

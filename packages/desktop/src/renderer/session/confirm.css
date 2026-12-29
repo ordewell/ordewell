@@ -9,6 +9,9 @@
 .session-confirm .session-confirm-actions { position: sticky; bottom: calc(var(--ow-space-3) * -1); margin-bottom: calc(var(--ow-space-3) * -1); padding-block: var(--ow-space-3); background: var(--ow-surface-overlay); }
 .session-confirm .session-confirm-message { font: var(--ow-type-heading); margin: 0 0 var(--ow-space-2); overflow-wrap: anywhere; }
 .session-confirm .session-confirm-detail { font: var(--ow-type-body); overflow-wrap: anywhere; }
+.session-confirm .session-confirm-link { align-self: flex-start; min-height: var(--ow-hit); padding: 0; border: 0; background: transparent; color: var(--ow-fg-link); font: var(--ow-type-body); cursor: pointer; }
+.session-confirm .session-confirm-link:hover { text-decoration: underline; }
+.session-confirm .session-confirm-link:focus-visible { outline: var(--ow-focus-width) solid var(--ow-focus-ring); outline-offset: var(--ow-focus-offset); }
 .session-confirm .session-confirm-actions { flex-wrap: wrap; margin-top: 0; }
 /* What a destructive yes will do is the point of the question: it reads at the primary colour, not as help text. */
 .session-confirm[data-destructive='true'] .session-confirm-detail { color: var(--ow-fg); }

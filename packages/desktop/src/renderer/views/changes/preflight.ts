@@ -9,7 +9,7 @@ import { mergeAllConfirmation, type ConfirmationRequest } from '@ordewell/ui/hos
  * mergeAll.ts.
  */
 
-export type PreflightChoice = 'merge' | 'stash' | 'commit';
+export type PreflightChoice = 'merge' | 'stash' | 'commit' | 'review';
 
 export interface PreflightRow {
   repo: string;

@@ -225,10 +225,15 @@ test('a goal goes from the welcome window to a merge on the checkout\'s branch',
     fs.rmSync(mine);
   });
 
-  await test.step('Review & Merge all, through the preflight', async () => {
-    await win.getByRole('button', { name: 'Review & Merge all' }).click();
-    await changes.getByRole('button', { name: 'Merge all…' }).click();
+  await test.step('Merge all, from the title bar: the preflight, and the changes it links to', async () => {
+    const mergeAll = win.locator('header.frame-title').getByRole('button', { name: 'Merge all' });
     const preflight = win.getByRole('dialog', { name: /Merge the isolated run into main/ });
+    await mergeAll.click();
+    await preflight.getByRole('button', { name: 'See the changes' }).click();
+    await expect(preflight).toBeHidden();
+    // Under every list of the sidebar, and in view all the same.
+    await expect(changes.getByRole('button', { name: 'Merge all' })).toBeInViewport({ ratio: 1 });
+    await mergeAll.click();
     await expect(preflight.getByRole('list', { name: 'Where it lands' })).toBeVisible();
     await preflight.getByRole('button', { name: 'Merge', exact: true }).click();
     await expect(preflight).toBeHidden({ timeout: 60_000 });

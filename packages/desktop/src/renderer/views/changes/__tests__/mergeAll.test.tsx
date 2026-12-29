@@ -1,7 +1,7 @@
 import { act, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MergePreflightResponse } from '@ordewell/core';
-import type { ConfirmationRequest } from '@ordewell/ui/host';
+import type { WindowConfirmation } from '../../../session/ConfirmDialog';
 import { FrameStore } from '../../../frame/store';
 import { DaemonHost, daemonHost, resetDaemonHosts } from '../../../session/DaemonHost';
 import { fakeDaemon, ok, surfacePlan } from '../../../session/__tests__/fakeDaemon';
@@ -34,8 +34,8 @@ async function setup(preflight: MergePreflightResponse | null, choice: Preflight
     daemon.push('s1', { type: 'connected', sessionId: 's1' }, { type: 'run_snapshot', sessionId: 's1', view: runView(tasks, HANDOFF), stream: 'd1', seq: 0 });
   });
   const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
-  const asked: Array<{ request: ConfirmationRequest<PreflightChoice>; body: JSX.Element }> = [];
-  const ask = async (request: ConfirmationRequest<PreflightChoice>, body: JSX.Element) => { asked.push({ request, body }); return choice; };
+  const asked: Array<{ request: WindowConfirmation<PreflightChoice>; body: JSX.Element }> = [];
+  const ask = async (request: WindowConfirmation<PreflightChoice>, body: JSX.Element) => { asked.push({ request, body }); return choice; };
   const run = () => act(() => mergeAll(store.api, host, ask));
   return { daemon, host, store, asked, run };
 }
@@ -264,15 +264,13 @@ describe('Stash and merge, where a merge is held by the checkout', () => {
   });
 });
 
-describe('the session\'s Review & Merge all', () => {
+describe('the session\'s Merge all', () => {
   it('opens the Changes view, and sends every Merge all through the preflight once the view is registered', async () => {
     const daemon = fakeDaemon({ 'sessions.load': ok({ ok: true, plan: surfacePlan([]), goal: 'g' }), 'plans.mergePreflight': ok(CLEAN) });
     const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
     const showActivity = vi.spyOn(store.api, 'showActivity');
     const host = daemonHost(WORKSPACE);
-    expect(host.reviewing).toBe(false);
     const off = register(store.api);
-    expect(host.reviewing).toBe(true);
 
     await act(() => host.handle({ type: 'isolationAction', action: 'reviewDiff' }));
     expect(showActivity).toHaveBeenCalledWith('changes');
@@ -283,6 +281,5 @@ describe('the session\'s Review & Merge all', () => {
     expect(daemon.calls('plans.isolationMerge')).toEqual([]);
 
     off();
-    expect(host.reviewing).toBe(false);
   });
 });

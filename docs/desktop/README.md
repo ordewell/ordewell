@@ -381,7 +381,7 @@ With a workspace open:
    offered later, to carry on a run that stopped with tasks left.
 4. Follow a task in its tab, answer what **Needs you** asks, and read each diff
    in Changes.
-5. **Review & Merge all** when the run has settled with landings, or discard the
+5. **Merge all** when the run has settled with landings, or discard the
    run.
 
 Autorun and automatic merging are off by default; Settings has the same
@@ -461,8 +461,8 @@ Project…** in the command palette opens it too. Then come the repository and
 the branch, and the **scope switcher** beside it chooses which tree the Explorer, Changes and the
 terminal look at: *Your checkout*, the run's *Integration branch*, or a task's
 *worktree*. The **Needs you** button counts what waits on you. One primary
-action sits at the right — *Run*, *Stop* or *Review & Merge
-all*, whichever the session is at — and everything else is in the `⋯` menu.
+action sits at the right — *Run*, *Stop* or *Merge all*, whichever the
+session is at — and everything else is in the `⋯` menu.
 As the window narrows the breadcrumb shortens first, and the project switcher
 keeps its folder icon and chevron after its name drops; Needs you and the
 primary action always stay in view.
@@ -566,8 +566,9 @@ file until you close its window or switch the window to another folder. See [wha
 
 In a run scope, Changes lists the changed files of a task or of the whole run,
 with Monaco's diff beside it, side by side or inline. A line comment is sent to
-the task as a message quoting the file and line. *Review & Merge all* opens the
-preflight described below. A file agents load when they start, such as
+the task as a message quoting the file and line. *Merge all*, at the
+foot of the list and in the title bar, opens the preflight described below. A
+file agents load when they start, such as
 `.mcp.json` or `.claude/settings.json` in the workspace's folder, carries an
 *agent settings* label in these lists and in the preflight's list of your
 uncommitted files the run also changed.

@@ -975,11 +975,6 @@ export class DaemonSessionHost {
     }
   }
 
-  /** Whether a review of the run can be shown, so Review & Merge all has a review step to take. */
-  get reviewing(): boolean {
-    return this.reviewer !== null;
-  }
-
   /**
    * Put text in the planner's composer ahead of the draft, unsent, as a
    * queued prompt taken back is: the person reads it and sends it. A planner
