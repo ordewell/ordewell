@@ -13,7 +13,11 @@ things takes more than twice as long to review.
 ## Why
 
 <!-- The problem, not the patch. If it contradicts an ADR in docs/adr/, say
-     which one and why the trade-off should change. -->
+     which one and why the trade-off should change. Then answer each question
+     in a few words; "I don't know" is fine. -->
+- Who met this? (a link, or "I did")
+- Where else could it happen? (other agents, apps or systems you looked at)
+- What does it cost to keep? (setting, screen text, dependency, translation, or "nothing")
 
 ## How it was verified
 
@@ -22,9 +26,5 @@ things takes more than twice as long to review.
 
 ## Checklist
 
-- [ ] `npm run lint && npm run typecheck && npm test` passes
-- [ ] Comments explain *why*, not *what*, and match the density of the surrounding file
-- [ ] No new `any`
 - [ ] A decision that is hard to reverse, surprising and a real trade-off comes with an ADR (or an edit to the one that owns it); see docs/adr/README.md. `node scripts/verify-adr.mjs` passes
-- [ ] "What this changes" says in one plain sentence what a user will notice; `CHANGELOG.md` is not edited
 - [ ] No quantified performance or cost claims added to user-facing text

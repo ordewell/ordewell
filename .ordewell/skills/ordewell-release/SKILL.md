@@ -32,8 +32,9 @@ says what each publish job does. Do only the stages your brief asks for.
    published.
 3. Set every `package.json` to X.Y.Z, `packages/cli-alias` included. Every internal
    `@ordewell/*` dependency pins `X.Y.Z` exactly, with no `^`.
-   Update `package-lock.json` and the old version's mentions in READMEs and
-   `SECURITY.md`; the previous `release:` commit shows which files changed.
+   Update `package-lock.json` and the old version's mention in `SECURITY.md`.
+   No README names the current version, so a release edits none; the previous
+   `release:` commit shows which other files changed.
 4. Write the changelog entries. PRs do not edit `CHANGELOG.md`, so
    `[Unreleased]` is not the list of what changed: list every PR merged since the
    previous tag from GitHub, as CONTRIBUTING.md's

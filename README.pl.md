@@ -69,7 +69,7 @@ pełny przebieg pracy w Ordewell bez agenta i logowania.
 Do wyboru masz [aplikację desktopową](#pobieranie-aplikacji-desktopowej),
 [terminal](#instalacja-aplikacji-terminalowej), [VS Code](#vs-code) i wiersz
 poleceń. Wszystkie interfejsy korzystają z tych samych planów, agentów w roli
-Runner i ustawień. Ten plik opisuje wersję 0.19.2. Na [liście wydań](https://github.com/ordewell/ordewell/releases)
+Runner i ustawień. Na [liście wydań](https://github.com/ordewell/ordewell/releases)
 znajdziesz dostępne wersje i opisy zmian.
 
 ## Dlaczego Ordewell
