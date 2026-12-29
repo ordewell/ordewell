@@ -68,7 +68,7 @@ describe('chat plan flow', () => {
   it('draws the planner\'s thinking as it streams, as one collapsed line', () => {
     host.session(turnStarted(), thought('Analyzing the repo.'));
 
-    expect(document.querySelector('.activity-group-toggle')!.textContent).toBe('Analyzing the repo. · Thinking…');
+    expect(document.querySelector('.activity-group-toggle')!.textContent).toBe('Thinking…');
     openActivity();
     expect(document.querySelector('.activity-think-head')!.textContent).toContain('Thinking…');
     expect(document.querySelector('.activity-think-pre')).toBeNull();

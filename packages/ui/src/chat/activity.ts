@@ -283,12 +283,13 @@ const FENCE = /^(?:`{3,}|~{3,})/;
 const RULE = /^([-*_=])(?:\s*\1){2,}$/;
 // A heading, a quote or a list item's marker, so `1. Read the config` is not cut at `1.`.
 const LINE_MARKER = /^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)+/;
-// CJK full stops end a sentence with no space after them.
-const SENTENCE = /^.+?(?:[.!?…](?=\s|$)|[。！？])/u;
+// CJK full stops end a sentence with no space after them; the dot of `e.g.` ends none.
+const SENTENCE = /^.+?(?:(?<!\b(?:e\.g|i\.e|vs|cf))\.(?=\s|$)|[!?…।॥؟۔](?=\s|$)|[。！？])/iu;
 
 /**
  * The first sentence of a thought as plain text, skipping code and rules, and
- * whether the model has finished it: a stop, or a line break after it.
+ * whether the model has finished it: text after its stop, or a line break. A
+ * stop at the end of what has arrived may be the dot in `app.ts` or `1.6`.
  */
 function firstSentence(text: string): { sentence: string; complete: boolean } | undefined {
   const lines = text.split('\n');
@@ -302,8 +303,8 @@ function firstSentence(text: string): { sentence: string; complete: boolean } | 
     if (fenced || RULE.test(line)) continue;
     const plain = line.replace(LINE_MARKER, '').replaceAll('**', '').trim();
     if (!plain) continue;
-    const stop = SENTENCE.exec(plain);
-    return { sentence: stop?.[0] ?? plain, complete: stop !== null || i < lines.length - 1 };
+    const sentence = SENTENCE.exec(plain)?.[0] ?? plain;
+    return { sentence, complete: sentence.length < plain.length || i < lines.length - 1 };
   }
   return undefined;
 }

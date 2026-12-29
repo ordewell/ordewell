@@ -106,8 +106,18 @@ describe('activitySummary', () => {
   it('keeps the previous thought while the newest one\'s first sentence streams', () => {
     const live = (text: string) => activitySummary([thinking({ text: 'Look first.' }), tool('bash'), thinking({ text, streaming: true })]).title;
     expect(live('One test still')).toBe('Look first.');
-    expect(live('One test still fails.')).toBe('One test still fails.');
+    expect(live('One test still fails.')).toBe('Look first.');
+    expect(live('One test still fails. The')).toBe('One test still fails.');
     expect(live('**Fixing the header**\nThe')).toBe('Fixing the header');
+  });
+
+  it('changes once while a thought streams past the dots of names, versions and e.g.', () => {
+    const text = 'Some pins, e.g. vitest 1.6.1 in package.json, need a look. Then run it.';
+    const titles = [...text].map((_, i) => activitySummary([
+      thinking({ text: 'Look first.' }), tool('bash'), thinking({ text: text.slice(0, i + 1), streaming: true }),
+    ]).title);
+    expect([...new Set(titles)]).toEqual(['Look first.', 'Some pins, e.g. vitest 1.6.1 in package.json, need a look.']);
+    expect(titles.filter((title, i) => title !== titles[i - 1])).toHaveLength(2);
   });
 
   it('reads a thought\'s first sentence as plain text, whole characters cut at 120', () => {
@@ -120,6 +130,7 @@ describe('activitySummary', () => {
     expect(title('---\nRead it next.')).toBe('Read it next.');
     expect(title('Open __init__.py first.')).toBe('Open __init__.py first.');
     expect(title('先看配置文件。然后运行测试。')).toBe('先看配置文件。');
+    expect(title('पहले फ़ाइल पढ़ें। फिर टेस्ट चलाएँ।')).toBe('पहले फ़ाइल पढ़ें।');
     const long = title('x'.repeat(300))!;
     expect(long).toHaveLength(120);
     expect(long.endsWith('…')).toBe(true);
