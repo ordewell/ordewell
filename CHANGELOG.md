@@ -40,9 +40,7 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
   a task is getting on well waits for the next update; signs of trouble do not
   (#927, #939).
 - **Planners, subplanners and tasks get shorter instructions and updates**, which
-  leaves more room for the work. Planners also search more narrowly and, where you
-  have turned subplanners on, hand them only large parts (#933, #934, #936, #948,
-  #958).
+  leaves more room for the work (#933, #934, #936, #948).
 - **A planner hears when another session has changed the same files** (#931).
 - **VS Code asks before opening another session stops the run you are in**, or
   loses the answer its planner is writing (#926).
