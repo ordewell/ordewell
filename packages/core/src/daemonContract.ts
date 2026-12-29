@@ -445,6 +445,11 @@ export interface SubplannerNoteResponse {
   show: boolean;
 }
 
+/** The line that names the `Planned-with` trailer, for the surface about to ask for a merge; absent where this computer has seen it, or the trailer is off (ADR-0030). */
+export interface TrailerNoteResponse {
+  line?: string;
+}
+
 /**
  * One runner account (ADR-0082) as the daemon lists it: a sign-in of its own
  * for one coding agent, run as the runner `runnerId` (`claude-code:work`).

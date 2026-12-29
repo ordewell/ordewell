@@ -47,7 +47,7 @@ export interface MergePort {
    * (ADR-0030): core's `claimTrailerDisclosure` decides, so call it only
    * where the confirmation is about to be asked. Absent, nothing is said.
    */
-  trailerDisclosure?(): string | undefined;
+  trailerDisclosure?(): string | undefined | Promise<string | undefined>;
   /** Ask in the surface's real dialog; a dismissal is read as no. */
   ask<C extends string>(request: ConfirmationRequest<C>): Promise<C | null | undefined>;
 }
@@ -73,7 +73,8 @@ export class MergeAll {
     const here = port.sessionId();
     const handoff = port.handoff();
     const rule = handoff ? checkoutRule(handoff) : '';
-    if (await port.ask(mergeAllConfirmation(this.target(), rule, port.isExecuting(), port.trailerDisclosure?.())) !== 'merge') return false;
+    const said = await port.trailerDisclosure?.();
+    if (await port.ask(mergeAllConfirmation(this.target(), rule, port.isExecuting(), said)) !== 'merge') return false;
     // Another session came on screen meanwhile: the yes was not for its run.
     if (port.sessionId() !== here) return false;
     return this.merge();

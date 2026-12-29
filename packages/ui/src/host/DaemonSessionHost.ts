@@ -678,6 +678,7 @@ export class DaemonSessionHost {
       handoff: () => this.view.run.current.handoff ?? this.view.run.current.runMerge,
       isExecuting: () => this.snapshot.state.isExecuting,
       mergeCall: () => this.mergeCall(this.sessionId),
+      trailerDisclosure: () => this.trailerDisclosure(),
     }, this.chatHostPort());
     this.chat = this.router.chat;
     this.agents = new AgentDetection(transport, workspace, (msg) => this.emit(msg), options.detectionTimeoutMs, () => this.sessionId, undefined, () => (this.fresh ? this.heldPlanner : null), () => (this.fresh ? this.heldRunners : null));
@@ -2335,6 +2336,11 @@ export class DaemonSessionHost {
   private unsent(sessionId: string, heldPlanner: HeldPlannerChoice, heldRunners: HeldRunnerList): void {
     if (this.sentPlanners.get(sessionId) === heldPlanner) this.sentPlanners.delete(sessionId);
     if (!heldRunners.released && this.sentRunners.get(sessionId) === heldRunners) this.sentRunners.delete(sessionId);
+  }
+
+  /** The line on the commit trailer, for the merge confirmation about to be shown (ADR-0030); none from a daemon that does not know it. */
+  async trailerDisclosure(): Promise<string | undefined> {
+    return this.call('settings.trailerNote').then(({ line }) => line, () => undefined);
   }
 
   /** Whether to show the note on subplanners for `runners` now (ADR-0055 D22); a daemon older than it never says so. */

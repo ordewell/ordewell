@@ -115,9 +115,10 @@ async function stageOverlap(api: FrameApi, plan: Array<{ repo: string; paths: st
  * anything moves. A Stash sets aside only those files, under the message the
  * daemon gave, and the stash is restored by its own sha after the merge. The
  * answer is for the session the preflight was read for: once another is on
- * screen, nothing is stashed or merged for it.
+ * screen, nothing is stashed or merged for it. `shown` is false where `ask`
+ * answers with no dialog, so nothing is taken as told to the person.
  */
-export async function mergeAll(api: FrameApi, host: DaemonHost, ask: Ask = confirmWith): Promise<void> {
+export async function mergeAll(api: FrameApi, host: DaemonHost, ask: Ask = confirmWith, shown = true): Promise<void> {
   const { sessionId } = host;
   const left = () => host.sessionId !== sessionId;
   let model;
@@ -136,7 +137,11 @@ export async function mergeAll(api: FrameApi, host: DaemonHost, ask: Ask = confi
     return;
   }
 
-  const choice = await ask({ ...model.request, link: { id: 'review', label: 'See the changes' } }, <Repos rows={model.rows} />);
+  const offersMerge = model.request.choices.some(({ id }) => id !== 'commit');
+  const trailer = shown && offersMerge ? await host.trailerDisclosure() : undefined;
+  if (left()) return;
+  const detail = [model.request.detail, trailer].filter(Boolean).join('\n\n');
+  const choice = await ask({ ...model.request, ...(detail ? { detail } : {}), link: { id: 'review', label: 'See the changes' } }, <Repos rows={model.rows} />);
   switch (choice) {
     case null:
       return;
@@ -191,7 +196,7 @@ export async function stashAndMerge(api: FrameApi, host: DaemonHost): Promise<vo
       if (offered.includes('merge')) return 'merge';
       api.showBanner({ id: 'changes.mergeAll', tone: 'warning', title: 'Stash and merge is not offered now', body: request.detail ?? request.message });
       return null;
-    });
+    }, false);
   } finally {
     setStashMerging(host, false);
   }

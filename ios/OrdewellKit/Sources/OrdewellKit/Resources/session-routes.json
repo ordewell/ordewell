@@ -488,6 +488,11 @@
       "path": "/api/settings/subplanner-note",
       "screen": "session"
     },
+    "settings.trailerNote": {
+      "method": "POST",
+      "path": "/api/settings/trailer-note",
+      "screen": "session"
+    },
     "models.list": {
       "method": "GET",
       "path": "/api/models",

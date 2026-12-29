@@ -251,8 +251,9 @@ The line is disclosed once per machine, at the moment it matters: the first
 merge that would write it adds one sentence to its confirmation (the terminal
 UI's, and `mergeAllConfirmation` on the hosts that share it) saying the commit
 will end with `Planned-with: Ordewell` and that `ordewell trailer off` removes
-it. With automatic merging there is no confirmation, so the sentence is posted
-once as a notice beside the merge. With the setting off nothing is said. Core's
+it. A merge no confirmation named it for, an automatic one or one answered
+under Needs you, posts the sentence once as a notice beside it. A host with no
+file access asks its daemon to claim it (`settings.trailerNote`). With the setting off nothing is said. Core's
 `claimTrailerDisclosure` is the record, an exclusively created file in the
 global data directory shared by every surface, claimed only where the line is
 shown, as the first-run feedback notice is (ADR-0075).
@@ -725,3 +726,4 @@ the daemon reads it from there at generation.
 - 2026-12-28: `delegationTokens` is the limit of each main subplanner, where it was one budget for all of a session's, and `delegationUnlimited` says there is none (ADR-0056 M5). A saved number stays as it is. Its row says only the limit, Change and No limit, the same on every surface: turning on fills in 200,000,000 rather than ask for a number, the refusal under 3,000,000 holds everywhere and not on the phone alone, and the texts on what a budget buys, with the button that filled in the suggestion, are gone.
 - 2026-12-28: a pause of the wake-up rate guard outlasts a restart, and `pausedUntil` with it ([ADR-0029](0029-the-supervisor.md)).
 - 2026-12-29: delegation is on by default at 200 million tokens for each main subplanner; a saved 0 stays off, and its row no longer warns (ADR-0055 D21, D22).
+- 2026-12-29: Desktop, VS Code and the phone page name the Planned-with line in the first merge's confirmation too; the shared hook was there and no host filled it. A merge asked for with no confirmation names it beside the merge.

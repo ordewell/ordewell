@@ -63,6 +63,35 @@ describe('Merge all', () => {
     expect(daemon.calls('plans.isolationMerge')).toEqual([[{ sessionId: 's1' }, {}]]);
   });
 
+  describe('the line Ordewell ends its commits with (ADR-0030)', () => {
+    const LINE = 'This commit will end with Planned-with: Ordewell. `ordewell trailer off` removes it.';
+    const owes = { 'settings.trailerNote': ok({ line: LINE }) };
+
+    it('is named in the confirmation of the first merge that would write it', async () => {
+      const { asked, run } = await setup(CLEAN, null, owes);
+      await run();
+      expect(asked[0]!.request.detail).toContain(LINE);
+    });
+
+    it('is not claimed where the dialog offers no merge, or none is shown', async () => {
+      const deploy = runTask({ id: 't3', order: 3, title: 'Deploy', status: 'in_progress', ops: true });
+      const { daemon, asked, run } = await setup(OVERLAP, null, owes, async () => null, [deploy]);
+      await run();
+      expect(asked[0]!.request.choices.map((c) => c.id)).toEqual(['commit']);
+      expect(daemon.calls('settings.trailerNote')).toEqual([]);
+
+      const other = await setup(OVERLAP, null, owes);
+      await act(() => stashAndMerge(other.store.api, other.host));
+      expect(other.daemon.calls('settings.trailerNote')).toEqual([]);
+    });
+
+    it('is left out by a daemon that does not know it, and the merge is asked for all the same', async () => {
+      const { asked, run } = await setup(CLEAN, null, { 'settings.trailerNote': { ok: false, status: 404, error: 'Not Found', data: '404 Not Found' } });
+      await run();
+      expect(asked).toHaveLength(1);
+    });
+  });
+
   it('labels an overlapping file agents load when they start, and no other', async () => {
     const { asked, run } = await setup({ ...CLEAN, repos: [{ repo: '.', branch: 'main', overlap: ['.claude/settings.json', 'src/login.tsx'], otherDirty: false }] }, null);
     await run();
