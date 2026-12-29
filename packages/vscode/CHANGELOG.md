@@ -2,6 +2,52 @@
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-29
+
+**A big part of a goal can now get a planner of its own.** Where a part is large
+and stands apart from the rest, your planner may hand it to a subplanner, which
+writes its own plan, runs its tasks on a branch of its own and reports back. You
+can open it, watch it work and write to it. Most goals need none, and then nothing
+changes for you.
+
+### Added
+
+- **Sessions side by side stay up to date with your branch.** While a run is
+  going, new commits on your branch, yours or another session's, flow into it, so
+  its next tasks build on them. If Merge all meets a conflict with your branch, an
+  agent repairs it in the run; you look at the result and press Merge all again.
+  Your checkout and running tasks are not touched, and commits you removed stay
+  out (#938).
+- **A GitHub Copilot CLI or Qwen Code planner can use your own MCP servers.** It
+  asks you first, except for tools with a read-like name and servers you marked as
+  trusted in Qwen Code. Some server names are still refused, on Copilot CLI those
+  with a `-` among them (#951).
+
+### Changed
+
+- **Subplanners are on by default** and no longer called experimental. Each one
+  stops and asks you when it and everything it started have used 200 million
+  tokens; you can change that limit or take it away. A subplanner starts its own
+  plan without anyone reading it first, and it can use many tokens. If an agent you
+  use may be billed per token, Ordewell tells you once that they are on. Turn them
+  off in the Run settings of the chat; if you turned them off before, they stay off (#968).
+- **Planners hand on less and search more narrowly.** Only a part with at least a
+  dozen or so tasks gets a subplanner, searches start with one narrow question,
+  and one check can judge several parts together (#958).
+
+### Fixed
+
+- A task or planner now pauses when Gemini CLI, Copilot CLI, Qwen Code, Cline,
+  Grok Build, Kimi Code, Cursor or Antigravity CLI reaches its usage limit, and
+  goes on by itself when the agent said when the limit ends (#962). So does one on
+  OpenCode's free limit (#967).
+- Merge all says so when there was nothing to merge, instead of "Merged" (#967).
+- Your own git settings no longer stop a task's work from landing or drop part of
+  it. When a setting on your branch stands against Merge all, such as
+  `merge.ff=only`, Ordewell names it and changes nothing (#965).
+- A conflict you or git settled once before is reported and repaired as a
+  conflict, with `rerere.autoUpdate` on (#960; thanks @FayazNoor).
+
 ## [0.19.3] - 2026-12-29
 
 ### Added

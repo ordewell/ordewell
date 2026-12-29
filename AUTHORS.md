@@ -225,6 +225,8 @@ record of who built what, rather than `git log`.
   come back under `merge.ff=only` (#953), showed a rename marked with
   `git add -N` as its two files (#959) and kept the user's own search settings
   out of searches (#961).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)): made a conflict
+  git remembers a resolution for be reported and repaired as a conflict (#960).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
