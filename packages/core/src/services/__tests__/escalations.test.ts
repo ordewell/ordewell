@@ -457,7 +457,7 @@ describe('what only a person can start', () => {
     ['a merge owed beside a failure the run ended on', [task('t1', 1, { status: 'completed' }), task('t2', 2, { status: 'failed' })], { attempts: { t2: 1 }, run: { merge, id: 'r1' } },
       [{ id: 'failed:t2:1', kind: 'failed', options: ['retry', 'skip', 'complete'] }, { id: MERGE_ALL, kind: 'merge-all', options: ['merge-all'] }]],
     ['a run a dirty checkout turned away, first', [task('t1', 1, { status: 'failed' })], { attempts: { t1: 1 }, run: { blocked: { start: 4, repos: ['.'] }, advancing: true } },
-      [{ id: 'blocked-run:4', kind: 'blocked-run', options: ['stash', 'run-without-isolation'] }, { id: 'failed:t1:1', kind: 'failed', options: ['retry', 'skip'] }]],
+      [{ id: 'blocked-run:4', kind: 'blocked-run', options: ['run-without-isolation'] }, { id: 'failed:t1:1', kind: 'failed', options: ['retry', 'skip'] }]],
   ])('%s', (_name, tasks, setup, expected) => {
     expect(shape(listFor(tasks, setup))).toEqual(expected);
   });
@@ -697,14 +697,12 @@ describe('what an id names', () => {
   it('offers the last commit on a blocked run that can start from it, and says no more than that there are changes', () => {
     const [entry] = listFor([], { run: { blocked: { start: 1, repos: ['web', 'api'], fromLastCommit: true } } });
     expect(entry?.options).toEqual([
-      { id: 'stash', label: 'Stash and continue' },
       { id: 'from-last-commit', label: 'Start from my last commit' },
       { id: 'run-without-isolation', label: 'Run without isolation' },
     ]);
     expect(entry?.reason).toBe('You have uncommitted changes in web, api.');
     expect(entry?.guide?.effects['from-last-commit']).toBe('Your edits stay as they are, and the agents do not see them.');
-    // What is advised is as it was.
-    expect(entry?.guide?.recommended.option).toBe('stash');
+    expect(entry?.guide?.recommended).toEqual({ option: 'from-last-commit', reason: 'Your edits stay as they are.' });
   });
 
   it('names the dirty repositories of a blocked run, for the card to list their changes (ADR-0062 G9)', () => {

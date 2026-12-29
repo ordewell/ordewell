@@ -32,6 +32,8 @@ function ConfirmDialog<C extends string>({ request, body, answer }: DialogProps<
   // A question that brings its own Cancel is not given a second one.
   const own = request.choices.find((choice) => choice.id === 'cancel');
   const choices = request.choices.filter((choice) => choice !== own);
+  // The first choice listed is the one drawn to be pressed: a Cancel listed first says that no other is safe to.
+  const cancelFirst = own !== undefined && request.choices[0] === own;
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     panel.current?.querySelector<HTMLElement>('button')?.focus();
@@ -61,12 +63,12 @@ function ConfirmDialog<C extends string>({ request, body, answer }: DialogProps<
         {body}
         {request.detail && <p className="session-confirm-detail">{request.detail}</p>}
         <div className="session-confirm-actions">
-          <Button className="session-confirm-cancel" onClick={() => answer(own?.id ?? null)}>{own?.label ?? request.cancelLabel ?? 'Cancel'}</Button>
+          <Button variant={cancelFirst ? 'primary' : 'secondary'} className={`session-confirm-cancel${cancelFirst ? ' frame-primary' : ''}`} onClick={() => answer(own?.id ?? null)}>{own?.label ?? request.cancelLabel ?? 'Cancel'}</Button>
           {choices.map((choice, i) => (
             <Button
               key={choice.id}
-              variant={i === 0 && !destructive ? 'primary' : i === 0 ? 'danger' : 'secondary'}
-              className={i === 0 ? `frame-primary${destructive ? ' session-confirm-destructive' : ''}` : 'session-confirm-choice'}
+              variant={i > 0 || cancelFirst ? 'secondary' : destructive ? 'danger' : 'primary'}
+              className={i === 0 && !cancelFirst ? `frame-primary${destructive ? ' session-confirm-destructive' : ''}` : 'session-confirm-choice'}
               onClick={() => answer(choice.id)}
             >
               {choice.label}

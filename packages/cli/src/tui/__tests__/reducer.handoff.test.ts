@@ -376,24 +376,21 @@ describe('isolation_blocked', () => {
 
     expect(state.overlay).toMatchObject({ kind: 'picker', picker: { action: { kind: 'isolation-blocked' }, hint: 'Tracked files have uncommitted changes' } });
     expect((state.overlay as { picker: { items: { label: string }[] } }).picker.items.map((i) => i.label)).toEqual([
-      'Stash and continue', 'Run without isolation', 'Cancel',
+      'Cancel', 'Run without isolation',
     ]);
   });
 
-  it('offers the last commit second where the run can start from it, with what becomes of the edits', () => {
+  it('offers the last commit first where the run can start from it, with what becomes of the edits', () => {
     const { state } = apply(session(), { type: 'isolationBlocked', message: 'You have uncommitted changes.', fromLastCommit: true, sessionId: 's1' });
 
     const { items } = (state.overlay as { picker: { items: { label: string; detail?: string }[] } }).picker;
-    expect(items.map((i) => i.label)).toEqual(['Stash and continue', 'Start from my last commit', 'Run without isolation', 'Cancel']);
-    expect(items[1]!.detail).toBe('your edits stay as they are, and the agents do not see them');
-    expect(press(press(state, 'down').state, 'enter').effects).toEqual([{ type: 'isolationContinue', sessionId: 's1', mode: 'last-commit' }]);
-  });
-
-  it('Stash and continue replays the run after stashing', () => {
-    const { state, effects } = press(blocked(), 'enter');
-
-    expect(effects).toEqual([{ type: 'isolationContinue', sessionId: 's1', mode: 'stash' }]);
-    expect(state.overlay).toBeNull();
+    expect(items.map((i) => i.label)).toEqual(['Start from my last commit', 'Run without isolation', 'Cancel']);
+    expect(items.map((i) => i.detail)).toEqual([
+      'your edits stay as they are, and the agents do not see them',
+      'this run only: the agents work in your checkout, on top of your edits',
+      'nothing starts, and your edits stay as they are',
+    ]);
+    expect(press(state, 'enter').effects).toEqual([{ type: 'isolationContinue', sessionId: 's1', mode: 'last-commit' }]);
   });
 
   it('Run without isolation replays it in the working tree', () => {
@@ -403,10 +400,8 @@ describe('isolation_blocked', () => {
   });
 
   it('Cancel stops the parked run rather than leaving it swallowing the next /run', () => {
-    let state = blocked();
-    for (let i = 0; i < 2; i++) state = press(state, 'down').state;
-
-    expect(press(state, 'enter').effects).toEqual([{ type: 'stopExecution', sessionId: 's1' }]);
+    // Highlighted: where the run cannot start from the last commit, no other choice leaves the edits alone.
+    expect(press(blocked(), 'enter').effects).toEqual([{ type: 'stopExecution', sessionId: 's1' }]);
   });
 
   it('escape is Cancel', () => {
@@ -646,14 +641,6 @@ describe('a run over a repo group', () => {
 
   it('cleans up with the branch, as for one repo', () => {
     expect(typed(inGroup(), '/merge cleanup').effects).toEqual([{ type: 'isolationCleanup', sessionId: 's1', branch }]);
-  });
-
-  it('names the dirty repos in the stash choice, which stashes all of them', () => {
-    const { state } = apply(session(), { type: 'isolationBlocked', message: 'dirty in api, web', repos: ['api', 'web'], sessionId: 's1' });
-
-    const items = (state.overlay as { picker: { items: { id: string; detail?: string }[] } }).picker.items;
-    expect(items.find((i) => i.id === 'stash')?.detail).toBe('git stash the tracked changes in api, web, then run in worktrees');
-    expect(items.find((i) => i.id === 'shared')?.detail).toBe('this run only, in your working tree');
   });
 });
 

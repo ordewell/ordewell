@@ -65,7 +65,7 @@ describe('the resumeRun effect', () => {
   });
 
   it('says nothing started when a dirty checkout held the run, and names /resume-run to land a landing again', async () => {
-    const blocked = 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.';
+    const blocked = 'Nothing started: your checkout has uncommitted changes. Commit or stash them and run again, or run without isolation.';
     const h = harness({ ...none, blocked, left: [{ ...task('#1', 'Add parser'), kind: 'landing', reason: 'Git refused it again.' }] });
     await runEffect({ type: 'resumeRun', sessionId: 's1' }, h.deps);
     expect(h.notices()).toEqual([[

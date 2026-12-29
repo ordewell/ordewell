@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FakeRunnerSession, makeSession, taskOf, testWorkspace } from './sessionTestKit';
-import { FakeWorktreeIsolation, flushMicrotasks } from '../../testing';
+import { DIRTY_CHECKOUT, FakeWorktreeIsolation, flushMicrotasks } from '../../testing';
 import { createTask, type LegacyPlanState, type Task } from '../../models/Task';
 import { startAttemptUsage } from '../../models/Usage';
 import type { IRunner } from '../../interfaces/IRunner';
@@ -321,9 +321,9 @@ describe('the run\'s own waits', () => {
     env.expectStreamed();
   });
 
-  it('lists a run a dirty checkout turned away, and stashing replays it', async () => {
+  it('lists a run a dirty checkout turned away, and starting from the last commit replays it', async () => {
     const isolation = new FakeWorktreeIsolation();
-    isolation.availability = { active: false, reason: 'dirty' };
+    isolation.availability = DIRTY_CHECKOUT;
     const env = setup(isolation);
     env.load([task('t1', 1)]);
     await env.start();
@@ -332,10 +332,9 @@ describe('the run\'s own waits', () => {
     expect(env.session.escalations()[0].repos).toEqual(['.']);
     expect(env.session.waitsForPerson).toBe(true);
     env.expectStreamed();
-    isolation.availability = { active: true };
 
     const [{ id }] = env.session.escalations();
-    expect(await env.session.answerEscalation(id, 'stash')).toEqual({ ok: true, message: 'Stashed your changes: the run goes on.' });
+    expect(await env.session.answerEscalation(id, 'from-last-commit')).toEqual({ ok: true, message: 'The run starts from your last commit. Your edits stay as they are.' });
 
     await vi.waitFor(() => expect(env.latest('t1')).toBeDefined());
     expect(env.ids()).toEqual([]);

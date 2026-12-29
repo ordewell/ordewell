@@ -297,7 +297,7 @@ function resetWords(resetsAt: string | null): string {
 }
 
 /** What a dirty tree's block is answered with, from the flag given. */
-type OnBlocked = 'stash' | 'last-commit' | 'shared';
+type OnBlocked = 'last-commit' | 'shared';
 
 /** Older summaries left blocked out: what neither completed nor failed nor was skipped. */
 const blockedOf = (summary: ExecutionSummary): number => summary.blocked ?? (summary.total - (summary.completed || 0) - (summary.failed || 0) - (summary.skipped || 0));
@@ -360,7 +360,6 @@ async function followRun(
   /** When the planner's context pause began, once it is said: the plan goes out again and again while it lasts. */
   let pauseSaid: string | null = null;
   let blocked: string | null = null;
-  let dirtyRepos: string[] = [];
   let fromLastCommit = false;
   const taskStates = new Map<string, TaskLine>();
   let lastPrinted = '';
@@ -616,7 +615,6 @@ async function followRun(
     if (event.type === 'notice') above(() => console.error(`· ${inset(sanitize(headlessSignedOut(event.message)))}`));
     if (event.type === 'isolation_blocked') {
       blocked = event.message;
-      dirtyRepos = event.repos ?? [];
       fromLastCommit = event.fromLastCommit === true;
       noteBlocked();
     }
@@ -691,12 +689,11 @@ async function followRun(
     await api.stopExecution(sessionId);
     console.error(blocked);
     if (cannot) console.error('This run cannot start from your last commit: a repository here has no commit yet, one nested inside yours has uncommitted changes, or the daemon is older than this command.');
-    const where = dirtyRepos.length > 0 ? ` in ${dirtyRepos.join(', ')}` : '';
-    console.error(`Nothing was started. Re-run with \`--stash\` to stash your tracked changes${where} first,${fromLastCommit ? ' `--from-last-commit` to leave them as they are and start without them,' : ''} or \`--without-isolation\` to run in your working tree this once.`);
+    const first = fromLastCommit ? 'Re-run with `--from-last-commit` to leave your edits as they are and start without them' : 'Commit or stash your changes and run again';
+    console.error(`Nothing was started. ${first}, or use \`--without-isolation\` to run on top of them in your working tree this once.`);
     process.exit(1);
   }
   const go = {
-    stash: () => api.continueWithStash(sessionId),
     'last-commit': () => api.continueFromLastCommit(sessionId),
     shared: () => api.continueWithoutIsolation(sessionId),
   }[onBlocked];
@@ -734,9 +731,11 @@ export async function handleRun(subArgs: string[], injectedApi?: ApiClient): Pro
   printScriptBodies(tasks, json ? console.error : console.log);
 
   console.error(`Executing plan...`);
-  const onBlocked = hasFlag(subArgs, '--stash') ? 'stash'
-    : hasFlag(subArgs, '--from-last-commit') ? 'last-commit'
-      : hasFlag(subArgs, '--without-isolation') ? 'shared' : undefined;
+  // A script may still pass it: the run starts on the same commit, and the edits stay in the folder.
+  const stash = hasFlag(subArgs, '--stash');
+  if (stash) console.error('`--stash` no longer stashes: it is `--from-last-commit` now, which leaves your edits where they are.');
+  const onBlocked = stash || hasFlag(subArgs, '--from-last-commit') ? 'last-commit'
+    : hasFlag(subArgs, '--without-isolation') ? 'shared' : undefined;
   await followExecution(api, sessionId, async (above) => {
     try {
       const started = await api.executePlan(sessionId);

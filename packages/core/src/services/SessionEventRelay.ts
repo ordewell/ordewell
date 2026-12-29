@@ -229,7 +229,7 @@ export class SessionEventRelay implements StatusGate {
           reason,
           ...(repos.length > 0 ? { repos } : {}),
           ...(fromLastCommit ? { fromLastCommit } : {}),
-          message: `${dirtyStartReason(repos, fromLastCommit)}${fromLastCommit ? ' How should this run start?' : ' Stash them, or run this plan without isolation.'}`,
+          message: `${dirtyStartReason(repos, fromLastCommit)}${fromLastCommit ? ' How should this run start?' : ' Commit or stash them and run again, or run this plan without isolation.'}`,
         });
       },
       onIsolationNotice: ({ level, message }) => {

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { makeSession, FakeRunnerSession, type SessionOverrides } from './sessionTestKit';
-import { fakeConfig, FakeWorktreeIsolation } from '../../testing';
+import { DIRTY_CHECKOUT, fakeConfig, FakeWorktreeIsolation } from '../../testing';
 import { createTask, flattenTasks, type LegacyPlanState, type Task } from '../../models/Task';
 import type { IRunner, IRunnerSession } from '../../interfaces/IRunner';
 import type { IConfig } from '../../interfaces/IConfig';
@@ -201,9 +201,9 @@ describe('every user control saves before it announces', () => {
     expect(env.session.planTasks[0].status).toBe('pending');
   });
 
-  it.each(['continueWithStash', 'continueWithoutIsolation'] as const)('%s on a dirty tree', async (control) => {
+  it.each(['continueFromLastCommit', 'continueWithoutIsolation'] as const)('%s on a dirty tree', async (control) => {
     const isolation = new FakeWorktreeIsolation();
-    isolation.availability = { active: false, reason: 'dirty' };
+    isolation.availability = DIRTY_CHECKOUT;
     const env = setup([task('t1', 1)], { isolation });
     await env.session.execute({ command: 'run_plan' }, { kind: 'user' });
 

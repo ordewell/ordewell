@@ -132,7 +132,7 @@ describe('handleResumeRun', () => {
   });
 
   it('says nothing started and exits 1 when a dirty checkout held the run, as `ordewell run` does', async () => {
-    const blocked = 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.';
+    const blocked = 'Nothing started: your checkout has uncommitted changes. Commit or stash them and run again, or run without isolation.';
     const srv = await daemon({ status: 200, body: { message: blocked, result: { ...empty, blocked } } });
     const { handleResumeRun } = await import('../resume-run');
 

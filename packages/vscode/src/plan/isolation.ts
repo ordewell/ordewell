@@ -5,9 +5,9 @@ import type { PlanManagerDeps } from './PlanManager';
 
 /**
  * A dirty tree blocked an isolated run. The choice is the host's to offer: the
- * webview has no working modal (`window.confirm` is inert there), and stashing
- * is a change to the user's real tree, so it must be asked for in a modal that
- * names the alternatives.
+ * webview has no working modal (`window.confirm` is inert there), and a run in
+ * the user's real tree is theirs to agree to, in a modal that names the
+ * alternatives.
  */
 export async function handleIsolationBlocked(
   request: ConfirmationRequest<IsolationBlockedChoice>,
@@ -15,8 +15,7 @@ export async function handleIsolationBlocked(
 ): Promise<void> {
   const choice = await confirm(request);
   try {
-    if (choice === 'stash') await deps.session.continueWithStash();
-    else if (choice === 'last_commit') await deps.session.continueFromLastCommit();
+    if (choice === 'last_commit') await deps.session.continueFromLastCommit();
     else if (choice === 'shared_root') await deps.session.continueWithoutIsolation();
   } catch (err) {
     deps.chatProvider.showError(`Could not continue the run: ${err instanceof Error ? err.message : String(err)}`);

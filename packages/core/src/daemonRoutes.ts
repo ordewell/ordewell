@@ -324,6 +324,7 @@ export const DAEMON_ROUTES = {
   'plans.isolationMerge': row<IsolationMergeResponse, { pastChecks?: true; besideOps?: true } | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/merge', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.isolationDiscard': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/discard', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.isolationCleanup': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/cleanup', query: WS, live: 'sessionId', phone: 'in-project' }),
+  // For apps built before 2026-12-29, which still offer Stash and continue: nothing is stashed any more, the run starts from the last commit.
   'plans.isolationStash': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/stash-and-continue', query: WS, live: 'sessionId', phone: 'in-project' }),
   // Added without a contract raise (ADR-0063 H3): `isolation_blocked` says whether this daemon offers it, and a surface asks for it only then.
   'plans.isolationFromLastCommit': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/from-last-commit', query: WS, live: 'sessionId', phone: 'in-project' }),

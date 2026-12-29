@@ -1314,7 +1314,7 @@ describe('the command seam\'s extension points', () => {
     const orchestrator: RunReads = {
       isScheduling: false, startsHeld: false, hasLiveWork: true, runHeld: false, scheduledRun: false, startsPending: false, loopCarried: false, awaitsResume: false, advancesOnItsOwn: false,
       repairWait: () => null, loopRunsOn: () => false, startWaits: () => [], revertScope: () => ({ taskIds: [] }),
-      admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, startsChildPlan: () => false, gatesMergeByThemselves: false, holdStopped: vi.fn(), startQueued: () => false, startedByRun: () => [], holdGuarded: vi.fn(),
+      admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, startsChildPlan: () => false, gatesMergeByThemselves: false, holdStopped: vi.fn(), startQueued: () => false, startedByRun: () => [], holdGuarded: vi.fn(), takeRunRefusal: () => null,
       ...over.orchestrator,
     };
     const controls: RunControls = {

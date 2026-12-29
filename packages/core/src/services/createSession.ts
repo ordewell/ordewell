@@ -1656,7 +1656,6 @@ export class Session {
       resolveConflict: async (taskId) => (await this.resolveConflictAsTask(taskId)) !== null,
       continueRun: (how) => {
         switch (how) {
-          case 'stash': return this.continueWithStash();
           case 'last-commit': return this.continueFromLastCommit();
           case 'shared': return this.continueWithoutIsolation();
         }
@@ -3884,14 +3883,9 @@ export class Session {
     return this.saves.sync(() => this.orchestrator.invokeTaskCommand(taskId, name, args));
   }
 
-  /** Replay a run a dirty tree blocked, after stashing the tracked changes. */
-  async continueWithStash(): Promise<void> {
-    await this.saves.control(() => this.orchestrator.continueBlockedRun('stash'));
-  }
-
   /** Replay a run a dirty tree blocked, from each repository's last commit, leaving the user's changes as they are, for this run only. */
   async continueFromLastCommit(): Promise<void> {
-    // Refused here, with the choice still parked, as without isolation: nothing is stashed first that would ask.
+    // Refused here, with the choice still parked, as without isolation.
     this.refuseHeld();
     await this.saves.control(() => this.orchestrator.continueBlockedRun('last-commit'));
   }
