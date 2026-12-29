@@ -1329,9 +1329,13 @@ export function onStartScreen(state: TuiState): boolean {
 export const nothingCanPlan = (state: TuiState): boolean =>
   state.plannerKnown && state.runnersKnown && state.providersKnown && state.runners.length === 0 && state.configuredProviders.length === 0;
 
+/** Something could plan the next goal now: a key, or an agent not known to be signed out. */
+export const someoneReady = (state: TuiState): boolean =>
+  state.configuredProviders.length > 0 || state.runners.some((row) => row.usable !== false && !signedOutWithWayIn(row));
+
 /** The goals the start screen offers to try: none until something can plan them. */
 export function startExamples(state: TuiState): readonly string[] {
-  const canPlan = state.runnersKnown && (state.runners.length > 0 || state.configuredProviders.length > 0);
+  const canPlan = state.runnersKnown && someoneReady(state);
   return canPlan && onStartScreen(state) ? exampleGoalsFor(state.isolationPreview) : [];
 }
 

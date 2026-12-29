@@ -41,6 +41,16 @@ describe('the start screen before any run', () => {
   });
 });
 
+describe('the start screen while every agent is signed out', () => {
+  it('ends on how to sign in, with no goal to try that nothing could plan', () => {
+    const auth = { state: 'signed-out' as const, signIn: { runner: 'claude-code' as const, label: 'Claude Code', login: ['claude', 'auth', 'login'] } };
+    const out = launched({ runners: [{ id: 'claude-code', name: 'Claude Code', enabled: true, auth }] });
+    expect(text(out)).toContain('Claude Code is not signed in.');
+    expect(text(out)).not.toContain(TRY);
+    expect(text({ ...out, runners: [...out.runners, { id: 'codex', name: 'Codex', enabled: true }] })).toContain(TRY);
+  });
+});
+
 describe('the start screen for someone who comes back', () => {
   it('names the last goal, how far it came and that it is not merged, and Enter opens it', () => {
     const { state } = reduce(launched(), loaded(LAST));

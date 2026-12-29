@@ -6,7 +6,7 @@ import { cursorInLines, type CursorPosition } from './editor';
 import { assignmentFlagText, checkpointCardLines, conversationLength, conversationTail, subplannerCardLines, tokenLine } from './blocks';
 import { bodyMode, chatEditorRoomFor, chatPaneWidth, planPaneWidth, stackRows, type BodyMode, type PaneRect } from './geometry';
 import { listedNow, listingContext, slashCommandTable, type ListingContext, type SlashCategory } from './slash';
-import { continuesTask, taskUnderWay, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples, leftToPersonBelow, nothingCanPlan } from './state';
+import { continuesTask, taskUnderWay, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, signedOutWithWayIn, someoneReady, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples, leftToPersonBelow, nothingCanPlan } from './state';
 import { filterLabel, filterOf, planView, PLAN_VIEW_INPUTS, selectedPlanRow, type Fold, type PlanRow, type TaskPlanRow } from './planView';
 import { inRow, listRowWords, planRowWords, subRowWords, type RowWords } from './planRowWords';
 import { AGENT_DEFAULT_MODEL, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, FULL_AUTONOMY, isCliProvider, NEEDS_AGENT_OR_KEY, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
@@ -1176,8 +1176,7 @@ function signInLines(state: TuiState, cols: number): string[] {
   const planned = runnerForProvider(state.plannerProvider);
   const flagged = state.runners.filter(signedOutWithWayIn);
   const active = flagged.find((row) => row.id === planned);
-  const ready = state.configuredProviders.length > 0 || state.runners.some((row) => row.usable !== false && !signedOutWithWayIn(row));
-  const shown = [...(active ? [active] : []), ...(ready ? [] : flagged.filter((row) => row !== active))];
+  const shown = [...(active ? [active] : []), ...(someoneReady(state) ? [] : flagged.filter((row) => row !== active))];
   return shown.flatMap((row) => wrap(style.red(runnerSignInLine(row) ?? ''), Math.max(1, cols - 1)));
 }
 

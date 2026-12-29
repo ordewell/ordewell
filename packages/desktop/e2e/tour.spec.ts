@@ -2145,8 +2145,9 @@ test('the visual tour', async () => {
   await state(win3, 'planner-signed-out', 'The planner\'s first screen with Codex and Qwen Code signed out', async () => {
     const page = need(win3);
     await page.getByRole('button', { name: 'New session' }).click();
-    await expect(page.locator('.planner-auth-row[data-runner="codex"]')).toBeVisible({ timeout: 60_000 });
-    await expect(page.locator('.planner-auth-row[data-runner="qwen-code"]')).toBeVisible();
+    // Neither plans, so the first screen says nothing of them: Settings, two states on, does.
+    await expect(page.locator('.empty-state').getByText(/^Planner: /)).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('.planner-auth-row')).toHaveCount(0);
     // The planners are drawn as soon as the runner list answers, but the model catalog answers
     // later. The setup panel that holds the model picker is closed in a short window and open in a
     // taller one, so the visible-text wait passes at the first size and a later size opens the panel
