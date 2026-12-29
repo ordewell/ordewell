@@ -315,6 +315,20 @@ export function delegatedRequest(task: Pick<Task, 'grants' | 'budget' | 'protect
 }
 
 /**
+ * Whether a delegated task asks for a grant it did not ask for before. Its
+ * scripts' leave to run as the root's is one of them, which a task with no
+ * list has and one with a list has by name ({@link ownTerms}).
+ */
+export function asksMoreGrants(before: Pick<Task, 'grants' | 'readOnly'>, after: Pick<Task, 'grants' | 'readOnly'>): boolean {
+  const asked = (task: Pick<Task, 'grants' | 'readOnly'>): Grant[] => [
+    ...(task.grants ?? DEFAULT_CHILD_GRANTS),
+    ...(ownTerms(delegatedRequest({ grants: task.grants, readOnly: task.readOnly }, 1)).unattended ? ['effect' as const] : []),
+  ];
+  const had = new Set(asked(before));
+  return asked(after).some((grant) => !FLOOR_GRANTS.includes(grant) && !had.has(grant));
+}
+
+/**
  * What live settings leave of what a child's limits hold (M3): the settings can
  * take a runner or a model away from a running child and never hand one back,
  * so limits carved with a list stay a list when the user clears theirs. A

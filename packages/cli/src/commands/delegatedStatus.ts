@@ -1,8 +1,9 @@
-import { delegatedRowView, walkPlan, type ChildPlanView, type Escalation, type RunTask } from '@ordewell/core';
+import { awaitingLabel, delegatedRowView, resumeLabel, walkPlan, type ChildPlanView, type Escalation, type RunTask, type Task } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
-import { visibleQuestion } from '../tui/ansi';
+import { sanitize, visibleQuestion } from '../tui/ansi';
+import { askedText } from '../tui/askedText';
 import { iconFor } from '../utils/output';
-import { planPath } from './belowRoot';
+import { planPath, wholeTitle } from './belowRoot';
 
 /** The plan a delegated task of `parentId` has, when the daemon holds or saved one. */
 export type ChildPlans = (parentId: string, taskId: string) => ChildPlanView | undefined;
@@ -11,6 +12,8 @@ export type ChildPlans = (parentId: string, taskId: string) => ChildPlanView | u
 export interface AnswerWords {
   checkpoint: string;
   other: string;
+  /** How a task paused on a usage limit goes on, when it does not by itself. */
+  paused?: string;
 }
 
 /**
@@ -47,8 +50,8 @@ export function summaryLines(task: Parameters<typeof delegatedRowView>[0]): stri
   return [...(glance ? [glance] : []), ...(row.stopping ? [row.stopping] : [])];
 }
 
-/** What a task waits on a person for, with the question, and how it is answered. */
-export function waitLines(task: RunTask | undefined, escalations: readonly Escalation[], answer: AnswerWords): string[] {
+/** What a task waits for: a person, with the question and how it is answered, or its runner's limit, with when it goes on. */
+export function waitLines(task: (Pick<Task, 'id' | 'status' | 'awaitingReason' | 'resumeAt'> & Pick<RunTask, 'checkpoint'>) | undefined, escalations: readonly Escalation[], answer: AnswerWords): string[] {
   if (!task) return [];
   const lines: string[] = [];
   if (task.checkpoint) {
@@ -57,7 +60,14 @@ export function waitLines(task: RunTask | undefined, escalations: readonly Escal
   }
   for (const wait of escalations) {
     if (wait.task?.id !== task.id || (wait.kind !== 'input' && wait.kind !== 'approval')) continue;
-    lines.push(`Waiting for ${wait.kind}: ${wait.reason.replace(/[.\s]+$/, '')}.`, answer.other);
+    const [first, ...rest] = sanitize(askedText(wait, wait.reason)).replace(/[.\s]+$/, '').split('\n');
+    lines.push(...[`Waiting for ${wait.kind}: ${first}`, ...rest.map((line) => `  ${line}`)].map((line, i) => (i === rest.length ? `${line}.` : line)), answer.other);
+  }
+  // What is asked says itself why the task waits.
+  const why = lines.length === 0 ? awaitingLabel(task) : null;
+  if (why) {
+    const next = resumeLabel(task) ?? (task.awaitingReason === 'usage-limit' ? answer.paused : undefined);
+    lines.push([why, ...(next ? [next] : [])].map((said) => `${said.replace(/[.\s]+$/, '')}.`).join(' '));
   }
   return lines;
 }
@@ -86,7 +96,7 @@ export function childLines(plans: ChildPlans, parentId: string, delegated: { id:
     const here = [...path, label];
     const waits = waitLines(task, view.run.escalations ?? [], answeredBelow(here, view, task.id, scope));
     if (task.type !== 'delegated' && waits.length === 0) continue;
-    lines.push(`${label}. ${iconFor(task.status)} [${task.id.slice(-8)}]${task.type === 'delegated' ? ' [SUB]' : ''} ${task.title}`);
+    lines.push(`${label}. ${iconFor(task.status)} [${task.id.slice(-8)}]${task.type === 'delegated' ? ' [SUB]' : ''} ${wholeTitle(task.title)}`);
     const details = [...summaryLines(task), ...waits, ...childLines(plans, view.child.sessionId, task, here, scope)];
     lines.push(...details.map((line) => `    ${line}`));
   }

@@ -650,7 +650,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
       const where = scope.root !== null ? ['--untracked', '--exclude-standard'] : [];
       const object = scope.root !== null ? [] : [scope.at.commit ?? EMPTY_TREE];
       const grep = async (cap: string[]) => tryGit(invoker, scope.cwd, [
-        ...await readOnlyGitArgs(invoker, scope.cwd), 'grep', ...where, '-I', '-n', '-z', '-i', '-F', '--no-color', '--full-name',
+        ...await readOnlyGitArgs(invoker, scope.cwd), 'grep', ...where, '-I', '-n', '-z', '-i', '-F', '--no-color', '--no-column', '--full-name',
         ...cap, '-e', query, ...object, '--', '.',
       ]);
       const found = (answer: GitResult): boolean => answer.ok || answer.code === 1;
@@ -796,13 +796,16 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
       const xy = fields[i].slice(0, 2);
       const file = local(fields[i].slice(3));
       // A rename or copy carries its source as the next field.
-      const from = xy[0] === 'R' || xy[0] === 'C' ? local(fields[++i]) : null;
+      const from = /[RC]/.test(xy) ? local(fields[++i]) : null;
+      // Git finds one in the working tree only for a new file added with `git add -N`. It is shown as the
+      // deletion and the addition it is in the diff: each is staged and discarded by its own name.
+      if (xy[1] === 'R' && from !== null && userPath(from)) answer.unstaged.push({ path: from, status: 'D' });
       if (file === null || !userPath(file)) continue;
       if (xy === '??') answer.untracked.push(file);
       else if (CONFLICTED.has(xy)) answer.conflicted.push(file);
       else {
         if (xy[0] !== ' ') answer.staged.push({ path: file, status: xy[0], ...(from !== null ? { from } : {}) });
-        if (xy[1] !== ' ') answer.unstaged.push({ path: file, status: xy[1] });
+        if (xy[1] !== ' ') answer.unstaged.push({ path: file, status: /[RC]/.test(xy[1]) ? 'A' : xy[1] });
       }
     }
     const byPath = (a: GitStatusChange, b: GitStatusChange) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);

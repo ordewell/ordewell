@@ -135,6 +135,7 @@ export function describeMergeResult(
       const into = inChildPlan
         ? `its delegated task's branch${group ? ' in every repository' : ''}`
         : group ? 'the checked-out branch of every repository' : 'your checked-out branch';
+      if (result.nothing) return { level: 'info', message: `Nothing was merged: no landed work is waiting for ${into}.` };
       const base = `Merged ${branch} into ${into}.`;
       const repairedNoticeText = repairedNotice({ landed: repaired });
       return { level: 'info', message: `${base}${repairedNoticeText}` };

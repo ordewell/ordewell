@@ -4,6 +4,7 @@ import { DSH_KEY_ROUTE, disabled } from './deepseekKeyRoute';
 import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpAskedCall, AcpProfile } from './acpProfiles';
 import { NO_SERVERS, readInstruction, repoLevels, repoRoot, type InstructionFile, type RepoConfigReader } from './repoConfig';
+import type { LimitMessages } from './limitMessages';
 
 /** dsh names an MCP tool `mcp__<server>__<tool>` in its reports and to the model. */
 const ORDEWELL_PREFIX = `mcp__${ORDEWELL_MCP_SERVER_NAME}__`;
@@ -68,6 +69,18 @@ const DELEGATION_TOOLS = ['subagent', 'subagent_fork', 'workflow', 'send_message
 /** The plan's mode as dsh's own permission preset; anything else is its default. */
 const MODES = new Set(['workspace-write', 'danger-full-access']);
 
+const DEEPSEEK_HARNESS_LIMITS: LimitMessages = {
+  messages: [
+    {
+      means: 'funds',
+      example: 'Insufficient Balance',
+      says: /\bInsufficient Balance\b/i,
+      source: 'https://api-docs.deepseek.com/quick_start/error_codes, 402',
+    },
+  ],
+  none: 'DeepSeek\'s API sells a prepaid balance and names no quota that comes back; dsh passes any other provider\'s words through.',
+};
+
 /**
  * DeepSeek Harness over ACP (`dsh --profile acp`), checked against the
  * recordings in `__tests__/fixtures/acp/deepseek-harness/` (ADR-0060). It
@@ -77,6 +90,7 @@ const MODES = new Set(['workspace-write', 'danger-full-access']);
  */
 export const DEEPSEEK_HARNESS_PROFILE: AcpProfile = {
   manifest: DEEPSEEK_HARNESS_MANIFEST,
+  limits: DEEPSEEK_HARNESS_LIMITS,
   args: DEEPSEEK_HARNESS_ACP_ARGS,
   // On every start, a planner's and a task's alike, whatever the key route hands.
   env: DEEPSEEK_HARNESS_TELEMETRY_OFF,

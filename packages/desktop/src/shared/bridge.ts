@@ -126,8 +126,8 @@ export type JoinResult =
 
 export type DaemonCallResult =
   | { ok: true; status: number; data: unknown }
-  /** `status` is absent when no response came back at all. */
-  | { ok: false; status?: number; error: string; data?: unknown };
+  /** `status` is absent when no response came back at all; `lost` then says what is known of a call that changes something. */
+  | { ok: false; status?: number; error: string; data?: unknown; lost?: 'not-made' | 'unanswered' };
 
 export type StreamEvent =
   | { kind: 'frame'; frame: unknown }
@@ -173,6 +173,8 @@ export interface SavedLayout {
   sidebarOpen?: boolean;
   planOpen?: boolean;
   terminalOpen?: boolean;
+  /** The sessions last left on their Graph rather than their Planner, the latest last. */
+  graphSessions?: string[];
 }
 
 export interface Prefs {
@@ -342,7 +344,7 @@ export interface TerminalDelivery {
 export type Unsubscribe = () => void;
 
 /** The frame commands (renderer/frame/commands.ts) the application menu offers; the menu names no other. */
-export type MenuCommand = 'layout.reset' | 'terminal.toggle' | 'update.check';
+export type MenuCommand = 'tab.1' | 'tab.2' | 'planGraph.open' | 'layout.reset' | 'terminal.toggle' | 'update.check';
 
 /**
  * What a project window has going that switching it to another folder would

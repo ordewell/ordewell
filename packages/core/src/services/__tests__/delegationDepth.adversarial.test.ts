@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IRunner } from '../../interfaces/IRunner';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
+// Kept for a later turn while work still runs: where one child ends seconds after another, a wake-up comes in between.
+import { DONE } from './delegatedTaskKit';
 import { git, removeRepos, check, childTask, delegated, taskOf, tree, writingRunner, CALL, SUBMIT } from './delegationTestKit';
 
 /* Two gates pressed on delegation (ADR-0055 D7, D18): a nested subtree held to every ancestor's protected paths, and a
  * tree that runs with one slot at two levels. Both hold today; they are kept as the shape a later change must not break. */
 
 afterEach(removeRepos);
-
-const DONE = CALL({ status: 'done', summary: 'Done.', commit: { subject: 'Do it' } });
 
 const statusOf = (session: ReturnType<typeof tree>['parent'], id: string) => taskOf(session, id)?.status;
 const integrationOf = (session: ReturnType<typeof tree>['parent']) => session.planState?.isolation?.run.repos[0].integrationBranch ?? '';

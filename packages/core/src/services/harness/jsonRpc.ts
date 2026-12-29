@@ -267,10 +267,13 @@ function refusal(error: { message?: string; code?: number; data?: unknown }): Rp
  * The words a refusal's `data` holds, which JSON-RPC leaves free: an agent
  * that wraps a vendor's failure in a generic message, as Qwen Code 0.26.6
  * answers one with "Internal error", puts the vendor's own reason there as
- * `details`, or as the data itself.
+ * `details`, Grok Build as `message` beside the HTTP status, others as the
+ * data itself.
  */
 function detailsOf(data: unknown): string | undefined {
   if (typeof data === 'string') return data.trim() || undefined;
-  if (data && typeof data === 'object' && 'details' in data && typeof data.details === 'string') return data.details.trim() || undefined;
-  return undefined;
+  if (!data || typeof data !== 'object') return undefined;
+  const { details, message } = data as { details?: unknown; message?: unknown };
+  const words = typeof details === 'string' ? details : message;
+  return typeof words === 'string' ? words.trim() || undefined : undefined;
 }

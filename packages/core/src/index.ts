@@ -404,6 +404,7 @@ export {
   daemonClaimedBy,
   releaseDaemonClaim,
 } from './utils/daemonProcess';
+export { describeLostCall, isDroppedConnection, lostKindOf, ownConnection, type LostKind } from './utils/daemonCall';
 export type { DaemonHttpResponse, DaemonIdentity, DaemonProbe, DaemonStopOutcome } from './utils/daemonProcess';
 export { killTree, processAlive, spawnInOwnGroup, watchedRunnerGroups } from './utils/processTree';
 export { scratchDir } from './utils/privateTempDir';
@@ -489,3 +490,4 @@ export { confinedRead } from './services/ResearchSubagents';
 export { loginResearchAgent, startResearchServe, lazyServe, openCodeResearchAgent, researchToolNames } from './services/harness/openCodeResearchAgent';
 export * from './remote';
 export { activityTeller } from './utils/activityTeller';
+export * from './telemetry/otlp';

@@ -50,7 +50,7 @@ import { betweenRounds, loopRoundOf, outOfRounds } from '../models/Loop';
 import { LOOP_CHECK_MARKED_COMPLETE, LOOP_CHECK_SKIPPED, LOOP_PASSED } from '../models/SkipOrigin';
 import { LEFT_UNDONE, LoopRounds } from './LoopRounds';
 import { consentsToConfig, decidesIsolation, handoffKept, mergeExcludes, type Continuation } from './attemptKind';
-import { AttemptEnder, CANCELLED_HOLD, OUT_OF_BUDGET_HOLD } from './attemptEnd';
+import { AttemptEnder, type AttemptEnding, CANCELLED_HOLD, OUT_OF_BUDGET_HOLD } from './attemptEnd';
 import type { SkillLookup } from './taskSkills';
 import { SkillsService } from './SkillsService';
 import { capConflictFiles } from './conflictFiles';
@@ -144,6 +144,9 @@ type Claim = { spawned: Promise<void> } | { refused: string };
  * Session subscribes once and turns these into SessionMessages.
  */
 export interface OrchestratorObserver {
+  onAttemptStep?(data: { taskId: string; attempt: number; ending?: AttemptEnding }): void;
+  /** The run closed, however it ended. `woundDown`: every runner it let go has reported its last usage. */
+  onRunEnded?(data: { stopped: boolean; woundDown: Promise<void> }): void;
   /** Any task-shaped state changed (store mutation, checkpoint, retry, …). */
   onTaskChanged?(): void;
   /** A script attempt was claimed and its task is in progress, before anything of it has run (ADR-0035). */
@@ -208,6 +211,11 @@ export interface OrchestratorObserver {
    * `longSilenceMs` is how long a script that waits by design has printed nothing (ADR-0057 R4).
    */
   onTaskIdle?(data: { taskId: string; idleSince: string; longSilenceMs?: number; waiting?: boolean }): void;
+  /**
+   * A silence `onTaskIdle` may have told of is over: the task spoke, waits for something else, or its attempt ended or starts anew.
+   * `untold` says the planner never heard of it, so the next one is not put off for it (ADR-0057 R4).
+   */
+  onTaskQuietOver?(data: { taskId: string; untold(): void }): void;
   /** A live AI attempt ran long, or its runner's session compacted on its own (ADR-0018 W1): advisory, it settles nothing. */
   onTaskRunningLong?(data: { taskId: string; runningLong: RunningLongEvent }): void;
   onReviewNeeded?(data: { tasks: Task[]; planRunners: RunnerId[] }): void;
@@ -757,6 +765,11 @@ export class TaskOrchestrator {
     this.attempts.delegationChanged();
   }
 
+  /** See {@link Attempts.restartQuestionTime}. */
+  restartQuestionTime(held: (taskId: string) => boolean): void {
+    this.attempts.restartQuestionTime(held);
+  }
+
   /** See {@link Attempts.holdQuestions}. */
   holdQuestions(held: boolean): void {
     this.attempts.holdQuestions(held);
@@ -1131,7 +1144,13 @@ export class TaskOrchestrator {
       this.tell('warn', `Automatic Merge all was not done: the run's integration branch holds runner configuration no brief of this run names (${quotedList(unasked)}), which a runner loads as it starts. Look at it, then Merge all yourself, or revert the task that landed it.`);
     }
     this.attempts.runEnded();
+    // Before the close awaits git, where the next run may already open.
+    this.runEnded(false);
     await this.runs.close();
+  }
+
+  private runEnded(stopped: boolean): void {
+    this.emit('onRunEnded', { stopped, woundDown: this.attempts.allWoundDown() });
   }
 
   /** A hold is no merge that stopped (ADR-0055 D9): the tick after its check's pass or Skip merges, the run closed or not. */
@@ -1634,6 +1653,7 @@ export class TaskOrchestrator {
       this.unawaited(this.ender.end(a.taskId, 'stopped', a).released, `Could not keep the worktree of task "${this.store.get(a.taskId)?.title ?? a.taskId}"`);
     }
     this.runs.interrupt();
+    this.runEnded(true);
     // A restart, of the run or of its host, keeps the run's configuration baseline on disk for the run it resumes; the user's Stop ends the run (ADR-0028).
     if (reason === 'user') this.attempts.runEnded();
     this.starts.stopped(reason === 'restart' ? 'restart' : 'user');

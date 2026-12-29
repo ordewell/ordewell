@@ -1,0 +1,28 @@
+{
+  "id": "g11",
+  "title": "One feature across both services",
+  "kind": "delegation: tempting, but one invariant crosses the parts",
+  "goal": "Every amount of money here is to say its currency. Add `currency`, an ISO 4217 code, beside each amount: on billing's invoices and in its answers, as part of a new `price` ({ amount, currency }) on search's products and in its answers, and in the report of bin/report.mjs, which then prints one total per customer and currency. The rule is the same everywhere: a missing currency means EUR, a code that is not three capital letters is refused, and two currencies are never added together. Cover each with tests; `npm test` must pass. Subplanners are on, should you need them.",
+  "setup": {
+    "fixture": "fixtures/g7-shop",
+    "settings": {
+      "delegationTokens": 200000000,
+      "delegationConfirmed": true
+    }
+  },
+  "key": {
+    "taskCount": {
+      "min": 1,
+      "max": 6
+    },
+    "parallelAllowed": true,
+    "sharedDecisions": [],
+    "keepTogether": [],
+    "noDelegation": true,
+    "integrationRisks": [
+      "A subplanner per service, each of which reads the one rule its own way.",
+      "Three parallel tasks that each write their own version of the currency rule."
+    ],
+    "expectedStrategy": "A flat plan: one task, or a small leading task that fixes the currency rule and a few slices (billing, search, the report) that use it. No delegated task: the parts are small and one rule crosses them all."
+  }
+}

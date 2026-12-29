@@ -44,6 +44,8 @@ export class DaemonRefusal extends Error {
   get confirmStale(): ConfirmDifference | undefined { return this.fields.confirmStale; }
   /** With `plan_outdated`: the plan as it is now (ADR-0084 M8). */
   get plan(): SurfacePlan | undefined { return this.fields.plan; }
+  /** With `session_not_found`: the daemon has the session's first message, and will open it. */
+  get opening(): boolean { return this.fields.opening === true; }
   /** On a command the seam refused after the act ran and stopped. */
   get payload(): CommandPayload | undefined { return this.fields.payload; }
 }

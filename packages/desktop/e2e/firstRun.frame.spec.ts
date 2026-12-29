@@ -123,11 +123,13 @@ async function cutTabs(win: Page, strip: Locator): Promise<string[]> {
     await win.waitForTimeout(150);
     const fit = await strip.evaluate((element) => {
       const active = element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')!;
-      const fade = parseFloat(getComputedStyle(element).getPropertyValue('--frame-tabs-fade')) || 0;
-      const box = element.getBoundingClientRect();
+      // Planner and Graph stand before the part that scrolls and fades.
+      const scroller = active.closest('.frame-tabs') ?? element;
+      const fade = parseFloat(getComputedStyle(scroller).getPropertyValue('--frame-tabs-fade')) || 0;
+      const box = scroller.getBoundingClientRect();
       const tab = active.getBoundingClientRect();
-      const left = box.left + (element.classList.contains('frame-tabs-past-start') ? fade : 0);
-      const right = box.right - (element.classList.contains('frame-tabs-past-end') ? fade : 0);
+      const left = box.left + (scroller.classList.contains('frame-tabs-past-start') ? fade : 0);
+      const right = box.right - (scroller.classList.contains('frame-tabs-past-end') ? fade : 0);
       return { title: active.textContent ?? '', inView: tab.left >= left - 1 && tab.right <= right + 1 };
     });
     if (!fit.inView) cut.push(fit.title);
@@ -280,7 +282,7 @@ test('the active editor tab is fully in view, clear of the edge fade, as each of
   const strip = editor.getByRole('tablist', { name: 'Editor tabs' });
   const tabs = strip.getByRole('tab');
   expect(await tabs.count()).toBeGreaterThanOrEqual(6);
-  const overflows = await strip.evaluate((element) => element.scrollWidth > element.clientWidth);
+  const overflows = await strip.locator('.frame-tabs').evaluate((element) => element.scrollWidth > element.clientWidth);
   expect(overflows, 'the tabs overflow the strip, or there is nothing to prove').toBe(true);
 
   const cut = await cutTabs(win, strip);
@@ -295,7 +297,7 @@ test('in a split view each group\'s active tab is fully in view, though the stri
   await expect(strips).toHaveCount(2);
   for (let g = 0; g < 2; g += 1) {
     const strip = strips.nth(g);
-    const narrow = await strip.evaluate((element) => {
+    const narrow = await strip.locator('.frame-tabs').evaluate((element) => {
       const widest = Math.max(...[...element.querySelectorAll<HTMLElement>('[role="tab"]')].map((tab) => tab.offsetWidth));
       return element.clientWidth - widest < 2 * (parseFloat(getComputedStyle(element).getPropertyValue('--ow-space-12')) || 0);
     });

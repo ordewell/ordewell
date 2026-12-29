@@ -137,6 +137,45 @@ function withPlan() {
   return { ...kit, ran, long, clock, call };
 }
 
+/* The line on another session's run is in no transcript, so a context that lost it is owed it again (ADR-0057 R7). */
+describe('a planner told of another session\'s run', () => {
+  const overlapping = () => {
+    const kit = planner(longPlan());
+    const fresh: boolean[] = [];
+    kit.host.overlapLine = async (asFresh) => {
+      fresh.push(asFresh);
+      return asFresh ? { text: 'another session', told: () => undefined } : undefined;
+    };
+    return { ...kit, fresh };
+  };
+
+  it('is owed it again once its own chat condensed the history that held it, and not for pruned tool results', async () => {
+    const { conversation, during, tools, ai, fresh, compact } = overlapping();
+    ai.condenseContext = vi.fn();
+    await conversation.reply('One.');
+    // A tool result pruned: every message is still there.
+    compact();
+    await conversation.reply('Two.');
+    // A size estimate asks for the note and sends none of it.
+    during.push(async () => { tools.host!.restate({ landed: true, rounds: false }); });
+    await conversation.reply('Three.');
+    during.push(async () => { tools.host!.restate({ landed: true, rounds: false })!.sent(); });
+    await conversation.reply('Four.');
+    await conversation.reply('Five.');
+    await conversation.reply('Six.');
+    expect(fresh).toEqual([true, false, false, false, true, false]);
+  });
+
+  it('is owed it again where the turn that carried it failed', async () => {
+    const { conversation, during, fresh } = overlapping();
+    during.push(async () => ({ kind: 'message', text: 'No answer.', failed: true, researchLog: [] }));
+    await conversation.reply('One.');
+    await conversation.reply('Two.');
+    await conversation.reply('Three.');
+    expect(fresh).toEqual([true, true, false]);
+  });
+});
+
 describe('a harness planner whose agent compacts its context in the middle of a turn', () => {
   it('is told the plan and the record on the next answer of a tool, once', async () => {
     const { conversation, during, compact, call } = withPlan();
@@ -296,6 +335,27 @@ describe('a harness planner whose agent compacts its context in the middle of a 
 
     expect(reply).toMatch(/no longer in your context: tdd\. Load one again with load_skill/);
     expect(reply).not.toContain('Red, then green.');
+  });
+
+  it("names Ordewell's own rules among them only to a planner that can load them again", async () => {
+    const said = async (setUp: (kit: ReturnType<typeof withPlan>) => void) => {
+      const kit = withPlan();
+      kit.host.rules = () => ['delegation-rules'];
+      kit.during.push(async () => {
+        kit.conversation.recordPlannerSkill({ name: 'delegation-rules', invokedBy: 'planner', source: 'ordewell', path: 'built into Ordewell', content: 'Protect the contract.' });
+      });
+      await kit.conversation.reply('Go on.');
+      kit.compact();
+      setUp(kit);
+      await kit.conversation.reply('And now?');
+      return kit.sent[1];
+    };
+
+    expect(await said(() => {})).toMatch(/no longer in your context: delegation-rules\. Load one again with load_skill/);
+    // Subplanners were turned off: load_skill refuses the name, and no user can send the text.
+    expect(await said((kit) => { kit.host.rules = () => []; })).not.toContain('delegation-rules');
+    // An API planner reads all of it in its instructions, and has no load_skill.
+    expect(await said((kit) => { kit.ai.plannerToolsAttached = () => false; })).not.toContain('delegation-rules');
   });
 });
 

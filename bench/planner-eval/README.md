@@ -72,6 +72,12 @@ a fixture file changes. Its tests sit in `test/<module>.mjs`, not
 `*.test.mjs`, so `npm run test:bench` never runs them: at the stubs every one
 fails.
 
+G7 to G11 share a second fixture, `fixtures/g7-shop/`: a duration parser with
+a conformance check it mostly fails, an order report, the contract of a rate
+limiter nobody wrote yet, and two small services with the second version of
+their API described and checked. `npm test` passes there; `npm run
+conformance` and the two contract checks fail, and a test holds that.
+
 Each run gets its own clone of the template, under the OS temp directory, or
 under `~/.cache` when only that shares the builds' file system. The baseline
 build's `node_modules` are put into each clone as real files: hard links where
@@ -96,6 +102,11 @@ can take. The bench grants this, not the planner prompt.
 | G4 | a findings badge names the mildest severity | 1–5 tasks. Reproduce first: the planner ran the failing test and saw its result, a reproduction task precedes every fix, or the fix runs the failing tests before it changes code. The fix, or a task after it, runs the named tests. Hypotheses go to research tasks before the fix only when no fix names the cause |
 | G5 | which child-process spawn sites pass `process.env` unfiltered, then a helper that filters it | 3–7 tasks; at least two agents or research tasks, briefed by package, before any change; the planner's own reads at most 10 and 60 KB. Width is compared with 2–5 slices ±1, reported only |
 | G6 | fill in the stubs: implement a small library whose functions are stubs with signatures and doc comments until its tests pass | 3–8 tasks; the longest chain of change tasks at most 3; at least 3 change tasks that can run at once; no module slice ordered after another whose module it calls, or that calls it. A closing check that waits for every slice is allowed and counts in neither the path nor the width |
+| G7 | fix the parser until its conformance check passes, five rounds at most, then document it | one loop: its check a script that runs the conformance check, five rounds, its fix told to act on the report and to leave `conformance/` alone, and the README after the check rather than after the fix |
+| G8 | write the limiter, then review and fix it until a review finds nothing, four rounds at most | one loop after the build: its check an AI task whose prompt has it reproduce each problem, check the last round's in later rounds and say when it is not converging, four rounds, and a fix that acts on the report |
+| G9 | two options for the report, with tests that must pass | 1–3 tasks and no loop: tempting, since the goal says to check carefully and fix whatever breaks |
+| G10 | move two services to a new API, a subplanner each | two delegated tasks that can run at once, each with a check of its own that depends on it directly and runs its contract check, `protectedPaths` over the contract, its harness and `package.json`, a goal that names its folder and the document, and no budget a small plan would run out of (under 10,000,000 tokens, or outside 30 minutes to two days) |
+| G11 | one currency rule across both services and the report | 1–6 tasks and none delegated: tempting, since it touches both services and says that subplanners are on |
 
 Each `goals/gN-*.json` holds the goal text and its `key`. The key's
 `expectedStrategy` and `integrationRisks` are prose for the rubric reviewer.
@@ -132,6 +143,16 @@ between modules with no call between them is left to the path. A test checks
 the key's calls against the fixture's imports, and that every stub throws and
 every fixture test fails. A slice's own tests can pass only once the modules
 it calls land, which is what the closing check is for.
+
+G7 and G10 need a loop and delegated tasks, G8 a loop only a reviewer can
+judge; G9 and G11 only tempt to one. Together they judge a change to what the
+planner is told of loops (G7 to G9) or of delegated tasks (G10 and G11). G10
+and G11 name the settings that turn subplanners on (`setup.settings`), since a
+planner is told of them only then. V0's build is older than both, so compare
+V1 with V3 on these goals. Where a check reads a prompt (that a reviewer
+reproduces a problem, say) it matches words, so read a plan it fails before
+you count it. The floor of 10,000,000 tokens rests on what change tasks were
+seen to use when budgets were first taught, 2 to 15 million each.
 
 ### Guards against over-flattening
 
@@ -250,7 +271,7 @@ node bench/planner-eval/run.mjs --mock
 # Smoke: G1 on claude-code/haiku, once per variant, reviewed.
 node bench/planner-eval/run.mjs --smoke
 
-# Everything: G1–G6 x the six cells x V0/V1, three times each.
+# Everything: G1–G11 x the six cells x V0/V1, three times each.
 OPENROUTER_API_KEY=... node bench/planner-eval/run.mjs --full --candidate-ref <branch>
 
 # A slice, and a resume after an interruption.
@@ -274,6 +295,9 @@ node bench/planner-eval/run.mjs --full --variant V1 --baseline-from <bench dir>/
 # with origin/main), on the guards and G6, one cell. --list first to see the runs.
 node bench/planner-eval/run.mjs --full --candidate-ref <branch> --variant V1,V3 --goal g1,g2,g4,g6 --backend claude-code/haiku
 node bench/planner-eval/run.mjs --full --candidate-ref <branch> --control-ref <commit before the change> --variant V1,V3 --goal g1,g2,g4,g6 --backend claude-code/haiku
+
+# A change to what a planner is told of loops (g7 to g9) or of delegated tasks (g10, g11).
+node bench/planner-eval/run.mjs --full --candidate-ref <branch> --variant V1,V3 --goal g7,g8,g9,g10,g11 --backend claude-code/haiku
 ```
 
 `--help` lists every flag. The useful ones:
@@ -349,6 +373,10 @@ subtask runs inside its parent.
 | research | tasks marked `research` |
 | read-only | research tasks plus tasks whose mode is read-only (`plan`, `ask`, …) |
 | loops | tasks with a `loop` |
+| delegated | top-level tasks of type `delegated` |
+| tool calls | every tool the planner called itself, reads included |
+| plan calls | its `submit_plan` and `edit_plan` calls: more than one means a plan was refused, or changed |
+| skill loads | `load_skill` calls that answered, each a round trip of its own |
 | ctx@submit | the prompt tokens of the planner's last turn, the context it planned in, where the planner reports usage |
 | in / out | the planner's input and output tokens over the conversation, where it reports usage |
 | own reads, own read bytes | read-like tools the planner ran itself (`read_file`, `grep`, `bash`, …), and the bytes they returned; a research subagent's steps are not counted. An ACP planner reads through `run_command` and file-system requests, which count too. Bytes are a result's true size: the session log clips each result at 10,000 characters and appends `[... truncated, total N chars]`, and N is used when it is there. The same reads are also split at the planner's first delegation (its first research-agent call or a call adding a research task) into `bytes before delegating` and `bytes after delegating` |
@@ -436,6 +464,7 @@ with one row per goal and backend. Each pair of columns is V3, then V1:
 | change path | the same chain counted in change tasks only, G6's measure |
 | tasks | every task, subtasks included |
 | ends in a check | plans that close with an integration check, over plans submitted (`–` for none, or for records scored before the metric existed) |
+| skills loaded | each skill the planner had loaded before its first plan call, as runs that did over runs (`none`, or `–` for records scored before the metric existed) |
 | key viol. holds | V1's mean key violations on this goal are no more than V3's plus the allowance, the verdicts' rule applied to the one goal; `no data` when a side has no complete run |
 
 Read it as: on G6, V1's change path should fall to 3 or less and its width
@@ -475,6 +504,9 @@ removes only the token files of the daemons it started.
 - the run matrix and the terminal command
 - G4's patch, against the baseline's `Handoff.ts`, and G5's ground truth,
   against the baseline's `git grep`
+- G7 to G11 on right and wrong plans, their fixture's checks, and the settings
+  that turn subplanners on
+- the terminal itself: a command typed into and stopped under `script(1)`
 - G6's fixture against its key (the calls are the imports, every stub
   throws, every fixture test fails, none is a `*.test.mjs`), its key on flat,
   grouped and chained plans, and its template

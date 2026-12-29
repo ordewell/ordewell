@@ -243,7 +243,7 @@ them. `relay/src/limits.ts` has each with its arithmetic.
 | Phones added to a list | 8 for a new room, then one each five minutes, up to 16 | A room holds 8. Removing one is never refused. |
 | Phones added to lists from one address, over all its rooms | 60 at once, then one a minute | A roomful of people pairing in the same minute. The connect itself is let in. |
 | Typed codes left from one address | 10 at once, then 2 a minute | One for each pairing dialog or command. |
-| Typed codes left by everyone | 100 at once, then 20 a minute | 28,800 pairings a day. It bounds what is stored to 200 codes, and the rows written. |
+| Typed codes left by everyone | 100 at once, then 20 a minute | 28,800 pairings a day. It bounds what is stored to 200 codes, and the rows written. One refused because its code already waits stores nothing and counts for its address alone. |
 | Typed codes asked for from one address, right or wrong | 10 at once, then one a second | A person types one in ten seconds or more. |
 | Typed codes asked for by everyone, right or wrong | 200 at once, then 20 a second | More than the free plan's whole day of requests allows. |
 

@@ -37,6 +37,7 @@ function lacksWords(row: UnmergedLeftover): string {
 }
 
 function mergeWords(result: IsolationMergeResult, freed: boolean): string {
+  if (result.outcome === 'merged' && result.nothing) return `Nothing was merged: no landed work is waiting for your branch.${freed ? ' The run was cleared up.' : ''}`;
   if (result.outcome === 'merged') return freed ? 'Merged into your branch, and the run was cleared up.' : 'Merged into your branch. Work that never landed is still listed.';
   if (result.outcome === 'blocked') return 'Not merged: your checkout would not take it as it is. Commit or stash your edits, then Merge again.';
   // A workspace that is one repo has it at ".", which no user calls it.

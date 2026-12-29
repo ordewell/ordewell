@@ -46,6 +46,7 @@ Dokumen ini adalah terjemahan Bahasa Indonesia dari README.md. Jika terdapat per
 | Aplikasi desktop | [Unduh untuk macOS, Windows, atau Linux](https://ordewell.ai/download) |
 | Terminal | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS dan Linux; di Windows, [gunakan npm](#instal-aplikasi-terminal)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| iPhone | [App Store](https://apps.apple.com/app/id6852482132): pantau dan arahkan agen di komputer Anda sendiri |
 
 **Yang Anda perlukan** adalah agen coding yang sudah Anda gunakan, seperti Claude Code
 atau Codex, yang telah terinstal dan masuk (signed in), atau API key dari penyedia
@@ -70,8 +71,8 @@ Belum memiliki agen coding? `npx ordewell demo` memutar satu eksekusi Ordewell l
 
 Gunakan di [aplikasi desktop](#unduh-aplikasi-desktop),
 [terminal](#instal-aplikasi-terminal), [VS Code](#vs-code), atau baris perintah (CLI).
-Semuanya menggerakkan rencana, runner, dan pengaturan yang sama. README ini menjelaskan
-versi 0.19.2; lihat [rilis yang diterbitkan](https://github.com/ordewell/ordewell/releases)
+Semuanya menggerakkan rencana, runner, dan pengaturan yang sama. Lihat
+[rilis yang diterbitkan](https://github.com/ordewell/ordewell/releases)
 untuk versi yang dapat diinstal beserta catatan rilisnya.
 
 ## Mengapa Ordewell

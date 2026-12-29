@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { toolHeadline, type DisplayBlock, type MessageBlock, type ToolBlock } from '@ordewell/core';
+import { toolHeadline, type ApprovalBlock, type DisplayBlock, type MessageBlock, type ToolBlock } from '@ordewell/core';
 import { stripAnsi, style, width } from '../ansi';
 import { conversationLines } from '../blocks';
 import { inkOf } from './paint';
@@ -408,5 +408,30 @@ describe('chat links use OSC 8 without breaking wrapping (#445)', () => {
         expect(rendered.map(stripAnsi).join('\n')).toContain('spoofed');
       }
     }
+  });
+});
+
+describe('a request for approval, in the chat', () => {
+  const request = (over: Partial<ApprovalBlock>): string[] =>
+    conversationLines([{ type: 'approval', id: 'a', approvalId: 'ap', kind: 'task_start', subject: 'Run script task #2', scope: '', status: 'pending', ...over }], 80, false).map((row) => stripAnsi(row).trimEnd());
+
+  it('shows the whole script that waits for a yes, control characters included', () => {
+    expect(request({ body: 'one \x1b]0; two\x07\r\n\tthree\rfour' })).toEqual([
+      '? Waiting for you · Start work: Run script task #2',
+      '    one <U+001B>]0; two<U+0007>',
+      '        three<U+000D>four',
+      '',
+    ]);
+  });
+
+  it('shows every line of what waits, and marks what one row leaves out of it once settled', () => {
+    expect(request({ kind: 'shell_command', subject: 'npm test\nnpm run build' })).toEqual(['? Waiting for you · Run a command: npm test', '  npm run build', '']);
+    expect(request({ kind: 'shell_command', subject: 'npm test\nnpm run build', status: 'granted' })).toEqual(['✓ Approved · Run a command: npm test …', '']);
+  });
+
+  it('shows the arguments of a tool call with every character in them', () => {
+    const args = JSON.stringify({ command: 'one\ntwo \x1b]0; three' });
+    const call: ToolBlock = { type: 'tool', id: 't', tool: 'bash', args, headline: toolHeadline('bash', args), output: '', outputLineCount: 0, status: 'pending' };
+    expect(conversationLines([call], 80, true).map(stripAnsi).join('\n')).toContain('two <U+001B>]0; three');
   });
 });

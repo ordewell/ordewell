@@ -92,6 +92,9 @@ export function runDaemon(args: string[]): void {
   // and waits on it rather than reading the openrouter fallback (ADR-0009).
   void pool.detectInstalledPlanner();
   const server = createServer();
+  // Longer than a client keeps an idle connection (Node's 5 s) plus any while
+  // this process is too busy to read: ended here, a call already on it is reset.
+  server.keepAliveTimeout = 65_000;
   let ownsToken = false;
   let relay: ReturnType<typeof startRelayLink> | undefined;
 

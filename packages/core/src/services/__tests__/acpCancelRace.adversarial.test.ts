@@ -18,7 +18,7 @@ const MANIFEST = {
   auth: { statusArgs: ['status'], loginArgs: ['login'] },
 } as RunnerManifest;
 const PROFILE: AcpProfile = {
-  manifest: MANIFEST, args: ['--acp'],
+  manifest: MANIFEST, limits: { messages: [], none: 'A fake agent has no limits.' }, args: ['--acp'],
   ordewellTool: ({ request }) => (request.title?.startsWith('ordewell/') ? request.title.slice(9) : null),
   instructions: { kind: 'prompt' },
 };

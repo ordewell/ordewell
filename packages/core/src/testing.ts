@@ -83,6 +83,7 @@ export function fakeConfig(overrides: Partial<IConfig> = {}): IConfig {
     planningModel: 'test-model',
     enabledRunners: [...DEFAULT_RUNNERS],
     maxParallelSessions: 3,
+    traces: { enabled: false, port: 4318, path: '/v1/traces' },
     researchEnabled: false,
     researchMaxSteps: 10,
     researchMaxFileSize: 100_000,
@@ -516,6 +517,8 @@ export type FakeIsolationCall =
  */
 export class FakeWorktreeIsolation implements IWorktreeIsolation {
   availability: IsolationAvailability = { active: true };
+  /** Where its worktrees are said to be: a child plan's must be under its run's own `.ordewell/worktrees`. */
+  worktrees = '/fake-worktrees';
   /** What `gitShortfall` answers. */
   gitShortfallText: string | null = null;
   /** The repo paths `startRun` groups: a group of one at `.` unless set. */
@@ -638,7 +641,7 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
   async prepare(task: Task, run: IsolationRun, _intent?: PrepareIntent, opts: { readOnly?: boolean } = {}): Promise<PreparedTask> {
     this.log({ op: 'prepare', taskId: task.id });
     const name = `${task.order}-${task.id}`;
-    const cwd = `/fake-worktrees/${run.id}/${name}`;
+    const cwd = `${this.worktrees}/${run.id}/${name}`;
     const branch = `ordewell/${run.id}/${name}`;
     run.tasks[task.id] = {
       taskId: task.id, order: task.order, title: task.title, branch, workspace: cwd, status: 'active',

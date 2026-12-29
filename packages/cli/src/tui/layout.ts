@@ -1,6 +1,7 @@
 import { controlledFrom } from '@ordewell/core';
 import { taskServedModel } from './accountLimits';
 import { firstGrapheme, nextBoundary, pad, palette, previousBoundary, sanitize, style, visible, truncate, width, wrap, wrapLines, type WrapLine } from './ansi';
+import { askedText } from './askedText';
 import { cursorInLines, type CursorPosition } from './editor';
 import { assignmentFlagText, checkpointCardLines, conversationLength, conversationTail, subplannerCardLines, tokenLine } from './blocks';
 import { bodyMode, chatEditorRoomFor, chatPaneWidth, planPaneWidth, stackRows, type BodyMode, type PaneRect } from './geometry';
@@ -1865,7 +1866,7 @@ function otherLine(state: PlanInputs, row: Exclude<PlanRow, { kind: 'task' }>, i
   const caret = caretOf(selected);
   if (row.kind === 'fold') return truncate(`${caret} ${style.bold(`${FOLD_MARK[row.open ? 'open' : 'closed']} ${row.label}`)}`, cols);
   if (row.kind === 'wait') {
-    const words = sanitize(waitWords(row.wait).line).replace(/\s+/g, ' ').trim();
+    const words = sanitize(askedText(row.wait, waitWords(row.wait).line)).replace(/\s+/g, ' ').trim();
     const line = truncate(`${caret} ${STATUS_PAINT.awaiting(LIST_ICON.awaiting)}   ${words}`, cols);
     return selected ? style.bold(line) : line;
   }

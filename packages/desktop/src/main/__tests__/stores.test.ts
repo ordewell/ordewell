@@ -256,6 +256,9 @@ describe('prefs', () => {
     expect(validPref('layouts', { '/repo': { terminal: 1e9 } })).toBeUndefined();
     expect(validPref('layouts', { '/repo': { planOpen: 'yes' } })).toBeUndefined();
     expect(validPref('layouts', { '/repo': { activity: '../../etc' } })).toEqual({ layouts: { '/repo': {} } });
+    // A window kept by an older version, or a list that is none, keeps its sizes.
+    expect(validPref('layouts', { '/repo': { plan: 320, graphSessions: ['s1', 's2'] } })).toEqual({ layouts: { '/repo': { plan: 320, graphSessions: ['s1', 's2'] } } });
+    expect(validPref('layouts', { '/repo': { plan: 320, graphSessions: 's1', tabs: ['plan-graph'] } })).toEqual({ layouts: { '/repo': { plan: 320 } } });
     expect(validPref('layouts', '300')).toBeUndefined();
     expect(validPref('layouts', [])).toBeUndefined();
     const hostile = JSON.parse('{"__proto__": {"sidebar": 300}}') as unknown;

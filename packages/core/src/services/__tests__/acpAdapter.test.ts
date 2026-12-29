@@ -1,3 +1,8 @@
+import { ANTIGRAVITY_CLI_PROFILE } from '../harness/antigravityProfile';
+import { GEMINI_CLI_PROFILE } from '../harness/geminiProfile';
+import { CURSOR_AGENT_PROFILE } from '../harness/cursorProfile';
+import { KIMI_CODE_PROFILE } from '../harness/kimiProfile';
+import { GROK_BUILD_PROFILE } from '../harness/grokProfile';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'fs';
 import { spawnSync } from 'child_process';
@@ -64,7 +69,7 @@ const MANIFEST: RunnerManifest = {
  * else its request; a real profile records its agent's own.
  */
 const PROFILE: AcpProfile = {
-  manifest: MANIFEST,
+  manifest: MANIFEST, limits: { messages: [], none: 'A fake agent has no limits.' },
   args: ['--acp'],
   mcpTool: { none: 'A fake agent has no servers of the user.' },
   ordewellTool: ({ request, report }) => {
@@ -486,6 +491,66 @@ describe('AcpAdapter turn', () => {
 
     expect(await turn(adapter, 'one')).toEqual([{ type: 'error', message: 'Fake Agent could not run the turn: model overloaded' }]);
     expect(await turn(adapter, 'two')).toEqual([{ type: 'error', message: 'Fake Agent is not signed in. Sign in with /login fake-acp, or run fake-agent login.' }]);
+  });
+
+  describe('a limit the agent words in its own way', () => {
+    const declaring = ({ limits, usageLimitReset }: AcpProfile): AcpProfile => ({ ...PROFILE, limits, usageLimitReset });
+    const answered = async (profile: AcpProfile, ...steps: FakeAcpStep[]) => {
+      const { adapter } = setup([...handshake(), { expect: 'session/prompt' }, ...steps], declaring(profile));
+      await adapter.start(taskStart());
+      return turn(adapter, 'one');
+    };
+    const says = (words: string): FakeAcpStep => ({ notify: 'session/update', params: update('agent_message_chunk', { content: text(words) }) });
+    const ended: FakeAcpStep = { answer: { stopReason: 'end_turn' }, to: 'session/prompt' };
+
+    // agy acp 1.5.18, as logged in get-bb/bb#8383: a notice after real work, then an ordinary end.
+    it('fails a turn whose reply ends with the agent\'s limit notice, and keeps the work before it', async () => {
+      const events = await answered(ANTIGRAVITY_CLI_PROFILE, says('Re-running the failed job now.'), says('\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h4m54s.\n'), ended);
+      expect(events).toContainEqual(expect.objectContaining({ type: 'assistant_text', text: expect.stringContaining('Re-running the failed job now.') }));
+      expect(events.filter((e) => e.type === 'turn_end')).toEqual([]);
+      const failure = events.at(-1);
+      expect(failure).toMatchObject({ type: 'error', message: 'Fake Agent ended the turn: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h4m54s.' });
+      const { resetsAt } = (failure as { usageLimit: { resetsAt: string } }).usageLimit;
+      expect(Math.abs(Date.parse(resetsAt) - Date.now() - (3 * 3600 + 4 * 60 + 54) * 1000)).toBeLessThan(60_000);
+    });
+
+    it.each([
+      ['an answer about limits', 'The app prints "Individual quota reached. Resets in 3h." once the quota is used up.'],
+      ['a notice quoted before the answer goes on', '⚠ Individual quota reached. Resets in 3h.\nThat line comes from quota.go, which I fixed.'],
+      ['the words without the agent\'s sign', 'Individual quota reached. Resets in 3h.'],
+    ])('leaves %s an answer', async (_what, words) => {
+      expect((await answered(ANTIGRAVITY_CLI_PROFILE, says(words), ended)).at(-1)).toEqual({ type: 'turn_end' });
+    });
+
+    it('leaves a notice the agent worked on after an answer', async () => {
+      const events = await answered(ANTIGRAVITY_CLI_PROFILE, says('⚠ Individual quota reached. Resets in 3h.'), { notify: 'session/update', params: update('tool_call', { toolCallId: 'c1', title: 'ls', kind: 'execute', status: 'completed' }) }, ended);
+      expect(events.at(-1)).toEqual({ type: 'turn_end' });
+    });
+
+    it('reads no reply of an agent that reports its limits as errors', async () => {
+      expect((await answered(GEMINI_CLI_PROFILE, says('You have exhausted your daily quota on this model.'), ended)).at(-1)).toEqual({ type: 'turn_end' });
+    });
+
+    // cursor-agent words a used-up plan and a model outside the plan alike, so it is no pause.
+    it('fails a turn Cursor refused for its plan, without calling it a usage limit', async () => {
+      expect((await answered(CURSOR_AGENT_PROFILE, says('\n\nUpgrade your plan to continue'), ended)).at(-1)).toEqual({ type: 'error', message: 'Fake Agent ended the turn: Upgrade your plan to continue', usageLimit: false });
+    });
+
+    // Kimi Code answers its backend's 403 with "Authentication required" (MoonshotAI/kimi-code#5706).
+    it('takes a limit reported as a missing sign-in as the limit', async () => {
+      const said = "Authentication required: 403 You've reached your 5-hour usage limit. Your quota will reset when the current 5-hour window ends.";
+      expect(await answered(KIMI_CODE_PROFILE, { fail: { code: ACP_ERROR.authRequired, message: said }, to: 'session/prompt' })).toEqual([{ type: 'error', message: `Fake Agent could not run the turn: ${said}`, usageLimit: {} }]);
+    });
+
+    it('still takes a missing sign-in as one', async () => {
+      expect(await answered(KIMI_CODE_PROFILE, { fail: { code: ACP_ERROR.authRequired, message: 'Authentication required' }, to: 'session/prompt' })).toEqual([{ type: 'error', message: expect.stringContaining('is not signed in') }]);
+    });
+
+    // As logged in paperclipai/paperclip#23604: the reason is only in the error's data.
+    it('reads the reason Grok Build puts in its error\'s data', async () => {
+      const events = await answered(GROK_BUILD_PROFILE, { fail: { code: ACP_ERROR.internalError, message: 'Internal error', data: { message: 'API error (status 402 Payment Required): Grok Build usage balance exhausted', http_status: 402 } }, to: 'session/prompt' });
+      expect(events).toEqual([{ type: 'error', message: 'Fake Agent could not run the turn: Internal error: API error (status 402 Payment Required): Grok Build usage balance exhausted', usageLimit: {} }]);
+    });
   });
 
   it('gives the details an agent puts under a refusal\'s generic message, where the vendor\'s own reason is', async () => {

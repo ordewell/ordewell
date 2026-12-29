@@ -27,7 +27,7 @@ const MANIFEST = {
   auth: { statusArgs: ['status'], loginArgs: ['login'] },
 } as RunnerManifest;
 const PROFILE: AcpProfile = {
-  manifest: MANIFEST, args: ['--acp'], ordewellTool: () => null, instructions: { kind: 'prompt' },
+  manifest: MANIFEST, limits: { messages: [], none: 'A fake agent has no limits.' }, args: ['--acp'], ordewellTool: () => null, instructions: { kind: 'prompt' },
   keyRoute: handingRoute({ OPENAI_API_KEY: HANDED, OPENAI_BASE_URL: 'https://openrouter.ai/api/v1' }),
 };
 const INITIALIZED = { protocolVersion: 1, agentCapabilities: { mcpCapabilities: { http: true } }, agentInfo: { name: 'fake-agent', version: '1.0.0' } };

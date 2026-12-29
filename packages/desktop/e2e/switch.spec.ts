@@ -163,7 +163,6 @@ test('a project window switches in place, focuses an open folder, and never leav
   });
 
   const editor = win.getByRole('main', { name: 'Centre' });
-  const planPanel = win.getByRole('complementary', { name: 'Plan', exact: true });
   const running = editor.getByRole('grid', { name: 'Plan graph' }).getByRole('button', { name: /^#1 Add a greeting module, running/ });
 
   await test.step('a run starts in the first workspace', async () => {
@@ -173,7 +172,7 @@ test('a project window switches in place, focuses an open folder, and never leav
     await box.press('Enter');
     const approve = win.locator('header.frame-title').getByRole('button', { name: 'Run', exact: true });
     await expect(approve).toBeVisible({ timeout: 60_000 });
-    await planPanel.getByRole('button', { name: 'Open the plan graph' }).click();
+    await editor.getByRole('tab', { name: 'Graph', exact: true }).click();
     await approve.click();
     await expect(running).toBeVisible({ timeout: 60_000 });
   });

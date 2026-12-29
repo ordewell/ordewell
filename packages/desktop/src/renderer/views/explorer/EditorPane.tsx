@@ -5,11 +5,13 @@ import { createEditor, loadMonaco, type EditorHandle } from '../../monaco';
 import { EditorSkeleton } from './fileView';
 
 export interface EditorPaneProps {
-  /** Names the model: one per tab, so a file open in two scopes is two buffers. */
+  /** Names the buffer: a tab's key, so a file in both split panes is one, and one open in two scopes is two. */
   modelKey: string;
   path: string;
   /** The text to show; a change replaces the buffer (a reload), it does not fire `onChange`. */
   text: string;
+  /** Counts the reloads: one that brings the `text` there was before the edits replaces the buffer too. */
+  reloads?: number;
   readOnly: boolean;
   onChange?(text: string): void;
   onSave?(): void;
@@ -21,7 +23,7 @@ export interface EditorPaneProps {
 }
 
 /** One Monaco editor in a div; Monaco itself loads on the first one (monaco/index.ts). */
-export function EditorPane({ modelKey, path, text, readOnly, onChange, onSave, onTogglePreview, handle, onReady }: EditorPaneProps): JSX.Element {
+export function EditorPane({ modelKey, path, text, reloads, readOnly, onChange, onSave, onTogglePreview, handle, onReady }: EditorPaneProps): JSX.Element {
   const host = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<string>();
   const [ready, setReady] = useState(false);
@@ -63,7 +65,7 @@ export function EditorPane({ modelKey, path, text, readOnly, onChange, onSave, o
   useEffect(() => {
     const editor = handle.current;
     if (editor && editor.getText() !== text) editor.setText(text);
-  }, [text, handle]);
+  }, [text, reloads, handle]);
 
   useEffect(() => { handle.current?.setReadOnly(readOnly); }, [readOnly, handle]);
 

@@ -48,7 +48,7 @@ const handoffReference = z.discriminatedUnion('kind', [
     task: z.union([z.string().min(1), z.number().int().min(0)]).transform(String).pipe(z.string().max(HANDOFF_LIMITS.reference))
       .describe('A task of this plan: "#order", "#4/F3", its id or its title.'),
     finding: z.string().max(HANDOFF_LIMITS.reference).regex(/^F[1-9][0-9]*$/, 'A finding is named as Ordewell numbered it: "F1", "F2", ….').optional()
-      .describe('One of its findings, as "F3", for a task you may read.'),
+      .describe('One of its findings, as "F3".'),
   }),
   z.object({
     kind: z.literal('url'),
@@ -58,8 +58,8 @@ const handoffReference = z.discriminatedUnion('kind', [
 
 const handoffFinding = z.object({
   severity: z.enum(['blocker', 'major', 'minor', 'info'])
-    .describe('How much it matters to the next reader. Advice only: it never changes the verdict.'),
-  title: lenientMax(z.string().trim().min(1), HANDOFF_LIMITS.title).refine(oneLine, 'A title is one line.').describe('One line.'),
+    .describe('How much it matters to the next reader. It never changes the verdict.'),
+  title: lenientMax(z.string().trim().min(1), HANDOFF_LIMITS.title).refine(oneLine, 'A title is one line.'),
   detail: lenientMax(z.string(), HANDOFF_LIMITS.detail).optional(),
   evidence: z.array(handoffReference).max(HANDOFF_LIMITS.evidence).optional().describe('Where a reader can check it.'),
 });
@@ -71,29 +71,39 @@ const handoffCommit = z.object({
     .refine(oneLine, 'The commit subject is one line: put the why in body.')
     .describe(`One line of at most ${HANDOFF_LIMITS.commitSubject} characters, best 72 or fewer, in the imperative mood: "Add a daily version check behind ORDEWELL_NO_VERSION_CHECK".`),
   body: z.string().max(HANDOFF_LIMITS.commitBody, 'One to three lines on why; the specifics go in summary.').optional()
-    .describe('One to three lines on why. No trailers: those are Ordewell\'s to add.'),
+    .describe(`One to three lines on why, at most ${HANDOFF_LIMITS.commitBody} characters. No trailers: those are Ordewell's to add.`),
 });
 
+/** How long a summary may be, and where the rest goes: said where one is written, and nowhere else. */
+const SUMMARY_SIZE = `Aim for about ${SUMMARY_TARGET_CHARS} characters; at most ${HANDOFF_LIMITS.summary} characters, or the call is refused: what to act on goes in findings, the long form in report.`;
+
+const summaryText = lenientMax(z.string(), HANDOFF_LIMITS.summary, `Move the detail into report (up to ${HANDOFF_LIMITS.report} characters) or findings, and call again.`);
+
+/**
+ * What ends a task. Each limit is in the description of the field it bounds,
+ * which a runner reads as it fills that field. What a handoff holds is the
+ * completion contract's to say, which every task runner has beside this.
+ */
 const taskCompleteInput = z.object({
   status: z.enum(['done', 'blocked', 'failed'])
     .describe("'done' only when the task is fully complete; 'blocked' for an obstacle outside your control, never for how much work remains. 'blocked' or 'failed' end the attempt without passing."),
-  summary: lenientMax(z.string(), HANDOFF_LIMITS.summary, `Move the detail into report (up to ${HANDOFF_LIMITS.report} characters) or findings, and call again.`)
-    .describe(`The handoff the next task reads first, written for that reader: what changed and why, the interfaces and paths a dependent relies on, the assumptions you acted on, what is left. Aim for about ${SUMMARY_TARGET_CHARS} characters; at most ${HANDOFF_LIMITS.summary} characters, or the call is refused: what to act on goes in findings, the long form in report.`),
+  summary: summaryText.describe(`The handoff the next task reads first. ${SUMMARY_SIZE}`),
   reason: z.string().optional().describe("Why the task is blocked or failed. Expected for anything but 'done'."),
   commit: handoffCommit.optional()
-    .describe(`A change task's commit message, for a human reviewer: what changed and why. Only kept with status 'done'. The subject is one line of at most ${HANDOFF_LIMITS.commitSubject} characters, best 72 or fewer, the body at most ${HANDOFF_LIMITS.commitBody}.`),
+    .describe("A change task's commit message, for a human reviewer. Only kept with status 'done'."),
   findings: z.array(handoffFinding).max(HANDOFF_LIMITS.findings).optional()
-    .describe(`What the next reader must act on, one item each, most important first. At most ${HANDOFF_LIMITS.findings}; a title is one line of at most ${HANDOFF_LIMITS.title} characters, a detail at most ${HANDOFF_LIMITS.detail}, and a finding has at most ${HANDOFF_LIMITS.evidence} pieces of evidence. Ordewell numbers them F1, F2, … in this order.`),
+    .describe(`What the next reader must act on, one item each, most important first. At most ${HANDOFF_LIMITS.findings}, each with a title of one line, at most ${HANDOFF_LIMITS.title} characters, a detail of at most ${HANDOFF_LIMITS.detail}, and at most ${HANDOFF_LIMITS.evidence} pieces of evidence. Ordewell numbers them F1, F2, … in this order.`),
   artifacts: z.array(handoffReference).max(HANDOFF_LIMITS.artifacts).optional()
-    .describe(`What this task produced, for the next reader to start from. At most ${HANDOFF_LIMITS.artifacts}; a path or URL is at most ${HANDOFF_LIMITS.reference} characters.`),
+    .describe(`What this task produced, for the next reader to start from. At most ${HANDOFF_LIMITS.artifacts}.`),
   report: z.string().max(HANDOFF_LIMITS.report).optional()
-    .describe(`The long form, for a reader who needs it all: kept with this attempt and read only on demand, never put in another task's prompt. At most ${HANDOFF_LIMITS.report} characters.`),
+    .describe(`The long form, for a reader who needs it all, never put in another task's prompt. At most ${HANDOFF_LIMITS.report} characters.`),
 });
 
 const reportReferences = (what: string, max: number) => z.array(z.string().min(1).max(HANDOFF_LIMITS.reference)).max(max).optional().describe(what);
 
-/** A subplanner's report (ADR-0057 R2): it passes a finding up only by reference, so nothing is reworded on the way, and only its token takes these. */
+/** A subplanner's report (ADR-0057 R2): it passes a finding up only by reference, so nothing is reworded on the way, and only its token takes these. It has no completion contract, so its summary says here what it holds. */
 const subplannerCompleteInput = taskCompleteInput.extend({
+  summary: summaryText.describe(`The handoff the plan above reads first, written for that reader: what changed and why, the interfaces and paths a dependent relies on, the assumptions you acted on, what is left. ${SUMMARY_SIZE}`),
   promote: reportReferences(`At most ${HANDOFF_LIMITS.promoted} findings of your subtree to pass up, each rendered in its author's words: "#4/F3", or "2:#4/F3" in a plan below, as a report shows it.`, HANDOFF_LIMITS.promoted),
   open: reportReferences('What the plan above must decide, the same way, or one of your own findings, "F2".', HANDOFF_LIMITS.findings),
 });
@@ -120,7 +130,7 @@ const listModelsInput = z.object({
  * and shared with the API planner's `bash`, so a sealed failure on the
  * network reads as the sandbox's doing rather than one to retry.
  */
-export const SEALED_RUNS = 'Where this machine has a sandbox, a command that would be refused without asking (a loop, a here-document, a pipe into python3) runs sealed instead: no network, no home directory or credentials, and nothing it writes reaches the workspace; $TMPDIR, also $HOME, is scratch kept for this session\'s sealed runs. Its result starts with "[Ran sealed".';
+export const SEALED_RUNS = 'Where this machine has a sandbox, a command that would be refused without asking (a loop, a here-document, a pipe into python3) runs sealed instead: no network, no home directory or credentials, and nothing it writes reaches the workspace; $TMPDIR, also $HOME, is scratch kept for this session\'s sealed runs. Without a sandbox it is refused. Its result starts with "[Ran sealed".';
 
 export const SEALED_PARAM = 'Run it sealed, without asking anyone: for local computation over the workspace, such as a loop over files or a pipeline into python3. Never for a command that needs the network or the user\'s accounts; it fails sealed. An allowlist exclusion and a command the user denied are refused either way.';
 
@@ -153,7 +163,7 @@ const spawnResearchAgentInput = z.object({
 const readTaskInput = z.object({
   task: taskRef,
   attempt: z.number().int().min(1).optional().describe('One of its saved attempts; omit for the latest.'),
-  include_report: z.boolean().optional().describe(`Also return its report, the long form, of at most ${HANDOFF_LIMITS.report} characters.`),
+  include_report: z.boolean().optional().describe('Also return its report, the long form.'),
 });
 
 /** A task's own: only its first message carries handoffs, which `read` then leaves out. */
@@ -197,7 +207,7 @@ const submitPlanInput = z.object({
 });
 
 const editPlanInput = z.object({
-  ops: z.array(taskOpSchema()).min(1).describe('Applied as one batch, whole or not at all; every ref resolves against the plan as it stands when the call is made, before any op runs.'),
+  ops: z.array(taskOpSchema()).min(1).describe('Applied as one batch, whole or not at all. Name a task by id, "#order" ("#2.1" for a subtask), bare order or title: every ref resolves against the plan as it stands when the call is made, before any op runs.'),
 });
 
 const taskQueryInput = z.object({
@@ -600,6 +610,30 @@ function invocationError(name: string, input: z.ZodObject, error: z.ZodError, ar
   ].join('\n');
 }
 
+const INTEGER_BOUNDS = ['minimum', 'maximum', 'exclusiveMinimum'];
+
+function withoutChecks(schema: Record<string, unknown>): Record<string, unknown> {
+  const inner = (value: unknown): unknown => Array.isArray(value) ? value.map(inner)
+    : typeof value === 'object' && value !== null ? withoutChecks(value as Record<string, unknown>) : value;
+  return Object.fromEntries(Object.entries(schema)
+    .filter(([key, value]) => key !== '$schema' && key !== 'propertyNames' && !(key === 'minLength' && value === 1) && !(schema.type === 'integer' && INTEGER_BOUNDS.includes(key)))
+    // The keys of `properties` are a tool's own names, not the schema's words.
+    .map(([key, value]) => [key, key === 'properties' ? Object.fromEntries(Object.entries(value as object).map(([name, one]) => [name, inner(one)])) : inner(value)]));
+}
+
+/**
+ * A tool's schema as a model is shown it. Every call is still checked by zod,
+ * whose refusal says what was wrong, so what only repeats that check is left
+ * out, since a runner is sent it with every request: an integer's bounds (zod
+ * writes the whole safe range on each), a text's "not empty", a record's keys
+ * being text, and `$schema`, whose draft is the one MCP assumes. Taken out
+ * once zod has written the schema, not in its `override`: a union with no
+ * bounds left it writes as a list of types, which not every provider takes.
+ */
+function listedSchema(input: z.ZodObject): McpTool<never>['inputSchema'] {
+  return { ...withoutChecks(z.toJSONSchema(input, { io: 'input' })), type: 'object' };
+}
+
 function tool<H, S extends z.ZodObject>(
   name: string,
   description: string,
@@ -610,7 +644,7 @@ function tool<H, S extends z.ZodObject>(
   return {
     name,
     description,
-    inputSchema: { ...z.toJSONSchema(input, { io: 'input' }), type: 'object' },
+    inputSchema: listedSchema(input),
     ...(annotations ? { annotations } : {}),
     async call(handler, args, context) {
       const run = pick(handler);
@@ -629,18 +663,19 @@ export const TASK_COMPLETE_TOOL = 'task_complete';
 /**
  * How a task is told to end. It rides in the runner's instructions rather than
  * in the first message: a runner compacts its own context and rewrites that
- * message into a summary, while its instructions are re-applied whole.
+ * message into a summary, while its instructions are re-applied whole. It says
+ * what a handoff holds; what bounds a field is in that field's description.
  */
 export const TASK_COMPLETION_CONTRACT = [
   `When you have fully completed this task, call the \`${TASK_COMPLETE_TOOL}\` tool with status \`done\` and your handoff. If you cannot complete it, call \`${TASK_COMPLETE_TOOL}\` with status \`blocked\` or \`failed\` and the reason instead. Call it once, as your last action. Once your brief's done criterion holds, commit (if your work lands as a commit) and call \`${TASK_COMPLETE_TOOL}\`: work beyond your brief belongs to other tasks, so name it in your handoff (an open question or a follow-up) instead of doing it. Leave content your brief does not name as it is; if you remove any, say so in your handoff.`,
-  `Its \`summary\` is this task's handoff to the next task: the planner and the tasks that depend on this one read it first, and nothing else you write reaches them unless they ask. Write it for that reader, not as a log: what changed and the decisions behind it; the interfaces and paths a dependent relies on; the assumptions you acted on; what is left or open. It is at most ${HANDOFF_LIMITS.summary} characters, and a call over a limit is refused: the long form goes in \`report\`.`,
-  `Put anything the next reader must act on in \`findings\`, one item each, most important first, each with a severity, a one-line title, its detail and evidence to check it by: a file (and line), a commit, a task (and one of its findings, as "F3") or a URL. A finding about work another task has landed cites that task, and the file the defect is in as its first file, with the input that shows it: that is how a blocker in it reaches a fix while the run goes on. Waiting on work not yet landed is no blocker: list it as an \`info\` finding that cites that task. Ordewell numbers them F1, F2, … so a later task can cite one. List what you produced in \`artifacts\`.`,
+  `Its \`summary\` is this task's handoff to the next task: the planner and the tasks that depend on this one read it first, and nothing else you write reaches them unless they ask. Write it for that reader, not as a log: what changed and the decisions behind it; the interfaces and paths a dependent relies on; the assumptions you acted on; what is left or open.`,
+  `Put anything the next reader must act on in \`findings\`, each with evidence to check it by. A finding about work another task has landed cites that task, and the file the defect is in as its first file, with the input that shows it: that is how a blocker in it reaches a fix while the run goes on. Waiting on work not yet landed is no blocker: list it as an \`info\` finding that cites that task. List what you produced in \`artifacts\`.`,
   `Work from your brief and the prior task outputs you were given; pull more with \`read\` only when you need it, and read the code your task touches, not the whole repository.`,
   `To wait for a command, wait on the PID of a process you started yourself, never by matching its command name (\`pgrep -f\`), which also matches the same command another task is running.`,
-  `The long story, if there is one, goes in \`report\`: it is kept with this attempt and read only on demand, so a number you measured that a later task may need (a timing, a count, a size) goes in the summary or a finding, not only in the report. A review or other read-only task especially: its findings are its result, so state each one, and do not write the report to a file.`,
+  `The \`report\` is read only on demand, so a number you measured that a later task may need (a timing, a count, a size) goes in the summary or a finding, not only in the report. A review or other read-only task especially: its findings are its result, so state each one, and do not write the report to a file.`,
 ].join('\n\n');
 
-const COMMIT_CONTRACT = `This task's work lands as a commit, so with status \`done\` also give \`commit\`: a \`subject\` of one line, at most ${HANDOFF_LIMITS.commitSubject} characters and best 72 or fewer, in the imperative mood ("Add a daily version check behind ORDEWELL_NO_VERSION_CHECK"), and a \`body\` of one to three lines on why, with no trailers. The commit tells a human reviewer what changed and why, so the summary no longer repeats that: it holds the exact specifics the next agent needs (paths, symbols, decisions, interfaces, assumptions) alongside \`artifacts\`, plus what is left or open, and the summary may be empty when there is nothing to add.`;
+const COMMIT_CONTRACT = `This task's work lands as a commit, so with status \`done\` also give \`commit\`. The commit tells a human reviewer what changed and why, so the summary no longer repeats that: it holds the exact specifics the next agent needs (paths, symbols, decisions, interfaces, assumptions) alongside \`artifacts\`, plus what is left or open, and the summary may be empty when there is nothing to add.`;
 
 /** The completion contract for one attempt: only one whose work lands as a commit is asked for its message (ADR-0047). `rules` are the attempt's standing ones, which bind it as long (ADR-0018 C2). */
 export function taskCompletionContract(opts: { commits?: true; rules?: string }): string {
@@ -666,7 +701,7 @@ function readTool<H extends { readTask?: Run<ReadTaskArgs> }>(description: strin
 
 /** What every task has: it ends, asks, and reads the record (ADR-0022, ADR-0047). */
 const SHARED_TASK_TOOLS: readonly McpTool<TaskToolHandler>[] = [
-  refusing(REPORT_ONLY_FIELDS, tool(TASK_COMPLETE_TOOL, `Report that this task has ended, and how, with its handoff for the tasks that read it. Call it once, as your last action. A call over a limit (the summary is at most ${HANDOFF_LIMITS.summary} characters, best about ${SUMMARY_TARGET_CHARS}; the long form goes in report) is refused whole and recorded as nothing: the refusal says by how much, so shorten and call again.`,
+  refusing(REPORT_ONLY_FIELDS, tool(TASK_COMPLETE_TOOL, `Report that this task has ended, and how, with its handoff for the tasks that read it. Call it once, as your last action. A call over a limit is refused whole and recorded as nothing: the refusal says by how much, so shorten and call again.`,
     taskCompleteInput, (h) => h.taskComplete?.bind(h))),
   tool('checkpoint', "Ask a question and wait for the answer, which is this call's result: it stops this task, and every task waiting on it, until someone answers, so ask only before an effect your brief did not authorise that cannot be undone or reaches outside the workspace, or for what only a person has (a credential, a choice your brief leaves open that changes the outcome), never whether to keep waiting or to confirm what your brief says.",
     checkpointInput, (h) => h.checkpoint?.bind(h)),
@@ -758,15 +793,15 @@ const PLANNER_EXECUTES = { readOnlyHint: false };
 export const PLANNER_EXECUTION_TOOLS: readonly McpTool<PlannerToolHandler>[] = [
   tool('run_plan', 'Start the whole plan, as the user\'s own run of it does, or make the tasks already running one scheduled run, so their dependents start. What failed stays failed and blocks its dependents: retry_task gives it a new attempt. Only a plan the user has approved, or any with autorun on in Full, when nobody is asked; the user is asked first in Guarded, and in Full for tasks not yet approved.',
     runPlanInput, (h) => h.runPlan?.bind(h), PLANNER_EXECUTES),
-  tool('run_task', 'Start one task now. Refused for a task whose dependencies are unfinished, one waiting at its merge gate, or one the user has not approved; the user is asked first in Guarded, and in Full for one not yet approved unless autorun is on. Nothing starts after it on its own: run_plan is what starts the rest. A task this reply\'s edit_plan added is in the plan already: name it by that call\'s id or handle, or its title.',
+  tool('run_task', 'Start one task now. Refused for a task whose dependencies are unfinished, one waiting at its merge gate, or one the user has not approved; the user is asked first in Guarded, and in Full for one not yet approved unless autorun is on. Nothing starts after it on its own: run_plan is what starts the rest. A task this reply\'s edit_plan added is in the plan already: name it by that call\'s ref or handle, or its title.',
     oneTaskInput, (h) => h.runTask?.bind(h), PLANNER_EXECUTES),
   tool('stop_task', 'Stop one running task: its open approvals are denied, and it goes back to not started and stays held, through a run_plan too, blocking every task that depends on it, until it is retried, force started or skipped. After changing its prompt with edit_plan, retry it in the same reply.',
     oneTaskInput, (h) => h.stopTask?.bind(h), PLANNER_EXECUTES),
   tool('stop_run', 'Stop every running task and the run. The plan is kept.',
     runPlanInput, (h) => h.stopRun?.bind(h), PLANNER_EXECUTES),
-  tool('retry_task', 'Start a new attempt of a failed, stopped or waiting task: fresh from its prompt, or continuing its saved session. To change what a fresh attempt is told, pass a message, your note, or edit its prompt with edit_plan and retry in the same reply: an edit alone starts nothing. Once the user says a usage limit has been reset, resume a task paused on it early with from "session". In Guarded the user is asked first. A task this reply\'s edit_plan added is in the plan already: name it by that call\'s id or handle, or its title.',
+  tool('retry_task', 'Start a new attempt of a failed, stopped or waiting task: fresh from its prompt, or continuing its saved session. To change what a fresh attempt is told, pass a message, your note, or edit its prompt with edit_plan and retry in the same reply: an edit alone starts nothing. Once the user says a usage limit has been reset, resume a task paused on it early with from "session". In Guarded the user is asked first. A task this reply\'s edit_plan added is in the plan already: name it by that call\'s ref or handle, or its title.',
     retryTaskInput, (h) => h.retryTask?.bind(h), PLANNER_EXECUTES),
-  tool('skip_task', 'Give up waiting for a task that failed, is blocked or is waiting for input: it ends as skipped, none of its work lands, and the tasks that depend on it go ahead without it once the work it waited on is done, told your reason. It never marks work complete. Only the supervisor at Act may, in a wake-up turn.',
+  tool('skip_task', 'Give up waiting for a task that failed, is blocked or is waiting for input: it ends as skipped, none of its work lands, and the tasks that depend on it go ahead without it once the work it waited on is done, told your reason. It never marks work complete. Only the supervisor at Act may, in a wake-up turn; otherwise the user does.',
     skipTaskInput, (h) => h.skipTask?.bind(h), PLANNER_EXECUTES),
   tool('message_task', 'Send a message to a running task, or answer one waiting for input. A message to a task paused on a usage limit resumes it in its saved session. A task waiting at a checkpoint is answered with answer_checkpoint, not a message.',
     messageTaskInput, (h) => h.messageTask?.bind(h), PLANNER_EXECUTES),
@@ -795,7 +830,7 @@ export const PLANNER_TOOLS: readonly McpTool<PlannerToolHandler>[] = [
     listModelsInput, (h) => h.listModels?.bind(h), PLANNER_READ_ONLY),
   tool('submit_plan', 'Submit the whole plan, in order: checked against the live runners and models, once accepted it is the current plan, its tasks named in the answer; an error names the task, field and what is accepted, and changes nothing.',
     submitPlanInput, (h) => h.submitPlan?.bind(h), PLANNER_READ_ONLY),
-  tool('edit_plan', 'Change the current plan with task operations: update, add, remove, reorder, merge, split or rearm. Each call is checked and applied at once, whole or not at all, and answers with the tasks it added and the task each handle names; an error changes nothing.',
+  tool('edit_plan', 'Change the current plan with task operations: update, add, remove, reorder, merge, split or rearm. Each call is checked and applied at once, whole or not at all, and answers with each added task\'s ref and its handle or title; an error changes nothing.',
     editPlanInput, (h) => h.editPlan?.bind(h), PLANNER_READ_ONLY),
   tool('task_query', 'Read the long fields of plan tasks that the plan summary leaves out (prompt, user steps, verdict, output summary, handoff, attached skills), and optionally the live runner catalog. Read a task before you rewrite it.',
     taskQueryInput, (h) => h.taskQuery?.bind(h), PLANNER_READ_ONLY),
@@ -870,7 +905,7 @@ export const PLANNER_POST = tool<PlannerToolHandler, typeof plannerPostInput>('p
 
 /** What a subplanner has beside a planner's tools. Named so a runner pre-allows them with the rest. */
 export const SUBPLANNER_TOOLS: readonly McpTool<PlannerToolHandler>[] = [
-  tool(TASK_COMPLETE_TOOL, `Report that the delegated task has ended, and how, with its handoff for the plan above. Status 'done' is refused until your child plan has settled, done work and merged it; 'blocked' and 'failed' are taken at any time. A call over a limit (the summary is at most ${HANDOFF_LIMITS.summary} characters, best about ${SUMMARY_TARGET_CHARS}) is refused whole. Call it once, as your last action.`,
+  tool(TASK_COMPLETE_TOOL, `Report that the delegated task has ended, and how, with its handoff for the plan above. Status 'done' is refused until your plan has settled. A call over a limit is refused whole. Call it once, as your last action.`,
     subplannerCompleteInput, (h) => h.taskComplete?.bind(h), PLANNER_READ_ONLY),
   tool('checkpoint', 'Ask the plan above a question, then end your turn: the call returns at once, and the answer opens your next turn. One at a time.',
     subplannerCheckpointInput, (h) => h.checkpoint?.bind(h), PLANNER_READ_ONLY),

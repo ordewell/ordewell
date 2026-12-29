@@ -32,7 +32,7 @@ describe('what wakes the planner over a long run', () => {
  */
 const STUCK: [name: string, scenario: ReplayScenario, wakes: [atMin: number, says: string][]][] = [
   ['a script that hangs without a line, once half its time limit has passed', HUNG_SCRIPT, [
-    [150.08, '"Task wait" has gone quiet (no output for 2h 30m)'],
+    [154, '"Task wait" has gone quiet (no output for 2h 30m)'],
     [300, '"Task wait" failed: timed out'],
   ]],
   ['a script outside the checkout that hangs, once its own time limit ends it', HUNG_WATCHER, [
@@ -43,8 +43,8 @@ const STUCK: [name: string, scenario: ReplayScenario, wakes: [atMin: number, say
     [207, 'has been open for 2h 52m with no result'],
     [240, '"Task stuck" failed: stopped'],
   ]],
-  ['a silent AI task with no call open, as soon as ever', SILENT_TASK, [
-    [14.08, '"Task silent" has gone quiet (no output since 2026-10-11T18:14:00.000Z)'],
+  ['a silent AI task with no call open, before a five-minute cache is cold', SILENT_TASK, [
+    [18, '"Task silent" has gone quiet (no output since 2026-10-11T18:14:00.000Z)'],
     [120, '"Task silent" failed: stopped'],
   ]],
   ['an AI task polling without end in back-to-back calls', ENDLESS_POLL, [

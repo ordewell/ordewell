@@ -1798,6 +1798,143 @@ describe('the plan block: whole once per live context, then what changed', () =>
       expect(sent[1]).not.toContain('removed:');
     });
 
+    describe('of its finished tasks', () => {
+      const ended = (minute: number): Partial<Task> => ({ status: 'completed', verdict: { outcome: 'pass', reason: 'Verified.', checks: [], decidedAt: new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString() } });
+      /** 100 finished tasks, the first in the plan the last to end, then a running and a pending one. */
+      const settled = (): Task[] => [
+        ...Array.from({ length: 100 }, (_, i) => task(`t${i + 1}`, i + 1, ended(100 - i))),
+        task('t101', 101, { status: 'in_progress' }),
+        task('t102', 102),
+      ];
+
+      it('lists the 12 that ended last, whatever their place, beside every unfinished one', async () => {
+        const { conversation, sent } = planned(settled());
+
+        await conversation.reply('where are we?');
+
+        expect(listed(sent[0])).toEqual(['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 't10', 't11', 't12', 't101', 't102']);
+        expect(sent[0]).toContain('14 of 102 tasks are listed. Not listed: 88 completed.');
+      });
+
+      it('names one that just finished, and says nothing of the one it pushes out', async () => {
+        const tasks = settled();
+        const { conversation, sent, live } = planned(tasks);
+
+        await conversation.reply('one');
+        live.tasks = tasks.map((t) => (t.id === 't101' ? { ...t, ...ended(200) } : t));
+        await conversation.reply('two');
+
+        expect(changes(sent[1])).toEqual([expect.stringMatching(/^#101 id=t101 "Task t101" \[completed\]/)]);
+      });
+
+      it('names once each of more than it lists that finish together', async () => {
+        const tasks = [...settled(), ...Array.from({ length: 20 }, (_, i) => task(`n${i + 1}`, 103 + i))];
+        const { conversation, sent, live } = planned(tasks);
+
+        await conversation.reply('one');
+        live.tasks = tasks.map((t) => (t.id.startsWith('n') ? { ...t, ...ended(200 + t.order) } : t));
+        await conversation.reply('two');
+        await conversation.reply('three');
+
+        expect(changes(sent[1]).filter((line) => /id=n\d+ .*\[completed\]/.test(line))).toHaveLength(20);
+        expect(changes(sent[1])).toHaveLength(20);
+        expect(sent[2]).toMatch(/<plan_changes>[^\n]*unchanged/);
+      });
+
+      it('names one that was skipped, which has no time it ended at', async () => {
+        const tasks = settled();
+        const { conversation, sent, live } = planned(tasks);
+
+        await conversation.reply('one');
+        live.tasks = tasks.map((t) => (t.id === 't102' ? { ...t, status: 'skipped' as const } : t));
+        await conversation.reply('two');
+
+        expect(changes(sent[1])).toEqual(['no longer listed: #102 id=t102 "Task t102" [skipped]']);
+      });
+
+      it.each([
+        ['a new task goes ahead of others', false],
+        ['the turn before was stopped', true],
+      ])('names what was skipped, renamed or removed beside a whole list that does not show it, when %s', async (_why, stopped) => {
+        const tasks = settled();
+        let stop = false;
+        const sent: string[] = [];
+        const { conversation, live } = planned(tasks, {
+          continueConversation: vi.fn(async (message: string): Promise<ConversationTurn> => {
+            sent.push(message);
+            return { kind: 'message', text: 'ok', researchLog: [], ...(stop ? { failed: true } : {}) } as ConversationTurn;
+          }),
+        });
+
+        await conversation.reply('one');
+        const changed = tasks.flatMap((t) => (t.id === 't60' ? [] : [t.id === 't102' ? { ...t, status: 'skipped' as const } : t.id === 't50' ? { ...t, title: 'Renamed' } : t]));
+        if (stopped) {
+          stop = true;
+          await conversation.reply('two');
+          stop = false;
+          live.tasks = changed;
+        } else live.tasks = [task('n', 103), ...changed];
+        await conversation.reply('three');
+
+        const last = sent.at(-1)!;
+        expect(last).toMatch(WHOLE);
+        expect(listed(last)).not.toContain('t102');
+        expect(changes(last)).toEqual([
+          expect.stringMatching(/^changed, not listed: #50 id=t50 "Renamed" \[completed\]/),
+          expect.stringMatching(/^changed, not listed: #102 id=t102 "Task t102" \[skipped\]/),
+          'removed: #60 id=t60 "Task t60"',
+        ]);
+      });
+
+      it('does not name each task it leaves out when the plan was renumbered', async () => {
+        const tasks = settled();
+        const { conversation, sent, live } = planned(tasks);
+
+        await conversation.reply('one');
+        live.tasks = [task('n', 1), ...tasks.map((t) => ({ ...t, order: t.order + 1 }))];
+        await conversation.reply('two');
+
+        expect(sent[1]).toMatch(WHOLE);
+        expect(changes(sent[1])).toEqual([]);
+      });
+
+      it('says what the list leaves out whole once per context, then only how many', async () => {
+        const { conversation, sent } = planned(settled());
+
+        await conversation.reply('one');
+        await conversation.reply('two');
+
+        expect(sent[0]).toContain('A task not listed still exists');
+        expect(sent[1]).toMatch(/^14 of 102 tasks are listed\. Not listed: 88 completed\.$/m);
+        expect(sent[1]).not.toContain('A task not listed still exists');
+      });
+
+      it('says it whole in the change block with which a plan first outgrows the list', async () => {
+        const tasks = Array.from({ length: LIMIT }, (_, i) => task(`t${i + 1}`, i + 1, i < 40 ? ended(i) : {}));
+        const { conversation, sent, live } = planned(tasks);
+
+        await conversation.reply('one');
+        live.tasks = [...tasks, task('late', LIMIT + 1)];
+        await conversation.reply('two');
+        await conversation.reply('three');
+
+        expect(sent[0]).not.toContain('tasks are listed');
+        expect(changes(sent[1])).toEqual([expect.stringMatching(/^#61 id=late /)]);
+        expect(sent[1]).toContain('A task not listed still exists');
+        expect(sent[2]).not.toContain('A task not listed still exists');
+      });
+
+      it('still names every failed or waiting task it has no room for, every turn', async () => {
+        const tasks = grown(LIMIT + 2, 0, Object.fromEntries(Array.from({ length: LIMIT + 2 }, (_, i) => [i + 1, { status: 'failed' as const }])));
+        const { conversation, sent } = planned(tasks);
+
+        await conversation.reply('one');
+        await conversation.reply('two');
+
+        for (const message of sent) expect(message).toContain(`Failed or waiting among them: #${LIMIT + 1}, #${LIMIT + 2}.`);
+      });
+    });
+
     it('still names a listed task that was removed from the plan', async () => {
       const tasks = grown(LIMIT + 1, 1);
       const { conversation, sent, live } = planned(tasks);

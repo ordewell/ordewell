@@ -53,10 +53,11 @@ import { childEnv } from './childEnv';
 import { builtinManifestOf, runnerLabel, withAccountEnv } from '../RunnerAccounts';
 import { collectResearchContext } from '../ContextCollector';
 import { sensitiveEnvValues } from '../outboundSecrets';
-import type { AgentAdapter, AgentEvent, AgentProcessDeps, PlannerAsk, PlannerStartOptions, UsageLimitSignal } from './AgentAdapter';
+import type { AgentAdapter, AgentEvent, AgentProcessDeps, PlannerAsk, PlannerStartOptions, UsageLimitField } from './AgentAdapter';
 import type { TurnFile } from './turnFiles';
 import type { PlannerReadLimit } from '../plannerReadLimit';
 import { connectorFor, createPlannerAdapter } from './connectors';
+import { withDeclaredLimit } from '../runnerExit';
 import { isOrdewellTool, mapAgentTool, normalizeAgentArgs } from './agentTools';
 import { decidePlannerPermission, type PlannerPermissionGate } from './plannerPermissions';
 import { DEFAULT_PLANNER_MODES, type IsolatedExecution, type PlannerModes } from '../plannerModes';
@@ -151,7 +152,7 @@ interface HarnessTurn {
   researchLog: ResearchStep[];
   /** The agent's own failure, verbatim. Present means the turn did not complete. */
   error?: string;
-  usageLimit?: UsageLimitSignal | false;
+  usageLimit?: UsageLimitField;
   /** Set with `error` when the runner's manifest says the failure is its user being signed out (ADR-0052). */
   signIn?: RunnerSignIn;
   aborted?: boolean;
@@ -442,6 +443,8 @@ export class CliAgentAiService implements IAiService {
   compactions(): number { return this.compacted; }
 
   promptCacheTtlMs(): number | undefined { return connectorFor(this.runner)?.promptCacheTtlMs; }
+
+  promptCacheSeenMs(): number | undefined { return this.session?.adapter?.promptCacheSeenMs?.(); }
 
   heldSecrets(): readonly string[] { return this.environmentSecrets; }
 
@@ -779,7 +782,7 @@ export class CliAgentAiService implements IAiService {
     };
     const subagentUsage = new Map<string, UsageTotals>();
     let error: string | undefined;
-    let usageLimit: UsageLimitSignal | false | undefined;
+    let usageLimit: UsageLimitField | undefined;
     let stepIndex = 0;
     let backgroundAgents = 0;
     // The planner's own calls to Ordewell's tools, by call id, until they settle.
@@ -976,7 +979,7 @@ export class CliAgentAiService implements IAiService {
 
         case 'error':
           error = event.message;
-          usageLimit = event.usageLimit;
+          usageLimit = withDeclaredLimit(this.runner, event).usageLimit;
           return;
 
         case 'turn_end':

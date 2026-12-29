@@ -102,6 +102,8 @@ export interface Options {
   /** The enabled runners the user's settings file holds, read at each call as the host's settings are; the config's unless set. */
   enabledRunners?: () => string[] | undefined;
   isolation?: IWorktreeIsolation;
+  /** The folder an isolated run is in, where something is written to it; `/repo`, which is not there, unless set. */
+  workspace?: string;
   /** False leaves the plan as loaded, never executed by the user. */
   execute?: boolean;
   /** What runs script tasks (ADR-0035); the recording runner of {@link supervised}'s `scripts` unless set. */
@@ -110,6 +112,8 @@ export interface Options {
   leaseHost?: SessionDeps['leaseHost'];
   /** The node the session is, below the root (ADR-0056); the root unless set. */
   child?: SessionDeps['child'];
+  /** What a delegated task's child session gets of its own, its planner above all. */
+  childDeps?: SessionDeps['childDeps'];
   /** Where its sessions run (ADR-0059); the local worktrees unless set. */
   execution?: SessionDeps['execution'];
   /** Whether a planner may delegate here (ADR-0055 D21); the build's own unless set. */
@@ -131,6 +135,7 @@ export async function supervised(tasks: Task[] = [task('t1', 1), task('t2', 2)],
   const scripts = recordingRunner();
   const messages: SessionMessage[] = [];
   const notices: SessionNotice[] = [];
+  const workspace = options.isolation ? options.workspace ?? '/repo' : testWorkspace;
   const session = makeSession({
     aiService: planner.aiService,
     runner: run.runner,
@@ -138,6 +143,7 @@ export async function supervised(tasks: Task[] = [task('t1', 1), task('t2', 2)],
     isolation: options.isolation,
     leaseHost: options.leaseHost,
     child: options.child,
+    childDeps: options.childDeps,
     execution: options.execution,
     delegationOffered: options.delegationOffered,
     onDelegationTold: options.onDelegationTold,
@@ -147,9 +153,9 @@ export async function supervised(tasks: Task[] = [task('t1', 1), task('t2', 2)],
     onNotice: (n) => notices.push(n),
     config: fakeConfig(options.config),
     settings: () => ({ run: { ...settings }, ...(options.enabledRunners ? { enabledRunners: options.enabledRunners() } : {}) }),
-    ...(options.isolation ? { workspaceRoot: () => '/repo' } : {}),
+    workspaceRoot: () => workspace,
   });
-  session.loadPlan(plan(tasks, options.plan), 'build it', options.isolation ? '/repo' : testWorkspace);
+  session.loadPlan(plan(tasks, options.plan), 'build it', workspace);
   if (options.execute !== false) await session.execute({ command: 'run_plan' }, { kind: 'user' });
   return { session, planner, run, scripts, messages, notices, settings };
 }

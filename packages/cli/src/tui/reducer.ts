@@ -1,7 +1,7 @@
 import { NO_TURN, beforeOpenTurn, closeTurn, everyTaskPassed, fromTranscript, holdPrompt, runNotice, taskLogCommands, type ChildPlanView, type DecisionRecordEntry, type PlannerTurnReplay, type ExecutionRecord, type SerializedPlan, type SettingsResponse } from '@ordewell/core';
 import { bodyMode, chatEditorRoomFor } from './geometry';
 import { SPINNER_CYCLE, chatScrollGrowth, chatScrollMax, lastGoalOffered } from './layout';
-import { activeToken, argCompletions, argContext, composerCompletions, findCommand, listingContext, parseRunnerCommand, parseSlash, runnerCommandFor, type ParsedCommand } from './slash';
+import { activeToken, argCompletions, argContext, canonicalCommandName, composerCompletions, findCommand, listingContext, parseRunnerCommand, parseSlash, runnerCommandFor, type ParsedCommand } from './slash';
 import { applyKey, commit } from './editor';
 import { endRunningCompactions, hear, say, sayPrompt, wiped } from './transcript';
 import { announceMerge, askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
@@ -27,7 +27,7 @@ import { nameRunnerSession, runnerPickRefused, withPickedRunners } from './reduc
 import {
   handleMouseSelect, isMouseSelect, isScrollKey, isWheel, scrollChat, scrollDelta, scrollPointed, settlePanes, settlePlan, cursorOn, toggleDetail,
 } from './reducers/pointer';
-import { clamp, clampSelection, clearNotice, exit, reportError, requestQuit, stale, staleFailure, step, type Action, type Effect, type RunMessage, type Step } from './reducers/shared';
+import { clamp, clampSelection, clearNotice, exit, fail, reportError, requestQuit, stale, staleFailure, step, type Action, type Effect, type RunMessage, type Step } from './reducers/shared';
 import { belongsAbove, childFailed, childGone, childKey, childLost, childMessaged, treeMoved, aimed, childrenListed, commandInChild, confirmMoved, holdStopQuestion, leaveChild, onParent, readLanded, routeChild, sendAllToChild, speakToChild, takeBackHeld } from './reducers/children';
 import { treeRead } from './reducers/planList';
 import { rootId } from './reducers/children';
@@ -1171,6 +1171,16 @@ function builtInCommand(text: string): ParsedCommand | null {
   return command && known && known.source !== 'skill' ? command : null;
 }
 
+/** What to say when words follow a command whose usage takes none; null when it may run. `/quit` quits anyway, `/accounts` refuses with its own words. */
+function extraWordsRefusal({ name, args }: ParsedCommand): string | null {
+  const command = canonicalCommandName(name);
+  const usage = findCommand(command)?.usage;
+  if (args.length === 0 || !usage || usage.includes(' ') || command === 'quit' || command === 'accounts') return null;
+  if (command === 'stop') return 'Usage: /stop. To stop one task, use /cancel <id>.';
+  if (command === 'new') return 'Usage: /new. Type your goal after it.';
+  return `Usage: /${command}`;
+}
+
 /** Tab on the start screen: the next example goal in the composer, over nothing the user typed. */
 function nextExample(state: TuiState): TuiState {
   const goals = startExamples(state);
@@ -1224,7 +1234,10 @@ function submit(state: TuiState): Step {
   }
 
   const builtIn = builtInCommand(text);
-  if (builtIn) return commandInChild(cleared, builtIn.name) ?? runCommand(cleared, builtIn);
+  if (builtIn) {
+    const refusal = extraWordsRefusal(builtIn);
+    return refusal ? fail(cleared, refusal) : commandInChild(cleared, builtIn.name) ?? runCommand(cleared, builtIn);
+  }
   if (state.child) return speakToChild(state, cleared, text);
 
   // Files given back past the cap on a message stay, draft and all, until enough are removed.

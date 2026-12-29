@@ -1005,7 +1005,8 @@ export interface ReplyRun {
 export interface SkillLoad {
   invokedBy: 'user' | 'planner';
   name: string;
-  source: SkillSource;
+  /** `ordewell` is a text of Ordewell's own (`plannerRules`), which no folder holds. */
+  source: SkillSource | 'ordewell';
   /** The SKILL.md that won, home-abbreviated (`~/...`): which copy loaded is what a reader needs from it. */
   path: string;
   content: string;
@@ -1161,6 +1162,8 @@ export interface PendingPlanTurn {
   asks?: string[];
   /** The waits whose question or request its text says whole: a turn that takes it may answer those and no later one (ADR-0029). */
   shows?: string[];
+  /** The tasks a supervisor input tells of again, as ones a turn left waiting or failed: what else it says of a task is no reminder of its question (ADR-0053). */
+  reminds?: string[];
   /** What waited for an answer as the user sent this message, which its words may be about (ADR-0029). */
   stood?: string[];
   /** It goes with the next turn and opens none (ADR-0057 R6). */
@@ -1773,7 +1776,7 @@ export function approvalRecordOf(plan: ApprovalRecord): ApprovalRecord {
 /**
  * A task the scheduler leaves for the user (ADR-0035): an AI or script task
  * not started yet, in a plan they approved, outside their approval record —
- * the planner added it since, or changed a script's body. It starts once they
+ * the planner added it since, changed a script's body, or let it do more. It starts once they
  * start it or execute the plan. In a plan they never approved nothing is
  * theirs yet, so nothing is singled out.
  */

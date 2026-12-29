@@ -815,7 +815,7 @@ describe('cursor-agent models', () => {
     expect(agent.problems).toEqual([]);
   });
 
-  it('ends a turn Cursor refuses for the account\'s plan as an ordinary turn, which is not a usage limit', async () => {
+  it('ends a turn Cursor refuses for the account\'s plan as failed, in Cursor\'s words, which are not a usage limit', async () => {
     const { mcp } = await taskToken();
     const { agent, adapter } = cursor(replay('model', CONTACT_ON));
     await adapter.start(taskStart(mcp, 'default', { model: MODEL }));
@@ -823,9 +823,9 @@ describe('cursor-agent models', () => {
 
     expect(note('model', 'prompt-answered')).toMatchObject({ stopReason: 'end_turn', error: null });
     expect(JSON.stringify(events)).toContain('Upgrade your plan to continue');
-    expect(events.at(-1)).toMatchObject({ type: 'turn_end' });
-    expect(events.at(-1)).not.toMatchObject({ interrupted: true });
-    expect(classifyRunnerStop('Upgrade your plan to continue')).toBe('stopped');
+    const failure = events.at(-1) as Extract<AgentEvent, { type: 'error' }>;
+    expect(failure).toMatchObject({ type: 'error', message: expect.stringMatching(/ ended the turn: Upgrade your plan to continue$/) });
+    expect(classifyRunnerStop(failure)).toBe('stopped');
     expect(agent.problems).toEqual([]);
     await agent.finished;
   });

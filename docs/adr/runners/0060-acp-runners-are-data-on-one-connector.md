@@ -648,6 +648,22 @@ directory) first; an empty answer falls through to `copilot help config`
 (ADR-0004). It has no sign-in status command, so a signed-out Copilot is
 learned from `-32000` and shown with its `copilot login`
 ([ADR-0052](../routing/0052-a-signed-out-coding-agent-is-flagged-and-signs-in-from-the-chat.md)).
+That catalog is the build's, not the account's, so Copilot's headless server
+(`copilot --headless --stdio`, the one its SDK drives) is asked `models.list`
+first (`accountModels`): it names the account's models and whether `auto` runs,
+with no session opened, on every build tried from 1.0.105 to 1.0.129 (1.0.105
+names no tiers, so its empty list is followed by one start on `auto`). Beside
+named models `auto` is always listed: the tiers it reports are routing
+preferences, and none enabled does not say `auto` is refused. Starts
+cannot: up to 1.0.115 they open a session on any id, a made-up one too. Where
+the server gives no list, or `COPILOT_PROVIDER_BASE_URL` puts Copilot on the
+user's own provider, starts answer: the catalog is listed once one on its
+models opens a session. A server that stays silent (hung, or its protocol
+changed) is followed by starts too, ended by a first one as silent. A plan with the automatic choice alone (Student, Free) has
+every other model refused and `auto` opened, so `auto` is listed by itself and
+the account is signed in (#940): `Model "…" is not available` never says a
+sign-in is missing. Signed out, 1.0.115, 1.0.121 and 1.0.129 refuse every
+start, `auto` included, with `-32000`.
 
 ## Qwen Code
 
@@ -1022,8 +1038,10 @@ user's own default model: the next process opened on it
 whichever model the last one set. The account with no paid plan was refused a
 turn on a model it may not use, and in `plan` mode, with the message "Upgrade
 your plan to continue" and the stop reason `end_turn` (`model.jsonl`,
-`plan.jsonl`). That reads as an ordinary turn that ended without
-`task_complete`, not as a usage limit, so the task is not paused for a reset.
+`plan.jsonl`). Cursor uses the same words for a used-up
+plan, so the turn fails with them and the task waits for the person, but is not
+paused for a reset (`limits`,
+[ADR-0018](0018-structured-runner-transport.md) U1).
 A signed-out
 `session/new` fails with `-32000` "Authentication required"
 (`signed-out.jsonl`), and the manifest signs in with `cursor-agent login`. Its
@@ -2211,3 +2229,5 @@ route's shape.
 - 2026-12-23 — R1: the per-runner tables outside `CONNECTORS` are gone: a planner's in-turn agents, the native-shell checks, the account-limit readers and the container runners are required connector fields, checked for every connector by `connectorAnswers.test.ts`; the catalog says only where a connector does not plan, holds the first-screen installers and short names, and decides which agents' badges have a colour, which five had been missing.
 - 2026-12-27 — R3: an Antigravity CLI planner's lazy `call_mcp_tool` to one of the user's own MCP servers is no longer refused as a command by its `execute` kind: the profile names its server and tool (`mcpTool`, request and report agreeing), and the call is held for the envelope as an MCP request scoped `mcp__<server>__<tool>`, decided by the planner's usual approval rules as Claude Code's and Codex's are. A call to `ordewell-plans` stays refused, since agy cannot disable that server at spawn (ADR-0083, S4 layer 3), and so does one whose arguments the approval cannot show (not an object in `rawInput`, or differing between the copies the request and report carry). Shown live on agy 1.6.4: refused before, asked and run once approved after, and not run when refused.
 - 2026-12-28 — R3: a profile that plans says how its agent names a call of the user's own MCP servers, or why it reads none (`mcpTool`), and is refused at load otherwise. Until now only Antigravity CLI's did (2026-12-27), so a Copilot or Qwen Code planner's call was refused with nobody asked, some with the refusal of a shell or a write by the kind the agent guessed. Both now ask, shown live on Copilot CLI 1.0.129 and Qwen Code 0.26.6 with a scripted model on loopback (`mcp-other.jsonl`). A name that does not say for certain where the server ends is refused, never guessed from a title. Cursor's stay refused, its request not showing the arguments; Gemini CLI's policy denies them and Cline, goose, Grok Build, Kimi Code and DeepSeek Harness start a planner without them. A refused MCP call now says why in place of its kind's refusal, and a server named like Ordewell's own is refused on every agent.
+- 2026-12-28 — a profile declares what its agent says at a limit (`limits`, ADR-0018 U1); a turn Cursor refuses with "Upgrade your plan to continue" fails with those words.
+- 2026-12-28 — Copilot: a refused model is no sign-out (#940): on a plan with the automatic choice alone `auto` is listed by itself (`modelStart.automatic`), and only `-32000` reads signed out. The account's own list is asked first (`accountModels`).

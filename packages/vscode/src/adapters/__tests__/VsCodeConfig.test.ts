@@ -50,6 +50,29 @@ afterEach(() => {
   __resetConfig();
 });
 
+describe('VsCodeConfig.traces', () => {
+  it('uses only user settings and keeps the receiver when disabled', async () => {
+    const config = new VsCodeConfig();
+    __setWorkspaceConfig({ 'traces.enabled': true });
+    expect(config.traces).toEqual({ enabled: false, port: 4318, path: '/v1/traces' });
+    __setConfig({ 'traces.enabled': true, 'traces.port': 14318, 'traces.path': '/collector' });
+    expect(config.traces).toEqual({ enabled: true, port: 14318, path: '/collector' });
+    await expect(config.updateTraces({ path: '//host' })).rejects.toThrow(/single slash/);
+    await config.updateTraces({ enabled: false });
+    expect(config.traces).toEqual({ enabled: false, port: 14318, path: '/collector' });
+    await config.updateTraces({ port: 6006, path: '' });
+    expect(config.traces).toEqual({ enabled: false, port: 6006, path: '/v1/traces' });
+  });
+
+  it('declares application settings with the receiver defaults', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../package.json'), 'utf8'));
+    const properties = manifest.contributes.configuration.properties;
+    expect(properties['ordewell.traces.enabled']).toMatchObject({ scope: 'application', default: false });
+    expect(properties['ordewell.traces.port']).toMatchObject({ default: 4318, minimum: 1, maximum: 65535 });
+    expect(properties['ordewell.traces.path'].default).toBe('/v1/traces');
+  });
+});
+
 describe('VsCodeConfig.worktreeIsolation', () => {
   it('defaults to on with no setup command', async () => {
     const store = await makeStore({});

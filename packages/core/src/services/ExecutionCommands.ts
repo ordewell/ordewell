@@ -6,7 +6,7 @@ import { resolveTaskRef, resolveUserTaskRef } from './TaskRefs';
 import { shownMachine, type MachineLabel } from '../models/Machine';
 import { actorAuthority, type ExecutionActor, type ExecutionCommandName, type ExecutionRecord, type ScriptConsent, type ScriptResult, type SupervisorLevel } from '../models/Execution';
 import { landingStop, type LandingStop } from '../models/LandingStop';
-import { sameScriptBody, scriptBodyOf, scriptBodyText, type ScriptBody } from '../models/ScriptTask';
+import { scriptBodyOf, scriptBodyText, withinScriptConsent, type ScriptBody } from '../models/ScriptTask';
 import { reportEnded, scriptResultOf, taskReport } from './taskReport';
 import type { ApprovalDecision, ApprovalRequest, IApproval } from '../interfaces/IApproval';
 import type { RunnerRequestVerdict } from './runnerRequestShapes';
@@ -801,7 +801,7 @@ export class ExecutionCommands {
     }
     // The yes was to the body on the card: one changed meanwhile is not what was consented to.
     const now = this.located(draft.id);
-    if (!now || !sameScriptBody(now.task, draft) || (now.task.status !== 'pending' && now.task.status !== 'approved')) {
+    if (!now || !withinScriptConsent(draft, now.task) || (now.task.status !== 'pending' && now.task.status !== 'approved')) {
       return this.refuse(command, actor, now ?? added, `Script ${describe(added)} changed while the user was asked, so it was not started.`);
     }
     return { by: 'card' };
@@ -1238,8 +1238,8 @@ export class ExecutionCommands {
           for (const id of leaves ?? []) this.orchestrator.holdGuarded(id);
           await (unattended ? this.host.joinRun(waiting.length - left.length, left.length, actor) : this.host.joinRun(0, waiting.length, actor));
           if (this.host.runBlocked()) return { message: this.voiceOf(actor).blockedRun(this.lastCommitOffered) };
-          const held = unattended || waiting.length === 0 ? '' : ` ${capitalize(named(waiting))} ${waiting.length === 1 ? 'was' : 'were'} added after the user ran the plan, so ${waiting.length === 1 ? 'it waits' : 'they wait'} until they start ${waiting.length === 1 ? 'it' : 'them'} or run the plan again.`;
-          const under = live.length === 0 ? '' : `${named(live)} ${live.length === 1 ? 'is' : 'are'} already running, and `;
+          const held = unattended || waiting.length === 0 ? '' : ` ${capitalize(numbered(waiting))} ${waiting.length === 1 ? 'was' : 'were'} added after the user ran the plan, so ${waiting.length === 1 ? 'it waits' : 'they wait'} until they start ${waiting.length === 1 ? 'it' : 'them'} or run the plan again.`;
+          const under = live.length === 0 ? '' : `${numbered(live)} ${live.length === 1 ? 'is' : 'are'} already running, and `;
           const limit = this.orchestrator.runHeld ? ' A usage limit holds the run, so nothing starts before its reset.' : '';
           return { message: this.runningLine(actor, `The plan is running: ${under}each task in the run starts as its dependencies finish.${limit}${held}${this.exclusionLines(left)}${this.failuresJoined(actor)}`) };
         },
@@ -1278,7 +1278,7 @@ export class ExecutionCommands {
         if (this.host.runBlocked()) return { message: this.voiceOf(actor).blockedRun(this.lastCommitOffered) };
         const started = this.all().filter(({ task }) => this.running(task.id));
         const waits = this.exclusionLines(left);
-        if (started.length > 0) return { message: this.runningLine(actor, `The plan is running: ${named(started)} started, and the rest start as their dependencies finish.${waits}`) };
+        if (started.length > 0) return { message: this.runningLine(actor, `The plan is running: ${(actor.kind === 'user' || actor.kind === 'autorun' ? named : numbered)(started)} started, and the rest start as their dependencies finish.${waits}`) };
         return {
           message: this.runningLine(actor, `${this.orchestrator.startsHeld
             ? 'The plan is running: what is ready starts once this reply ends, and the rest as their dependencies finish.'
@@ -1290,13 +1290,13 @@ export class ExecutionCommands {
 
   /** What a `run_plan` leaves waiting for the user over their exclusions, each with its rule. */
   private exclusionLines(left: readonly Located[]): string {
-    return left.map((entry) => ` ${capitalize(describe(entry))} waits for the user: the planner allowlist ${this.held(entry.task)}. Tell them.`).join('');
+    return left.map((entry) => ` ${capitalize(numbered([entry]))} waits for the user: the planner allowlist ${this.held(entry.task)}. Tell them.`).join('');
   }
 
   /** What a supervisor's `run_plan` leaves failed in the run it joins, where a new run would have retried it. */
   private failuresJoined(actor: ExecutionActor): string {
     const failed = actor.kind === 'supervisor' || actor.kind === 'subplanner' ? this.all().filter(({ task }) => task.status === 'failed') : [];
-    return failed.length === 0 ? '' : ` ${capitalize(named(failed))} failed and ${failed.length === 1 ? 'stays' : 'stay'} failed: joining a run retries nothing.`;
+    return failed.length === 0 ? '' : ` ${capitalize(numbered(failed))} failed and ${failed.length === 1 ? 'stays' : 'stay'} failed: joining a run retries nothing.`;
   }
 
   /**
@@ -1307,7 +1307,7 @@ export class ExecutionCommands {
   private runningLine(actor: ExecutionActor, running: string): string {
     const failed = actor.kind === 'planner-turn' ? this.all().filter(({ task }) => task.status === 'failed') : [];
     if (failed.length === 0) return running;
-    const left = `${capitalize(named(failed))} failed and ${failed.length === 1 ? 'stays' : 'stay'} failed, and run_plan gives no fresh chance. ${this.voiceOf({ kind: 'planner-turn' }).retry}`;
+    const left = `${capitalize(numbered(failed))} failed and ${failed.length === 1 ? 'stays' : 'stay'} failed, and run_plan gives no fresh chance. ${this.voiceOf({ kind: 'planner-turn' }).retry}`;
     return this.orchestrator.isScheduling || this.orchestrator.hasLiveWork || this.orchestrator.runHeld ? `${running} ${left}` : `Nothing could start. ${left}`;
   }
 
@@ -2091,6 +2091,9 @@ export class ExecutionCommands {
           const after = voice.afterMergeStop(result.landed ?? [], changes);
           throw new Stopped(`Merge all stopped: ${mergeStopped(result)}. ${after}`, payload);
         }
+        if (result.nothing) {
+          return { message: `Nothing was merged: no landed work is waiting for ${users ? 'your' : 'the user\'s'} branch.`, startedNothing: true, ...(payload ? { payload } : {}) };
+        }
         return {
           message: `Merged the run's landed work into ${users ? 'your' : 'the user\'s'} branch. Tasks waiting at a merge gate for it can start.`,
           ...(payload ? { payload } : {}),
@@ -2452,6 +2455,12 @@ function describe({ task, ref }: GuardTarget): string {
 function named(tasks: readonly Located[]): string {
   const labels = tasks.map(describe);
   return labels.length < 2 ? labels.join('') : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+}
+
+/** Tasks by reference alone, for a planner that asked to run a plan it is shown: the plan holds their titles. */
+function numbered(tasks: readonly Located[]): string {
+  const refs = tasks.map(({ ref }) => ref);
+  return refs.length < 2 ? `task ${refs.join('')}` : `tasks ${refs.slice(0, -1).join(', ')} and ${refs[refs.length - 1]}`;
 }
 
 /**

@@ -24,6 +24,7 @@ import { handleDecisions } from './decisions';
 import { handlePlanner, handlePlannerEffort } from './planner';
 import { handleModel } from './model';
 import { handleParallel } from './parallel';
+import { handleTraces } from './traces';
 import { handleAutomerge, handleAutorun, handleConnectors, handleDelegation, handleSupervisor, handleTrailer } from './runSettings';
 import { containersOffered } from '@ordewell/core';
 import { handleContainers } from './containers';
@@ -69,6 +70,7 @@ export const COMMANDS: Record<string, (args: string[]) => Promise<void> | void> 
   planner: handlePlanner,
   'planner-effort': handlePlannerEffort,
   parallel: handleParallel,
+  traces: handleTraces,
   key: handleKey,
   accounts: handleAccounts,
   pair: handlePair,

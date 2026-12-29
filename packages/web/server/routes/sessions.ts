@@ -16,6 +16,7 @@ import {
   listedPlanStatus,
   machineFromHeaders,
   type DisconnectResponse,
+  type ErrorBody,
   migratePlanState,
   readSession,
   sessionDataBytes,
@@ -30,6 +31,7 @@ import {
   type SessionListResponse,
   type SessionMeta,
   type SessionResponse,
+  SessionNotFoundError,
   type TaskLogAttemptsResponse,
   type TaskLogResponse,
 } from '@ordewell/core';
@@ -268,6 +270,9 @@ export function sessionsRoute(pool: OrchestratorPool) {
         position: pool.streamPosition(id),
       } satisfies AdoptSessionResponse);
     } catch (err: unknown) {
+      if (err instanceof SessionNotFoundError && pool.isOpening(c.req.param('id'), ws)) {
+        return c.json({ error: err.message, code: 'session_not_found', opening: true } satisfies ErrorBody, 404);
+      }
       return failure(c, err, 'load session', { message: 'Failed to load session' });
     }
   });

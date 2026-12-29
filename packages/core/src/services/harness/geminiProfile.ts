@@ -4,6 +4,7 @@ import { plannerToolSet, taskToolSet } from '../mcp/tools';
 import type { AcpProfile } from './acpProfiles';
 import { DELEGATION_REFUSED } from './acpRoles';
 import { GEMINI_KEY_ROUTE } from './geminiKeyRoute';
+import { resetAfter, type LimitMessages } from './limitMessages';
 
 /** Gemini names an MCP tool `mcp_<server>_<tool>`, in what it shows the model and at the head of its call ids. */
 const SERVER_PREFIX = `mcp_${ORDEWELL_MCP_SERVER_NAME}_`;
@@ -104,12 +105,51 @@ denyMessage = "Only Ordewell's MCP tools are on in this session."
 `;
 }
 
+const GEMINI_CLI_LIMITS: LimitMessages = {
+  messages: [
+    {
+      means: 'usage-limit',
+      example: 'You have exhausted your daily quota on this model.',
+      says: /\bYou have exhausted your daily quota on this model\b/,
+      source: 'Gemini CLI 0.66.0, googleQuotaErrors.ts',
+    },
+    {
+      means: 'usage-limit',
+      example: 'You have exhausted your capacity on this model. Your quota will reset after 7h38m7s.',
+      says: /\bYou have exhausted your capacity on this model\b/,
+      source: 'https://github.com/google-gemini/gemini-cli/issues/25671',
+    },
+    {
+      means: 'plan',
+      example: 'Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-3.1-pro',
+      says: /\bQuota exceeded for metric: [^\n]*\blimit: 0(?![\d.])/,
+      source: 'https://github.com/google-gemini/gemini-cli/issues/22486; a limit of 0 is a model the tier lacks',
+    },
+    {
+      means: 'throttle',
+      example: 'Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_input_token_count, limit: 125000\nPlease retry in 15.002899939s.',
+      says: /\bPlease retry in (?:[\d.]+ms|(?:[1-9]?\d|1[01]\d)(?:\.\d+)?s)\b/,
+      source: 'https://github.com/google-gemini/gemini-cli/issues/8883',
+    },
+    {
+      means: 'throttle',
+      example: 'No capacity available for model gemini-3.5-flash on the server',
+      says: /\bNo capacity available for model\b/,
+      source: 'https://github.com/google-gemini/gemini-cli/issues/28772',
+    },
+  ],
+};
+
+const geminiUsageLimitReset = resetAfter(/\b(?:quota will reset after|Please retry in) ([\d.dhms]+)/g);
+
 /**
  * Gemini CLI over ACP (`gemini --acp`), checked against the recordings in
  * `__tests__/fixtures/acp/gemini-cli/` (ADR-0060).
  */
 export const GEMINI_CLI_PROFILE: AcpProfile = {
   manifest: GEMINI_CLI_MANIFEST,
+  limits: GEMINI_CLI_LIMITS,
+  usageLimitReset: geminiUsageLimitReset,
   // Every recorded turn's total is its input and output, with more thoughts beside them than output.
   thoughtsApart: true,
   // An untrusted folder, which a new worktree is to Gemini, connects no MCP

@@ -28,16 +28,17 @@ function holdingRunner(): IRunner {
   return { activeCount: 0, spawn: vi.fn(async () => new FakeRunnerSession()), stop: vi.fn(), stopAll: vi.fn() };
 }
 
-export async function liveDaemon() {
-  const dir = mkdtempSync(join(tmpdir(), 'ordewell-desktop-live-'));
+/** `looking`: no planner is chosen, and a first message waits while the daemon looks for an installed one. `home`: another daemon's, whose saved sessions this one then opens as its own. */
+export async function liveDaemon({ looking, home }: { looking?: () => Promise<void>; home?: string } = {}) {
+  const dir = home ?? mkdtempSync(join(tmpdir(), 'ordewell-desktop-live-'));
   const workspace = join(dir, 'ws');
   mkdirSync(join(workspace, '.git'), { recursive: true });
   const restoreEnv = setEnv({
     ...homeEnv(dir),
     ORDEWELL_SETTINGS_PATH: join(dir, 'settings.json'),
-    AI_PROVIDER: 'openrouter',
-    ORCHESTRATOR_MODEL: 'openrouter/auto',
-    OPENROUTER_API_KEY: 'sk-or-test',
+    AI_PROVIDER: looking ? undefined : 'openrouter',
+    ORCHESTRATOR_MODEL: looking ? undefined : 'openrouter/auto',
+    OPENROUTER_API_KEY: looking ? undefined : 'sk-or-test',
     ORDEWELL_ENABLED_RUNNERS: 'claude-code',
     ORDEWELL_PLANNER_EFFORT: undefined,
     ORDEWELL_AUTONOMOUS_MODE: 'true',
@@ -52,17 +53,20 @@ export async function liveDaemon() {
     runner: holdingRunner(),
     runnerInstallation: {
       filterInstalled: async (runners) => runners.filter((id) => id === 'claude-code'),
-      plannerUsability: async (id) => ({ usable: id === 'claude-code' }),
+      plannerUsability: async (id) => { await looking?.(); return { usable: id === 'claude-code' }; },
       runnerUsability: async (id) => ({ usable: id === 'claude-code' }),
     },
     codexSandbox: { ensure: async () => {}, refresh: async () => {} },
   });
+  if (looking) void pool.detectInstalledPlanner();
   const server = http.createServer();
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
   const { token, file } = mintDaemonToken(port);
   const admission = { port, token, tokenFile: file };
-  server.on('request', createRequestListener(createApp(pool, admission), admission));
+  const listener = createRequestListener(createApp(pool, admission), admission);
+  // A request broken off half sent rejects, which the daemon's process logs and goes on.
+  server.on('request', (req, res) => { listener(req, res).catch(() => undefined); });
   attachWsHandler(server, pool, admission);
   const sockets = new Set<Duplex>();
   server.on('upgrade', (_request, socket: Duplex) => {
@@ -71,6 +75,7 @@ export async function liveDaemon() {
   });
 
   return {
+    home: dir,
     workspace,
     port,
     pool,
@@ -80,7 +85,7 @@ export async function liveDaemon() {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       restoreEnv();
-      rmSync(dir, { recursive: true, force: true });
+      if (home === undefined) rmSync(dir, { recursive: true, force: true });
       vi.restoreAllMocks();
     },
   };
