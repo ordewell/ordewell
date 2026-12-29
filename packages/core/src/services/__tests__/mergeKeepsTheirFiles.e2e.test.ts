@@ -275,7 +275,7 @@ describe.skipIf(!hasGit)('what of the person\'s stops a merge', () => {
     expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged' });
     git(root, 'add', 'other.txt');
 
-    expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged' });
+    expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged', nothing: true });
     expect(await iso.mergeBlocks!(run)).toEqual([]);
     expect(read(root, 'other.txt')).toBe('agreed, and more\n');
   });

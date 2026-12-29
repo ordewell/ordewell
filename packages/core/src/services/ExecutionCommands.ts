@@ -33,7 +33,7 @@ import { manualOverrideConfirmation, manualOverrideStopFirst, type OverrideDirec
 import { actionPhrase, type SurfaceControls, type UserAction } from './surfaceControls';
 import { actsForUser, asksToApprove, startsUnattended } from './autonomy';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
-import { integrationGoneNotice, landedNotice } from './mergeResultNotice';
+import { droppedCommitsNotice, gitSettingNotice, integrationGoneNotice, landedNotice } from './mergeResultNotice';
 import { checkpointNotWaiting } from './checkpointAnswer';
 import { runsSealed } from './PlanChangeCheck';
 import { parsePlanPath } from '../models/Handoff';
@@ -2088,8 +2088,13 @@ export class ExecutionCommands {
         if (result.outcome !== 'merged') {
           const voice = this.voiceOf(actor);
           const changes = result.outcome === 'blocked' && result.blocked.some((b) => b.reason === 'uncommitted-changes');
-          const after = voice.afterMergeStop(result.landed ?? [], changes);
+          const after = result.repairedBy
+            ? `${landedNotice(result.landed ?? [])} "${result.repairedBy.title}" repairs it in the run: merge again once it has landed.`
+            : voice.afterMergeStop(result.landed ?? [], changes);
           throw new Stopped(`Merge all stopped: ${mergeStopped(result)}. ${after}`, payload);
+        }
+        if (result.nothing) {
+          return { message: `Nothing was merged: no landed work is waiting for ${users ? 'your' : 'the user\'s'} branch.`, startedNothing: true, ...(payload ? { payload } : {}) };
         }
         return {
           message: `Merged the run's landed work into ${users ? 'your' : 'the user\'s'} branch. Tasks waiting at a merge gate for it can start.`,
@@ -2768,6 +2773,8 @@ export function mergeStopped(result: IsolationMergeResult): string {
           case 'merge-in-progress': return `${where} has a merge in progress`;
           case 'partial-landing': return `${where} holds part of a task whose landing could not be rolled back`;
           case 'integration-gone': return integrationGoneNotice(b.repo, b.branch);
+          case 'dropped-commits': return droppedCommitsNotice(b.repo, b.branch, b.commits);
+          case 'git-setting': return gitSettingNotice(b.repo, b.setting, b.effect);
           case 'git-error': return `git could not check ${where}`;
           // Never reached: a repo off its branch is said above, alone.
           case 'wrong-branch': return overlap;

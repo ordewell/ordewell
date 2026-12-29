@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import * as path from 'path';
 import { resolveHandoffReferences } from './handoffReferences';
 import { readSavedPatch } from './taskDiffRead';
+import { traceRun } from '../telemetry/trace';
 import { afterAllReader } from './AfterAll';
 import { savedPatchOf } from '../models/Handoff';
 import { createAiService, type IAiService } from './AiService';
@@ -67,7 +68,7 @@ import { PlannerReadLimit, plannerReadLimitOf } from './plannerReadLimit';
 import { sharedWebResponseCache, type WebResponseCache } from './WebResponseCache';
 import { sharedSearchBackends } from './searchBackend';
 import { WEB_SEARCH_KEY_ENV } from './webSearchEnv';
-import { PROVIDER_PRIORITY, runnerForProvider } from './ProviderRegistry';
+import { PROVIDER_LABEL, PROVIDER_PRIORITY, runnerForProvider } from './ProviderRegistry';
 import { RUNNER_LABELS } from './runnerCatalog';
 import { VENDORS } from './apiProviders';
 import type { HeldValue } from '../utils/redactSecrets';
@@ -592,6 +593,7 @@ export function createSession(deps: SessionDeps): Session {
     ...position.run(),
     ...(execution ? { execution } : {}),
     startRefused: (why) => session.startRefused(why),
+    addBranchRepair: (draft) => session.addBranchRepair(draft),
     autonomous: () => position.autonomous(deps.config.autonomousMode),
     inheritedProtectedPaths: () => position.inheritedProtectedPaths(),
     startUnsealed: (task) => position.startUnsealed(task),
@@ -886,6 +888,8 @@ export class Session {
   private readonly config: IConfig;
   private readonly catalog: SessionCatalog;
   private plan: LegacyPlanState | null = null;
+  private trace: ReturnType<typeof traceRun>;
+  private parentTask?: import('../telemetry/protobuf').Ref;
   private goal = '';
   /** The code root: what its planner and runners read and git works in. See {@link stateRoot} for Ordewell's own files. */
   private workspace: string;
@@ -1283,6 +1287,7 @@ export class Session {
       notice: (message) => this.notice('error', message),
       wakeUpsRefused: (err) => this.supervision.wakeUpsRefused(err),
       plannerRunner: () => runnerForProvider(this.config.aiProvider),
+      plannerName: () => PROVIDER_LABEL[this.config.aiProvider] ?? 'Planner',
     });
 
     this.supervision = new RunSupervision({
@@ -1471,7 +1476,7 @@ export class Session {
   /** What a merge says of the first-run feedback notice: nothing while the run goes on, whose end says it (ADR-0075). */
   private mergeFeedback(result: IsolationMergeResult, endFollows = false): { feedbackDue?: true } {
     const over = !endFollows && !this.orchestrator.activity.advancesOnItsOwn && !this.supervision.endUnsettled;
-    return result.outcome === 'merged' && over && this.feedbackDue() ? { feedbackDue: true } : {};
+    return result.outcome === 'merged' && !result.nothing && over && this.feedbackDue() ? { feedbackDue: true } : {};
   }
 
   /** Whether the run as it stands, ended, is one to show the first-run feedback notice at (ADR-0075). */
@@ -2278,6 +2283,7 @@ export class Session {
       },
       child: (spec) => {
         const child = this.childSession(spec);
+        child.parentTask = this.trace?.task(spec.task.id);
         return {
           load: (plan, goal) => child.loadPlan(plan, goal, spec.cwd, { sessionId: spec.placement.sessionId }),
           asNode: (task, mandate) => child.seat.asNode(task, mandate),
@@ -2541,6 +2547,11 @@ export class Session {
     const relay = this.events.observer(() => this.plan);
     return this.saves.observe({
       ...relay,
+      onAttemptStep: step => this.trace?.step(step),
+      onRunEnded: ({ stopped, woundDown }) => {
+        void this.trace?.end(stopped, woundDown);
+        this.trace = undefined;
+      },
       onRunStarted: () => {
         if (this.plan) this.announcePlan();
       },
@@ -2549,7 +2560,7 @@ export class Session {
         const taskId = trigger.kind === 'gate' ? trigger.taskId : undefined;
         // Saved either way: the run record changed with the merge.
         this.mutatePlan(() => {
-          if (result.outcome === 'merged') {
+          if (result.outcome === 'merged' && !result.nothing) {
             this.conversation.append('assistant', taskId === undefined
               ? 'Ordewell setting: auto-merged at the end of the run'
               : `Ordewell setting: auto-merged for task ${this.store.get(taskId)?.order ?? taskId}`, { kind: 'system', actor: 'Ordewell setting' });
@@ -2558,11 +2569,12 @@ export class Session {
         });
         this.broadcast({ type: 'isolation_merge', result, trigger, ...this.mergeFeedback(result, endFollows) });
         // No confirmation was asked of an automatic merge, so the trailer is disclosed beside it (ADR-0030).
-        if (result.outcome === 'merged' && claimTrailerDisclosure({ trailerOn: this.plannedWithTrailer() })) this.notice('info', TRAILER_DISCLOSURE);
+        if (result.outcome === 'merged' && !result.nothing && claimTrailerDisclosure({ trailerOn: this.plannedWithTrailer() })) this.notice('info', TRAILER_DISCLOSURE);
         this.announceClosed();
         // One the user's checkout alone stopped is looked at again by itself: nothing for the supervisor to do.
         if (result.outcome !== 'merged' && !waitedOut) this.supervision.observe({ kind: 'auto_merge_stopped', ...(taskId === undefined ? {} : { taskId }), detail: mergeStopped(result) });
       },
+      onTookIn: (took) => this.conversation.tellTookIn(took),
       onAutoMergeHeld: ({ taskId, holders }) => {
         this.supervision.observe({ kind: 'auto_merge_held', taskId, taskIds: [...holders] });
       },
@@ -2603,6 +2615,7 @@ export class Session {
       },
     }, {
       onRunStarted: ({ origin }) => {
+        if (this.plan) this.trace = traceRun(this.config.traces, this.sessionId, this.store, this.parentTask);
         if (this.plan) this.supervision.runStarted(origin);
       },
       onTaskSettled: ({ taskId }) => {
@@ -3979,6 +3992,11 @@ export class Session {
   private requireSettledRun(): void {
     this.runs.requireRun();
     if (this.orchestrator.isRunning) throw new PlanEditError('The run is still running: stop it first');
+  }
+
+  /** See {@link PlanEditor.addBranchRepair}. */
+  addBranchRepair(draft: Partial<Task>): Readonly<Task> | null {
+    return this.editor.addBranchRepair(draft);
   }
 
   /** Add the task that merges a conflicted task's branch by hand; see {@link PlanEditor.addConflictResolver}. */

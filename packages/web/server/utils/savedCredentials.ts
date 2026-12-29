@@ -8,10 +8,10 @@ export function isSavedCredential(key: string): boolean {
 
 /**
  * The run settings the daemon saves beside the credentials: the planner
- * choice and Parallel tasks (ADR-0030). The CLI and the TUI save them to the
+ * choice, Parallel tasks (ADR-0030) and trace endpoint. The CLI and the TUI use the
  * same file, so the latest pick wins whichever surface made it.
  */
-export const SAVED_CHOICE_ENV: readonly string[] = [...PLANNER_CHOICE_ENV, 'ORDEWELL_MAX_PARALLEL'];
+export const SAVED_CHOICE_ENV: readonly string[] = [...PLANNER_CHOICE_ENV, 'ORDEWELL_MAX_PARALLEL', 'ORDEWELL_TRACES', 'ORDEWELL_TRACES_PORT', 'ORDEWELL_TRACES_PATH'];
 
 /**
  * Provider keys and endpoints set through the daemon outlive it, in the file
@@ -45,7 +45,7 @@ export function saveCredentials(env: Readonly<Record<string, string>>, file: str
 }
 
 /**
- * Save the planner choice and Parallel tasks of an accepted settings write, so
+ * Save the choices of an accepted settings write, so
  * a daemon started again (the app quit, an update, a crash) comes back with
  * them. An empty value clears the line, as it cleared the daemon's own. Only
  * the ones the file holds another value for are written, and a file that

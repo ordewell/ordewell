@@ -604,7 +604,7 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
       const before = heads(dir);
 
       expect(await iso.mergeBlocks!(run)).toEqual([]);
-      expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged' });
+      expect(await iso.mergeIntoCheckedOut(run)).toEqual({ outcome: 'merged', nothing: true });
 
       expect(heads(dir)).toEqual(before);
     });

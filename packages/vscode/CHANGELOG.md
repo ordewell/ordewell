@@ -2,6 +2,105 @@
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-29
+
+**A big part of a goal can now get a planner of its own.** Where a part is large
+and stands apart from the rest, your planner may hand it to a subplanner, which
+writes its own plan, runs its tasks on a branch of its own and reports back. You
+can open it, watch it work and write to it. Most goals need none, and then nothing
+changes for you.
+
+### Added
+
+- **Sessions side by side stay up to date with your branch.** While a run is
+  going, new commits on your branch, yours or another session's, flow into it, so
+  its next tasks build on them. If Merge all meets a conflict with your branch, an
+  agent repairs it in the run; you look at the result and press Merge all again.
+  Your checkout and running tasks are not touched, and commits you removed stay
+  out (#938).
+- **A GitHub Copilot CLI or Qwen Code planner can use your own MCP servers.** It
+  asks you first, except for tools with a read-like name and servers you marked as
+  trusted in Qwen Code. Some server names are still refused, on Copilot CLI those
+  with a `-` among them (#951).
+
+### Changed
+
+- **Subplanners are on by default** and no longer called experimental. Each one
+  stops and asks you when it and everything it started have used 200 million
+  tokens; you can change that limit or take it away. A subplanner starts its own
+  plan without anyone reading it first, and it can use many tokens. If an agent you
+  use may be billed per token, Ordewell tells you once that they are on. Turn them
+  off in the Run settings of the chat; if you turned them off before, they stay off (#968).
+- **Planners hand on less and search more narrowly.** Only a part with at least a
+  dozen or so tasks gets a subplanner, searches start with one narrow question,
+  and one check can judge several parts together (#958).
+
+### Fixed
+
+- A task or planner now pauses when Gemini CLI, Copilot CLI, Qwen Code, Cline,
+  Grok Build, Kimi Code, Cursor or Antigravity CLI reaches its usage limit, and
+  goes on by itself when the agent said when the limit ends (#962). So does one on
+  OpenCode's free limit (#967).
+- Merge all says so when there was nothing to merge, instead of "Merged" (#967).
+- Your own git settings no longer stop a task's work from landing or drop part of
+  it. When a setting on your branch stands against Merge all, such as
+  `merge.ff=only`, Ordewell names it and changes nothing (#965).
+- A conflict you or git settled once before is reported and repaired as a
+  conflict, with `rerere.autoUpdate` on (#960; thanks @FayazNoor).
+
+## [0.19.3] - 2026-12-29
+
+### Added
+
+- **Send traces of your runs to an OpenTelemetry receiver on your own computer**
+  to see which tasks ran, on which agent and model, how long they took and how
+  many tokens they used. It is off until you turn it on, goes only to
+  `127.0.0.1`, and holds no titles, prompts or paths (#929; thanks @SUNsung).
+
+### Changed
+
+- **Ordewell asks before opening another session stops the run you are in**, or
+  loses the answer its planner is writing (#926).
+- **The limit for subplanners is now one for each**, not one for all of them
+  together. When a subplanner reaches it, its work is saved and Ordewell asks
+  you: **Continue** gives it the same amount again, **Stop here** lets it report
+  what is done. You can also choose **No limit**. Subplanners are still off until
+  you turn them on in Settings (#916, #922, #932, #942).
+- **Costs are counted for every agent whose cost is stated or can be worked out
+  from list prices**, also for tasks that were stopped. What you are charged and
+  what your subscription covers are shown apart, and a cost nobody knows is
+  called unknown (#923).
+- **Your planner is woken, and writes to you, less often for nothing.** News that
+  a task is getting on well waits for the next update; signs of trouble do not
+  (#927, #939).
+- **Planners, subplanners and tasks get shorter instructions and updates**, which
+  leaves more room for the work (#933, #934, #936, #948).
+- **A planner hears when another session has changed the same files** (#931).
+
+### Fixed
+
+- **GitHub Copilot plans with only the automatic model choice**, such as Student
+  and Free, are no longer shown as signed out. For every plan, only the models
+  your account may use are offered (#943, #954, closes #940; thanks @darka06 for
+  the report).
+- **A message the planner refused comes back to the message box**, with its files
+  (#899).
+- **Two sessions that merge into one repository at once no longer undo each
+  other's merge**, or one you began yourself (#930).
+- **A stopped task continues from its kept work** when your git is set to
+  `merge.ff=only` (#953; thanks @FayazNoor).
+- **Your own ripgrep settings no longer change** what a planner's searches find
+  (#961; thanks @FayazNoor).
+- **A question to a planner is no longer left lying** while the planner is
+  paused: it is answered, or shown to you (#918, #957).
+- **A task waiting to retry after a failed turn** can move to another runner and
+  starts at once, and work it depends on cannot be reverted (#902).
+
+### Security
+
+- **A task you approved asks again when a later edit would let it do more** than
+  what you approved (#944).
+
 ## [0.19.2] - 2026-12-28
 
 ### Added

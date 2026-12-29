@@ -25,12 +25,13 @@ export function committedCount(text: string, min: number, max = Number.MAX_SAFE_
  * `emptyKeeps` is for a number whose lowest is no safe guess: a field left
  * empty, or at 0, keeps the number it had.
  */
-function NumberField({ label, value, min, max, emptyKeeps = false, hint, busy, onCommit }: {
+function NumberField({ label, value, min, max, emptyKeeps = false, emptyDefault, hint, busy, onCommit }: {
   label: string;
   value: number;
   min: number;
   max?: number;
   emptyKeeps?: boolean;
+  emptyDefault?: number;
   hint(n: number): string;
   busy: boolean;
   onCommit(n: number): void;
@@ -38,8 +39,10 @@ function NumberField({ label, value, min, max, emptyKeeps = false, hint, busy, o
   const [draft, setDraft] = useState(String(value));
   const [focused, setFocused] = useState(false);
   useEffect(() => setDraft(String(value)), [value]);
-  const pending = emptyKeeps && Number(draft) === 0 ? value : committedCount(draft, min, max);
+  const invalid = emptyDefault !== undefined && draft !== '' && (!/^\d+$/.test(draft) || Number(draft) !== committedCount(draft, min, max));
+  const pending = draft === '' && emptyDefault !== undefined ? emptyDefault : emptyKeeps && Number(draft) === 0 ? value : committedCount(draft, min, max);
   const commit = (): void => {
+    if (invalid) return;
     setDraft(String(pending));
     if (pending !== value) onCommit(pending);
   };
@@ -52,14 +55,15 @@ function NumberField({ label, value, min, max, emptyKeeps = false, hint, busy, o
           inputMode="numeric"
           autoComplete="off"
           spellCheck={false}
-          value={focused || draft === '' ? draft : grouped(Number(draft))}
+          aria-invalid={invalid}
+          value={emptyDefault !== undefined || focused || draft === '' ? draft : grouped(Number(draft))}
           disabled={busy}
           onFocus={() => setFocused(true)}
-          onChange={(event) => setDraft(digitsOf(event.target.value))}
+          onChange={(event) => setDraft(emptyDefault === undefined ? digitsOf(event.target.value) : event.target.value)}
           onKeyDown={(event) => { if (event.key === 'Enter') commit(); }}
           onBlur={() => { setFocused(false); commit(); }}
         />
-        <span className="settings-hint">{hint(pending)}</span>
+        <span className="settings-hint">{invalid ? `Use a whole number from ${min} to ${max}.` : hint(pending)}</span>
       </span>
     </label>
   );

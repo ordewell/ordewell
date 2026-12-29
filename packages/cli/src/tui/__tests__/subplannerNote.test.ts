@@ -117,4 +117,11 @@ describe('the note on subplanners in the terminal UI', () => {
     expect(definition.steps[current].id).toBe('subplanners');
     expect(definition.steps[current].hintFor?.(open)).toContain('OpenRouter may be billed per token.');
   });
+
+  it.each(['/settings subplanners off', '/settings nowhere'])('leaves %s refused, as any words /settings does not know', (typed) => {
+    const state = initialState({ focus: 'chat', delegationOffered: true, runSettings: { ...RUN_SETTINGS_DEFAULTS }, runners: [router] });
+    const { state: after } = reduce({ ...state, editor: { ...state.editor, text: typed, cursor: typed.length } }, { type: 'key', key: { name: 'enter' } });
+    expect(after.overlay).toBeNull();
+    expect(messagesOf(after).at(-1)).toMatchObject({ role: 'error', text: 'Usage: /settings' });
+  });
 });

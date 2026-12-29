@@ -1372,14 +1372,23 @@ more, so asking twice does nothing twice. The terminal's words for it are
 *Avoid:* "recover", "re-attach" (a runner dies with its host, ADR-0049 L3),
 "restart" for the act.
 
+**Limit messages** (`LimitMessages`, `withDeclaredLimit`; ADR-0018, U1) — what one
+runner is known to say when a limit stops it, each with its source and what it
+means: `usage-limit` pauses the task, `throttle` is retried, `funds` and
+`plan` are no wait's to fix. Every connector declares them or writes down why it
+has none, which a test holds. A runner that sends the message as the last line
+of a reply and ends the turn as completed (Antigravity CLI, Cursor) says so with
+`inReply`, and that turn fails.
+*Avoid:* "rate limit" for a *usage limit*: the first passes in seconds.
+
 **Usage-limit resume** (`readUsageLimitReset`, `LimitPauses`,
 `cancelScheduledResume`; ADR-0018, U1) — a task whose runner stopped on its
 account's usage limit is `awaiting_user` with reason `usage-limit`, however the
 limit arrived: its runner exited mid-turn on it, a turn failed with it, or it
 refused the start. That pause is no verdict and nothing of it is archived; a pause with
 a reset to wait for holds the run, and one without a time keeps only that
-runner's tasks from starting. The limit counts only under the *in-flight rule*. When the runner's message names the reset (Claude Code and Codex do,
-read by their connectors' `usageLimitReset`; OpenCode does not), the task carries a `resumeAt` saved with the plan, and at
+runner's tasks from starting. The limit counts only under the *in-flight rule*. What each runner says at a limit is declared by its connector or ACP profile (`limits`, *Limit messages*). When the runner's message names the reset
+(read by its connector's `usageLimitReset`), the task carries a `resumeAt` saved with the plan, and at
 that time it is retried as a *Continue* of its saved session. Tasks paused on
 one runner share one wait — the latest of their resets — and resume together;
 the hold on the run is released once nothing waits on a reset, whether or not
@@ -2710,9 +2719,25 @@ it is not a conflict to act on, and the *Escalation* list leaves it out. A Stop
 or a load withdraws it, and its conflict waits on the user, with no repair spent.
 A conflict has one worker: a repair or a resolver, never both and never two
 resolvers (`Landing.liveResolvers`; see *Isolation handoff*).
+A conflict between the run and the user's branch has a repair of its own kind of
+task: see *Branch repair*.
 *Avoid:* "auto-merge" (there is still a real merge conflict to resolve, not a
 fast-forward); "resolver" (that names `resolveConflictAsTask`, the explicit
 `x` action a person asks for — a repair runs before anyone is asked); "auto-resolve" (implies the model's word stands in for the Verdict, which it never does).
+
+**Branch repair** (`BranchRepairs`, `IsolationRun.branchRepairs`; ADR-0015) — the
+*conflict repair* of a conflict *Merge all* met between the run and what is new on the
+user's branch. The user's tip is held as the branch of a task added to the plan,
+"Resolve conflicts with main", whose landing conflicted, so everything above
+applies to it. It runs on the run's side, never in the user's checkout or on
+their branch, with the runner, model and mode of the task that last landed a
+change to the files in conflict. Its landing is a *base take-in*: the
+integration branch then contains the user's branch, Merge all is clean, and the
+user makes it. One at a time in a run; one that failed is not repeated until
+one of the two sides has moved; `conflictRepairAttempts` counts them until a Merge
+all goes through, and after that the user resolves it with git. It cannot be
+reverted. `ORDEWELL_NO_TAKE_IN=1` stops it. *Avoid:* "resolver", which a person
+asks for; "auto-merge": nothing reaches the user's branch by it.
 
 **Merge all** — the handoff's one merge, `merge_all` at the command seam
 (`TaskOrchestrator.mergeRun`). It merges each repo's integration branch
@@ -2724,6 +2749,8 @@ anything of the user's the merge would write over: edits, deletions, and
 untracked or ignored files at a path it adds. A multi-repo run on git 2.38
 or newer is checked for conflicts against HEAD too. If any repo fails,
 nothing merges.
+A merge that found nothing the branch lacked is `merged` with `nothing`, and is
+told as "Nothing was merged", never as a merge.
 Merge all proceeds one repo at a time and stops at the first refusal or
 failure. A merge that Ordewell started and that failed is aborted, and that
 repository is left as it was. Even a single repo can be `blocked` if git
@@ -2890,9 +2917,26 @@ supervisor's `merge_all` both off, Ordewell never merges for the user
 not the user's; *Avoid:* "auto-resolve" — a conflict is never resolved by it.
 
 **Base ref** — the commit the user's checked-out branch pointed at when a run
-minted its record, resolved once at that moment. The integration branch forks from it and
-the review diff is taken against it, so switching or advancing the user's branch
-mid-run does not retarget the run.
+minted its record, resolved once at that moment. The integration branch forks from it, and
+it never moves. What the user commits to that branch later comes in by a *base
+take-in*, and the review diff is then taken against the base ref with all of
+that on it, so it shows the run's own work alone. Switching to another branch, or
+a rename, a reset or a rebase of this one, does not retarget the run.
+
+**Base take-in** (`IsolationRun.baseTakeIns`; ADR-0013) — Ordewell's merge of the
+new commits on the user's branch into a running run's integration branch, so its
+next tasks build on them. Made only before a fresh worktree is cut and before
+*Merge all*, only in a repo where it merges cleanly and brings no runner
+configuration (ADR-0028), and saved on the run before the branch moves. Where it
+does not merge cleanly the run goes on without it, and a Merge all that meets
+the conflict has it repaired (*branch repair*), whose landing counts as one. It is
+never the run's work: a session's diff, a task's, protected paths, a revert and
+"has work" all leave it out. One the user took off their branch since stops
+Merge all where merging would bring it back (`dropped-commits`). A child plan's run makes none. People see one line,
+"Took in 3 new commits from main"; the planner is told as much with its next
+turn. `ORDEWELL_NO_TAKE_IN=1` stops it. *Avoid:* "sync", "rebase", "pull": it
+is a merge, and nothing is fetched; *Avoid:* a bare "take-in", which is a running
+task's own merge of the integration branch.
 
 **Base branch** (`IsolationRepo.baseBranch`, `startedDetached`; ADR-0042) — the
 branch a repo had checked out when the run minted its record, as opposed to the

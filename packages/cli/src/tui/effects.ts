@@ -1,3 +1,4 @@
+import { traceEnv } from '@ordewell/core/plan-utils';
 import { execSync } from 'child_process';
 import {
   clipboardCopyCommand, getProviderMeta, isApiProvider, isCliProvider, isUserMessage, plannerKeyNeeded, runnerForProvider, describeRefusedPlannerModel, mergeOutcome, confirmedOverride, newTaskFields, taskActionCommand, TERMINAL_UI_COMMANDS, type HasBinFn, type SerializedConversationMessage, type SurfacePlan,
@@ -9,6 +10,7 @@ import { RequestTimeoutError, UnreadableResponseError, deliveryOf, type ApiClien
 import { beforeOpenTurn, followPendingModels, DaemonRefusal, describeSignInOutcome, planEditChain, runnerEntryReadiness, TRIMMED_LOGS_NOTE, waitForSignIn, type LoginEnd, type SignInVerdict } from '@ordewell/core';
 import { normalizeCatalog, type Catalog } from '../catalog';
 import { plannerSwitchRecall, uninstalledPlannerRefusal } from '../plannerModelSwitch';
+import { resolveDeleteId, SESSION_PREFIX } from '../utils/sessionDelete';
 import type { Action, Effect } from './reducer';
 import { answerWords, type ChatRestored, type MergeYes } from './reducers/shared';
 import type { PickedPlanner, SessionView } from './state';
@@ -929,6 +931,11 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         if (effect.sessionId) await refreshPlan(deps, effect.sessionId);
       }
       if (effect.maxParallel !== undefined) await saveMaxParallel(deps, effect.maxParallel);
+      if (effect.traces) {
+        const env = traceEnv(effect.traces);
+        await api.updateSettings({ env });
+        persistAfterDaemon(deps, env);
+      }
       const overridden = effect.autonomous !== undefined && (await deps.saveAutonomy(effect.autonomous)).overridden;
       dispatch({ type: 'notice', message: overridden
         ? `${effect.message}: ORDEWELL_AUTONOMOUS_MODE in the environment decides the autonomy level until it is unset.`
@@ -1721,12 +1728,9 @@ function fillModelsInBackground(deps: EffectDeps): void {
   });
 }
 
-const SESSION_PREFIX = 'session-';
-
 /**
- * Matches the CLI's short-id rule (`utils/session.ts#expandSessionId`) against
- * the daemon's session list rather than local files, since the workspace may
- * live on another machine.
+ * The CLI's short-id rule against the daemon's session list rather than local
+ * files, since the workspace may live on another machine.
  */
 async function resolveDeleteSessionId(
   id: string,
@@ -1734,17 +1738,7 @@ async function resolveDeleteSessionId(
 ): Promise<{ sessionId: string } | { error: string }> {
   if (!id || id.startsWith(SESSION_PREFIX)) return { sessionId: id };
   const sessions = await deps.api.getSessions(deps.workspace);
-  const matches = new Set<string>();
-  for (const s of sessions) {
-    const full = String(s.id);
-    if (full.endsWith(id) || (full.startsWith(SESSION_PREFIX) && full.slice(SESSION_PREFIX.length).startsWith(id))) {
-      matches.add(full);
-    }
-  }
-  if (matches.size > 1) {
-    return { error: `Could not delete ${id}: "${id}" matches more than one session (${[...matches].join(', ')}).` };
-  }
-  return { sessionId: matches.size === 1 ? [...matches][0] : id };
+  return resolveDeleteId(id, sessions.map((s) => String(s.id)));
 }
 
 async function loadSessions(deps: EffectDeps): Promise<void> {

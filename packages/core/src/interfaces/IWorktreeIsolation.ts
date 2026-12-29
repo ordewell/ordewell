@@ -292,13 +292,77 @@ export interface IsolationRepo {
    * the workspace root, which may be a subdirectory of the repository.
    */
   root: string;
-  /** The commit checked out at run start. Switching branches mid-run does not retarget it. */
+  /** The commit checked out at run start. It never moves: what a run takes in from the base branch later is `baseTakeIns`. */
   baseRef: string;
   /** Branch name checked out at run start; absent on a detached HEAD, and on a record saved before this was noted. */
   baseBranch?: string;
   /** Set when the run started on a detached HEAD, so that is told from a record that never noted its branch. */
   startedDetached?: true;
   integrationBranch: string;
+}
+
+/** One merge of the user's new commits into a repo's integration branch: Ordewell's own, and none of the run's work. */
+export interface BaseTakeIn {
+  /** The merge: the integration tip it was made on is its first parent. */
+  merge: string;
+  /** The tip of the user's branch it took in, its second parent. */
+  theirs: string;
+  /**
+   * What the run's own work is read against from here on: the run's start with
+   * all it took in and nothing it did. `theirs`, unless the user's branch held
+   * work of this run by then; nothing refers to that commit, so git may
+   * drop it in time, and `theirs` stands in.
+   */
+  base: string;
+}
+
+/** A repo whose integration branch conflicts with what is new on the user's branch: what a repair of it starts from (ADR-0015). */
+export interface BranchConflict {
+  repo: string;
+  /** The user's branch, by name. */
+  branch: string;
+  /** The integration tip and the tip of the user's branch it was read at. */
+  ours: string;
+  theirs: string;
+  /** From the repository's top. */
+  files: string[];
+  /** The tasks whose landings changed those files, newest first. */
+  changedBy: string[];
+  /** The subjects of the user's commits that changed them, newest first, a few at most. */
+  commits: string[];
+}
+
+/**
+ * One repair of a conflict with the user's branch: a task whose branch starts
+ * at the user's tip and whose landing on the run conflicted, so all that
+ * repairs a landing repairs it (ADR-0015).
+ */
+export interface BranchRepair {
+  taskId: string;
+  /** The repairs such conflicts had before this one, since a Merge all last went through: its own count goes on from there. */
+  before: number;
+  /** By repo path, the two tips it was started for. */
+  sides: Record<string, { ours: string; theirs: string }>;
+  /** It ended without landing, so nothing repeats it while both tips are what they were. */
+  failed?: true;
+  /** A Merge all went through since: it counts for nothing any more. */
+  over?: true;
+}
+
+/** What one take-in brought from one repo's base branch, as a person is told it. */
+export interface TookIn {
+  repo: string;
+  branch: string;
+  /** The commits new to the run, merges not counted. */
+  commits: number;
+}
+
+/** Given to a call that may take in what is new on the user's branch; without one it takes in nothing. */
+export interface TakeInWatch {
+  /** Saves the run's record, before a branch moves. */
+  persist(): void;
+  /** Once per call at most, after every repo had its turn. */
+  took(took: readonly TookIn[]): void;
 }
 
 /**
@@ -400,6 +464,15 @@ export interface IsolationRun {
    * before they were kept, and on one that reverted nothing.
    */
   revertCommits?: Record<string, string[]>;
+  /**
+   * What the run took in from the user's branch while it ran, by repo, oldest
+   * first (ADR-0013). Each is saved before the branch moves onto its merge, so
+   * one a crash cut short names a merge the branch does not hold, and counts
+   * for nothing. Absent on a run that took in nothing.
+   */
+  baseTakeIns?: Record<string, BaseTakeIn[]>;
+  /** The repairs of its conflicts with the user's branch, oldest first (ADR-0015); each is saved before its task has a worktree. Absent before the first. */
+  branchRepairs?: BranchRepair[];
   /**
    * What the `.git` of each of the run's read-only snapshots held when the run
    * took it, as a digest, by repo path (ADR-0014). Kept here, where no task is
@@ -518,9 +591,12 @@ export interface IsolationView {
  * `index-locked`: git refused the merge because another git process held the
  * repo's index lock, before it touched anything. `integration-gone`: the
  * repo's integration branch is gone, and the run landed work there, which no
- * merge can bring in without it.
+ * merge can bring in without it. `dropped-commits`: the user took commits off
+ * their branch that the run had taken in from it, and the merge would bring
+ * them back. `git-setting`: the user's own git setting for their branch would
+ * refuse the merge, or leave it uncommitted.
  */
-export type IsolationMergeBlockReason = 'merge-in-progress' | 'conflict' | 'uncommitted-changes' | 'partial-landing' | 'wrong-branch' | 'index-locked' | 'integration-gone' | 'git-error';
+export type IsolationMergeBlockReason = 'merge-in-progress' | 'conflict' | 'uncommitted-changes' | 'partial-landing' | 'wrong-branch' | 'index-locked' | 'integration-gone' | 'dropped-commits' | 'git-setting' | 'git-error';
 
 export interface IsolationMergeBlock {
   repo: string;
@@ -533,13 +609,20 @@ export interface IsolationMergeBlock {
   actual?: string;
   /** `wrong-branch` only: the repo is in the middle of a rebase, which is what detached its HEAD. */
   rebasing?: true;
-  /** `integration-gone` only: the integration branch that is gone. */
+  /** `integration-gone`: the integration branch that is gone. `dropped-commits`: the user's branch. */
   branch?: string;
+  /** `dropped-commits` only: the subjects of the commits taken off it, newest first, a few at most. */
+  commits?: string[];
+  /** `git-setting` only: the setting, as `key=value`. */
+  setting?: string;
+  /** `git-setting` only: what git would do under it, as the end of "has git …". */
+  effect?: string;
 }
 
 /**
  * How "Merge all" went.
- * - `merged`: every repo with work on its integration branch took it.
+ * - `merged`: every repo with work on its integration branch took it. `nothing`
+ *   is set where none had any its branch lacked, so no branch moved.
  * - `blocked` names the repos that could not take their merge and why.
  *   If preflight blocks the group, nothing merges. A repo can also block
  *   the merge itself, even in a group of one.
@@ -551,9 +634,11 @@ export interface IsolationMergeBlock {
  * merged. They stay merged. The field is absent if none merged (ADR-0014).
  */
 export type IsolationMergeResult =
-  | { outcome: 'merged' }
-  | { outcome: 'blocked'; blocked: IsolationMergeBlock[]; landed?: string[] }
-  | { outcome: 'conflict' | 'failed'; repo: string; files?: string[]; landed?: string[]; error?: string };
+  | { outcome: 'merged'; nothing?: true }
+  | ({ outcome: 'blocked'; blocked: IsolationMergeBlock[]; landed?: string[] } | { outcome: 'conflict' | 'failed'; repo: string; files?: string[]; landed?: string[]; error?: string }) & {
+    /** The task that repairs the conflict it met, on the run's side (ADR-0015): a later merge goes through once it landed. */
+    repairedBy?: { taskId: string; title: string };
+  };
 
 /**
  * What `discard` does with each repo's integration branch: `keep` it for review
@@ -780,8 +865,11 @@ export interface IWorktreeIsolation {
    * `readOnly` marks the record as a read-only task's (ADR-0046). A failure
    * after the last attempt was replaced throws `PrepareFailedError`, naming
    * the work that was kept on branches as that attempt's record went.
+   * With `takeIn`, a fresh attempt's worktrees are cut after the run took in
+   * what is new on the user's branch (ADR-0013), wherever that merges cleanly;
+   * nothing of it ever fails the call.
    */
-  prepare(task: Task, run: IsolationRun, intent?: PrepareIntent, opts?: { readOnly?: boolean }): Promise<PreparedTask>;
+  prepare(task: Task, run: IsolationRun, intent?: PrepareIntent, opts?: { readOnly?: boolean; takeIn?: TakeInWatch; holds?: readonly BranchConflict[] }): Promise<PreparedTask>;
 
   /**
    * Hand a conflicted task's kept workspace to a conflict repair (ADR-0015)
@@ -1002,8 +1090,18 @@ export interface IWorktreeIsolation {
    * and never resets a user's branch.
    * Waits for a landing in flight and holds the next back, so a merge during
    * a run takes the integration branches between two landings, never part of one.
+   * With `takeIn`, each repo it would merge first takes in what is new on the
+   * user's branch, as `prepare` does.
    */
-  mergeIntoCheckedOut(run: IsolationRun): Promise<IsolationMergeResult>;
+  mergeIntoCheckedOut(run: IsolationRun, takeIn?: TakeInWatch): Promise<IsolationMergeResult>;
+
+  /**
+   * What a repair of the conflicts a Merge all met in `repos` starts from
+   * (ADR-0015); null where the run cannot take the user's commits in at all,
+   * whoever resolves them: another branch checked out, history rewritten,
+   * or runner configuration among them (ADR-0028). Changes nothing.
+   */
+  branchConflicts?(run: IsolationRun, repos: readonly string[]): Promise<BranchConflict[] | null>;
 
   /**
    * What would keep {@link mergeIntoCheckedOut} back now, found as it finds

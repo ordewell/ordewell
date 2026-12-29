@@ -42,6 +42,7 @@
 | Desktop app | [Download for macOS, Windows or Linux](https://ordewell.ai/download) |
 | Terminal | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS and Linux; on Windows, [use npm](#install-the-terminal-app)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| iPhone | [App Store](https://apps.apple.com/app/id6852482132): follow and steer the agents on your own computer |
 
 **You need** a coding agent you already use, such as Claude Code or Codex,
 installed and signed in, or a provider API key. No Ordewell account or key.
@@ -61,7 +62,7 @@ No coding agent yet? `npx ordewell demo` plays a full Ordewell run in your termi
 
 Use it in the [desktop app](#download-the-desktop-app), the
 [terminal](#install-the-terminal-app), [VS Code](#vs-code) or the command line.
-All of them drive the same plans, runners and settings. This README describes 0.19.2; see the
+All of them drive the same plans, runners and settings. See the
 [published releases](https://github.com/ordewell/ordewell/releases) for the
 versions you can install and their release notes.
 
@@ -209,6 +210,7 @@ To write your own planner or task skills, see the [skills guide](docs/skills.md)
 If Codex's sandbox cannot start on your machine, see
 [troubleshooting](docs/troubleshooting.md). For the experimental container mode,
 off in published versions, see [running tasks in containers](docs/containers.md).
+Use `ordewell traces on` to send run traces to a local receiver. See [local trace export](docs/telemetry.md).
 
 ## Contributing
 

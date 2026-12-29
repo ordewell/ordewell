@@ -262,6 +262,28 @@ describe.skipIf(process.platform === 'win32')('applyPatch', () => {
       expect(readFileSync(join(dir, 'assets.bin')).equals(binaryB)).toBe(true);
     });
 
+    // Bug: git resolved the files from memory, then failed over its own index lock, and the task was told to look for a lock.
+    it('reports the conflicts git remembers a resolution of (rerere.autoUpdate)', async () => {
+      git(repo, 'config', 'rerere.enabled', 'true');
+      git(repo, 'config', 'rerere.autoUpdate', 'true');
+      try {
+        const first = builder(conflicting);
+        await apply(first);
+        writeFileSync(join(first, 'src', 'greet.ts'), 'both\n');
+        writeFileSync(join(first, 'docs', 'guide.md'), 'both\n');
+        git(first, 'add', '-A');
+        git(first, 'commit', '-qm', 'resolved');
+
+        const result = await apply(builder(conflicting));
+
+        expect(result).toMatchObject({ kind: 'conflicted', conflicts: [{ path: 'assets.bin' }, { path: 'docs/guide.md' }, { path: 'src/greet.ts' }] });
+      } finally {
+        git(repo, 'config', '--remove-section', 'rerere');
+        // Its being there turns `rerere` on.
+        rmSync(join(repo, '.git', 'rr-cache'), { recursive: true, force: true });
+      }
+    });
+
     it('applies none of a patch that deletes a file the other work changed, and says which, rather than leaving a half-merge', async () => {
       const dir = builder(base);
       writeFileSync(join(dir, 'gone.txt'), 'still wanted\n');

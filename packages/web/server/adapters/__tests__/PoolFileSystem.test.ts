@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -173,6 +173,25 @@ describe('PoolFileSystem', () => {
       const result = await withoutRipgrep().grep('banana');
       expect(result.success).toBe(true);
       expect(result.output).toContain('banana');
+    });
+
+    // Bug: the planner was answered as the user's `~/.ripgreprc` shapes a terminal: a long match without its text, other cases, files left out.
+    it("does not take the user's own ripgrep settings", async () => {
+      const own = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-pfs-rc-'));
+      fs.writeFileSync(path.join(own, 'ripgreprc'), '--max-columns=10\n--smart-case\n--glob=!subdir\n');
+      const answers = async () => [
+        (await fsAdapter.grep('elephant')).output, (await fsAdapter.grep('hello')).output,
+        (await fsAdapter.grep('nested')).output, (await fsAdapter.glob('nested.*')).output,
+      ];
+      const plain = await answers();
+      vi.stubEnv('RIPGREP_CONFIG_PATH', path.join(own, 'ripgreprc'));
+      try {
+        expect(await answers()).toEqual(plain);
+        expect(plain).toEqual(['search.txt:2:dog elephant fox', 'No matches found.', 'subdir/nested.txt:1:nested content', 'subdir/nested.txt']);
+      } finally {
+        vi.unstubAllEnvs();
+        fs.rmSync(own, { recursive: true, force: true });
+      }
     });
 
     describe('output modes', () => {

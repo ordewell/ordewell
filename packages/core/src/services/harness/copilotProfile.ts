@@ -1,7 +1,11 @@
+import { isDeepStrictEqual } from 'util';
 import { COPILOT_ACP_ARGS, COPILOT_CLI_MANIFEST, copilotModelArgs } from '../../plugins/builtin/copilot-cli.manifest';
 import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
-import type { AcpProfile } from './acpProfiles';
+import { MCP_REFUSED } from './acpMcpCall';
+import type { AcpAskedCall, AcpMcpReading, AcpProfile } from './acpProfiles';
 import { COPILOT_REPO_CONFIG } from './copilotRepoConfig';
+import { hour24, lastMatch, month, placeWallTime } from '../../utils/wallTime';
+import { resetAfter, type LimitMessages } from './limitMessages';
 
 /** Copilot names an MCP tool `<server>-<tool>`, in its tool-call reports and in what it shows the model. */
 const SERVER_PREFIX = `${ORDEWELL_MCP_SERVER_NAME}-`;
@@ -18,6 +22,98 @@ const SERVER_PREFIX = `${ORDEWELL_MCP_SERVER_NAME}-`;
  */
 const DELEGATION_TOOLS = ['task', 'read_agent', 'write_agent', 'list_agents', 'execution_subagent', 'search_code_subagent', 'create_session', 'send_session_message'];
 
+/** Where Copilot cuts the `<server>-<tool>` name its report shows, as 1.0.129 was recorded doing. */
+const NAME_CUT = 64;
+
+/** That name where it splits in one place: Copilot writes a character it does not take as `-`, so one `-` alone is the one between server and tool. */
+const REPORTED_NAME = /^([A-Za-z0-9_]+)-([A-Za-z0-9_]+)$/;
+
+/**
+ * The server and tool of a call to one of the user's servers, from the turn's
+ * report of it alone. The request's title is the tool's display title, which
+ * the server words as it likes, so it settles nothing. A call with a
+ * `description` among its arguments is not read: its report may not hold the
+ * name. Copilot asks about an MCP call as `other`, with the report's own
+ * arguments, and about its own commands, writes and reads as those kinds.
+ */
+function mcpTool({ request, report }: AcpAskedCall): AcpMcpReading | null {
+  const reported = report?.title;
+  if (!reported || request.kind !== 'other' || !isDeepStrictEqual(request.rawInput, report.rawInput)) return null;
+  const name = REPORTED_NAME.exec(reported);
+  if (!name || reported.length >= NAME_CUT || 'description' in inputOf(request.rawInput)) return { refused: MCP_REFUSED.unclear };
+  return { server: name[1], tool: name[2] };
+}
+
+const COPILOT_CLI_LIMITS: LimitMessages = {
+  messages: [
+    {
+      means: 'throttle',
+      example: 'Copilot received too many requests from your account in a short time, across all of your sessions.',
+      says: /\bCopilot received too many requests from your account in a short time\b/,
+      source: 'Copilot CLI 1.0.129, runtime.node; its help says to wait a few seconds',
+    },
+    {
+      means: 'usage-limit',
+      example: "You've reached your weekly rate limit. Please wait for your limit to reset on April 20, 2026 at 2:00 AM or switch to auto model to continue. Learn More (https://docs.github.com/en/copilot/concepts/rate-limits).",
+      says: /\bYou['’]ve (?:reached|hit) your (?:weekly |session )?rate limit\b/,
+      source: 'https://github.com/github/copilot-cli/issues/2828 and Copilot CLI 1.0.129, runtime.node',
+    },
+    {
+      means: 'usage-limit',
+      example: "You've hit the rate limit for this model. Please switch models or wait for your limit to reset.",
+      says: /\bYou['’]ve hit the rate limit for this model\b/,
+      source: 'Copilot CLI 1.0.129, runtime.node',
+    },
+    {
+      means: 'usage-limit',
+      example: "Sorry, you've exceeded your weekly rate limit. Please review our Terms of Service.",
+      says: /\byou['’]ve exceeded your weekly rate limit\b/,
+      source: 'https://github.com/github/copilot-cli/issues/2769',
+    },
+    {
+      means: 'usage-limit',
+      example: "Sorry, you've hit a rate limit that restricts the number of Copilot model requests you can make within a specific time period. Please try again in 2 hours.",
+      says: /\bhit a rate limit that restricts the number of Copilot model requests\b/,
+      source: 'https://github.com/github/copilot-cli/issues/2336',
+    },
+    {
+      means: 'usage-limit',
+      example: "You've run out of your included AI credits for the month. Manage budget: https://github.com/settings/copilot/features",
+      says: /\bYou['’]ve run out of your included AI credits for the month\b/,
+      source: 'Copilot CLI 1.0.129, runtime.node',
+    },
+    {
+      means: 'usage-limit',
+      example: '402 {"error":{"message":"You have no quota","code":"quota_exceeded"}}',
+      says: /\bYou have no quota\b/,
+      source: 'https://github.com/github/copilot-cli/issues/3431',
+    },
+    {
+      means: 'funds',
+      example: "You've reached your additional usage limit for your plan. Go to https://github.com/settings/copilot/features for more details.",
+      says: /\bYou['’]ve reached your additional usage limit for your plan\b/,
+      source: 'Copilot CLI 1.0.129, runtime.node',
+    },
+  ],
+  // Whether Copilot answers a limited prompt with an error or ends the reply on it was never recorded, so both are read.
+  inReply: {
+    before: /^(?:✗ |Error: )?/,
+    after: /^(?:, across all of your sessions)?\.?(?: (?:Please wait for your limit to reset|Please switch models or wait for your limit to reset|Manage budget: https:|Go to https:)[^\n]*)?$/,
+  },
+};
+
+const COPILOT_RESET_AT_RE = /limit to reset on ([A-Z][a-z]+) (\d{1,2}), (\d{4}) at (\d{1,2}):(\d{2}) ([AP]M)/g;
+const copilotResetIn = resetAfter(/(?:limit to reset|try again) in ([^.\n]+)/g);
+
+/** "… to reset in 3 hours 49 minutes", or "… on April 20, 2026 at 2:00 AM" in the local time of the process. */
+function copilotUsageLimitReset(text: string, now: Date): Date | null {
+  const m = lastMatch(COPILOT_RESET_AT_RE, text);
+  if (!m) return copilotResetIn(text, now);
+  const [, mon, day, year, hour, minute, meridiem] = m;
+  const at = month(mon.slice(0, 3));
+  return at === undefined ? null : placeWallTime({ year: Number(year), month: at, day: Number(day), hour: hour24(hour, meridiem), minute: Number(minute) }, undefined, now);
+}
+
 /**
  * GitHub Copilot CLI over ACP (`copilot --acp --stdio`), the reference ACP
  * runner (ADR-0060, R2), checked against the recordings in
@@ -25,6 +121,8 @@ const DELEGATION_TOOLS = ['task', 'read_agent', 'write_agent', 'list_agents', 'e
  */
 export const COPILOT_CLI_PROFILE: AcpProfile = {
   manifest: COPILOT_CLI_MANIFEST,
+  limits: COPILOT_CLI_LIMITS,
+  usageLimitReset: copilotUsageLimitReset,
   // Copilot hands the stdio servers it starts only PATH and a few platform
   // variables, so the runner marker never reaches the user's `ordewell mcp`:
   // its key is switched off on every start instead (ADR-0083 S4.3). The flag
@@ -48,6 +146,7 @@ export const COPILOT_CLI_PROFILE: AcpProfile = {
   // as `read`, which a restricted start's refusal by kind would turn away.
   ordewellTool: ({ request, report }) =>
     request.title !== undefined && report?.title === `${SERVER_PREFIX}${request.title}` ? request.title : null,
+  mcpTool,
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   modelArgs: copilotModelArgs,
   // A denied tool is refused by Copilot itself, ahead of any allow and with

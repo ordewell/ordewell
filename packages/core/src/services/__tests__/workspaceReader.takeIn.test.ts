@@ -101,4 +101,18 @@ describe.skipIf(!hasGit)('workspace reader: a task that took in landed work', ()
     expect(all).toMatchObject({ at: { source: 'commit' }, from: merged });
     expect(all.files.map((f) => f.path)).toEqual(['src/parser.ts']);
   });
+
+  it('reads the integration branch\'s changes without what the run took in from the user\'s branch', async () => {
+    const { workspace, run, at } = await tookIn();
+    fs.writeFileSync(path.join(workspace, 'src', 'user.ts'), 'user\n');
+    git(workspace, 'add', 'src/user.ts');
+    git(workspace, 'commit', '-q', '-m', 'The user goes on');
+    const next = createTask({ id: 't3', order: 3, title: 'Next', prompt: 'x' });
+    await isolation.prepare(next, run, 'fresh', { takeIn: { persist: () => undefined, took: () => undefined } });
+    saveSession({ tasks: [next], runners: ['claude-code'], status: 'approved', isolation: { run, resolvers: {} } } as unknown as LegacyPlanState, 'goal', workspace, 'sess-take-in');
+
+    const all = await reader.diff({ workspace, scope: 'integration', sessionId: at.sessionId }, {});
+    expect(all.files.map((f) => f.path)).toEqual(['src/lexer.ts']);
+    expect(git(workspace, 'ls-tree', '--name-only', run.repos[0].integrationBranch, 'src/')).toContain('src/user.ts');
+  });
 });

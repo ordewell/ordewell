@@ -12,6 +12,10 @@ export interface FakeEditor extends EditorHandle {
 
 export const editors: FakeEditor[] = [];
 
+/** A file's one text and its editors, as the real module shares a buffer between the editors of one key. */
+interface FakeBuffer { text: string; views: Set<{ draw(): void; onChange?(text: string): void }> }
+const buffers = new Map<string, FakeBuffer>();
+
 export interface FakeDiffEditor extends DiffEditorHandle {
   options: DiffEditorOptions;
   host: HTMLElement;
@@ -54,24 +58,35 @@ export function fakeMonacoModule(): {
     }),
     createEditor: vi.fn((_monaco: unknown, host: unknown, options: unknown) => {
       const { source, readOnly, onChange, onSave, onTogglePreview } = options as {
-        source: { text: string }; readOnly: boolean; onChange?(t: string): void; onSave?(): void; onTogglePreview?(): void;
+        source: { key: string; text: string }; readOnly: boolean; onChange?(t: string): void; onSave?(): void; onTogglePreview?(): void;
       };
-      let text = source.text;
+      // A test that empties `editors` has closed them all.
+      if (editors.length === 0) buffers.clear();
+      const buffer = buffers.get(source.key) ?? { text: source.text, views: new Set() };
+      buffers.set(source.key, buffer);
+      const view = { draw: () => { (host as HTMLElement).textContent = buffer.text; }, ...(onChange ? { onChange } : {}) };
+      buffer.views.add(view);
+      const write = (next: string): void => { buffer.text = next; for (const each of buffer.views) each.draw(); };
       let line = 1;
       const editor: FakeEditor = {
         readOnly,
-        getText: () => text,
-        setText: (next) => { text = next; (host as HTMLElement).textContent = next; },
+        getText: () => buffer.text,
+        setText: write,
         setReadOnly: (next) => { editor.readOnly = next; },
         revealLine: vi.fn((next: number) => { line = next; }),
         line: () => line,
         focus: vi.fn(),
-        dispose: () => { const at = editors.indexOf(editor); if (at >= 0) editors.splice(at, 1); },
-        type: (next) => { text = next; onChange?.(next); },
+        dispose: () => {
+          const at = editors.indexOf(editor);
+          if (at >= 0) editors.splice(at, 1);
+          buffer.views.delete(view);
+          if (buffer.views.size === 0) buffers.delete(source.key);
+        },
+        type: (next) => { write(next); for (const each of [...buffer.views]) each.onChange?.(next); },
         save: () => onSave?.(),
         ...(onTogglePreview ? { togglePreview: onTogglePreview } : {}),
       };
-      (host as HTMLElement).textContent = text;
+      view.draw();
       editors.push(editor);
       return editor;
     }),

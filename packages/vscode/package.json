@@ -2,7 +2,7 @@
   "name": "ordewell",
   "displayName": "Ordewell",
   "description": "Open source agent orchestrator: run Claude Code, Codex and OpenCode on the sign-ins you have, no extra API key. One goal becomes a plan, each code task in its own git worktree.",
-  "version": "0.19.2",
+  "version": "0.20.0",
   "private": true,
   "publisher": "ordewell",
   "license": "Apache-2.0",
@@ -325,6 +325,26 @@
           "minimum": 1,
           "description": "How many tasks run at once in a run (1 or more). Its subplanners' tasks count too; their planning and scripts that only wait outside the checkout don't. Each open run has its own limit. A change applies to a run already going."
         },
+        "ordewell.traces.enabled": {
+          "scope": "application",
+          "type": "boolean",
+          "default": false,
+          "description": "Send run traces to a local receiver."
+        },
+        "ordewell.traces.port": {
+          "scope": "application",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 4318,
+          "description": "Trace receiver port on 127.0.0.1."
+        },
+        "ordewell.traces.path": {
+          "scope": "application",
+          "type": "string",
+          "default": "/v1/traces",
+          "description": "Trace receiver path."
+        },
         "ordewell.plannerApprovals": {
           "scope": "application",
           "type": "string",
@@ -412,8 +432,8 @@
     }
   },
   "dependencies": {
-    "@ordewell/core": "0.19.2",
-    "@ordewell/ui": "0.19.2"
+    "@ordewell/core": "0.20.0",
+    "@ordewell/ui": "0.20.0"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",

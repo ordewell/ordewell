@@ -206,7 +206,7 @@ describe('ROUND11: a git failure while asking which branch the user renamed', ()
       config: fakeConfig({ worktreeIsolation: true }),
       notifications,
       workspaceRoot: () => root,
-      listener: { changed: () => undefined, blocked: () => undefined, handoff: (h) => handoffs.push(h), closed: () => undefined, ended: () => undefined, notice: () => undefined, resolversEnded: () => undefined },
+      listener: { changed: () => undefined, blocked: () => undefined, handoff: (h) => handoffs.push(h), closed: () => undefined, ended: () => undefined, notice: () => undefined, resolversEnded: () => undefined, branchRepairEnded: () => undefined, tookIn: () => undefined },
       liveTasks: () => new Set(),
       landedOn: () => [],
     });

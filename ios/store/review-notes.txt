@@ -1,4 +1,4 @@
-Ordewell for iPhone and iPad is a companion to the free, open-source program of the same name on the user's own computer. It follows and controls the coding agents that program runs. It never shows or streams the computer's screen: it has its own interface and exchanges only Ordewell's session data. There is no account, no sign-in and no purchase. This is version 0.19.0.
+Ordewell for iPhone and iPad is a companion to the free, open-source program of the same name on the user's own computer. It follows and controls the coding agents that program runs. It never shows or streams the computer's screen: it has its own interface and exchanges only Ordewell's session data. There is no account, no sign-in and no purchase.
 
 The demo is built into the app and needs no computer: please use it for the review.
 
@@ -15,11 +15,11 @@ Stop, and the notification switch in the demo's settings, do nothing in the demo
 
 WITH A COMPUTER
 The attached video, review-video.mp4 (53 seconds), shows it: turning on Remote access, pairing with a code, running a session, answering it and removing the phone. It is a screen recording of development builds, not of the released versions: the iPhone simulator beside the desktop app, with a test agent in place of an AI agent and a relay on the same computer in place of ours.
-1. Install Ordewell (now version 0.19.0) from https://ordewell.ai/download on a Mac, Windows or Linux computer, with one of the coding agents it supports, and start a session there once.
+1. Install Ordewell from https://ordewell.ai/download on a Mac, Windows or Linux computer, with one of the coding agents it supports, and start a session there once.
 2. In the desktop app open Settings > Phones, turn on Remote access and choose Pair a phone.
 3. In this app tap Pair a computer and scan the code, or tap "Type a code". A code works once, for five minutes.
 We can also set up a test computer for you. Because a code lasts five minutes, tell us a time and we will send one then.
-With Ordewell 0.19.0 on the computer, a photo or PDF already sent shows in the chat by its name only. Opening it, as in the demo, needs the next version on the computer.
+Opening a photo or PDF already sent, as in the demo, needs Ordewell 0.19.1 or newer on the computer. An older one shows its name only.
 
 GOOD TO KNOW
 - Device and computer talk through our relay, end-to-end encrypted. The relay cannot read what they say.

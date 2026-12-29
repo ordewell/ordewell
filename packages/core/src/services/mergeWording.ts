@@ -1,3 +1,5 @@
+import type { TookIn } from '../interfaces/IWorktreeIsolation';
+
 /** The part of a run's handoff a Merge confirmation is worded from; structural, so each surface passes the handoff it holds. */
 export interface MergeWordingHandoff {
   repos: readonly { path: string; baseBranch?: string; landed: readonly unknown[] }[];
@@ -76,6 +78,18 @@ export function repoBaseLine(repo: HandoffForkRepo, length: number): string {
 export function handoffBaseLine(handoff: { repos: readonly HandoffForkRepo[] }, length: number): string {
   const group = isRepoGroup(handoff);
   return handoff.repos.map((repo) => `${group ? `${repo.path}: ` : ''}${repoBaseLine(repo, length)}`).join(', ');
+}
+
+/**
+ * What a run took in from the user's branch while it ran, as one line: `Took
+ * in 3 new commits from main`, a group's repositories each named. Several
+ * take-ins told at once are added up.
+ */
+export function tookInLine(took: readonly TookIn[]): string {
+  const byRepo = new Map<string, TookIn>();
+  for (const each of took) byRepo.set(each.repo, { ...each, commits: each.commits + (byRepo.get(each.repo)?.commits ?? 0) });
+  const parts = [...byRepo.values()].map(({ repo, branch, commits }, i) => `${commits}${i === 0 ? ` new commit${commits === 1 ? '' : 's'}` : ''} from ${branch}${repo === '.' ? '' : ` in ${repo}`}`);
+  return `Took in ${parts.join(', ')}`;
 }
 
 /** One line per repo: what landed on its integration branch, or that there is nothing to merge. */

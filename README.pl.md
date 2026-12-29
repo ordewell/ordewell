@@ -46,6 +46,7 @@ To polskie tłumaczenie pliku README.md. W razie rozbieżności obowiązuje wers
 | Aplikacja desktopowa | [Pobierz na macOS, Windows lub Linux](https://ordewell.ai/download) |
 | Terminal | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS i Linux, w systemie Windows [użyj npm](#instalacja-aplikacji-terminalowej)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| iPhone | [App Store](https://apps.apple.com/app/id6852482132): śledź i kieruj agentami na własnym komputerze |
 
 **Potrzebujesz** zainstalowanego i zalogowanego agenta programistycznego, np.
 Claude Code lub Codex, albo klucza API dostawcy. Ordewell nie wymaga
@@ -68,7 +69,7 @@ pełny przebieg pracy w Ordewell bez agenta i logowania.
 Do wyboru masz [aplikację desktopową](#pobieranie-aplikacji-desktopowej),
 [terminal](#instalacja-aplikacji-terminalowej), [VS Code](#vs-code) i wiersz
 poleceń. Wszystkie interfejsy korzystają z tych samych planów, agentów w roli
-Runner i ustawień. Ten plik opisuje wersję 0.19.2. Na [liście wydań](https://github.com/ordewell/ordewell/releases)
+Runner i ustawień. Na [liście wydań](https://github.com/ordewell/ordewell/releases)
 znajdziesz dostępne wersje i opisy zmian.
 
 ## Dlaczego Ordewell

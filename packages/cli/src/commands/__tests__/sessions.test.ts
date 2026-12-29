@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import fs from 'fs';
 import http from 'http';
-import os from 'os';
 import path from 'path';
 import { ApiClient } from '../../apiClient';
 
@@ -83,25 +81,19 @@ describe('handleSessions', () => {
     srv.close();
   });
 
-  it('expands the short id `status` prints for delete', async () => {
-    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-sessions-short-'));
-    fs.mkdirSync(path.join(ws, '.ordewell', 'sessions'), { recursive: true });
-    fs.writeFileSync(
-      path.join(ws, '.ordewell', 'sessions', 's1.json'),
-      JSON.stringify({ meta: { id: 'session-9a407a988bb0706e009055b784ac2257' } }),
-    );
+  it('expands the short id `status` prints for delete, once the person says yes', async () => {
+    const id = 'session-9a407a988bb0706e009055b784ac2257';
     const hits: string[] = [];
     const srv = await startServer((req, res) => {
       hits.push(`${req.method} ${req.url}`);
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true }));
+      res.end(JSON.stringify(req.method === 'DELETE' ? { ok: true } : [{ ...META, id }]));
     });
     const { handleSessions } = await import('../sessions');
-    await capture(() => handleSessions(['delete', '84ac2257', '--workspace', ws], new ApiClient(srv.port)));
+    await capture(() => handleSessions(['delete', '84ac2257', '--workspace', WS], new ApiClient(srv.port), { interactive: true, confirm: async () => true }));
 
-    expect(hits[0]).toBe('DELETE /api/sessions/session-9a407a988bb0706e009055b784ac2257?workspace=' + encodeURIComponent(ws));
+    expect(hits.at(-1)).toBe(`DELETE /api/sessions/${id}?workspace=${encodeURIComponent(WS)}`);
     srv.close();
-    fs.rmSync(ws, { recursive: true, force: true });
   });
 
   it('asks the daemon to give up unmerged work only with --discard-unmerged', async () => {

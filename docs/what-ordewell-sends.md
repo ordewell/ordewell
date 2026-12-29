@@ -19,6 +19,12 @@ messages are. A phone with notifications on is sent its notices through it too, 
 in the same way, also when you run your own relay. To send nothing, leave it off. See
 [Phone control](phone.md).
 
+**Trace export** is off by default. When enabled, Ordewell sends run, task,
+and attempt traces only to a receiver at `127.0.0.1` on the machine running
+the plan. Traces include task numbers, times, results, the session ID and,
+when available, the agent, model and token counts. The payload omits task
+titles, prompts, replies, error text, and file and workspace paths. See [local trace export](telemetry.md).
+
 Only an installed copy sends that check. A copy run from a source checkout, the
 desktop app or the VS Code extension run for development, and any run with `CI`
 set (to anything but `0`, `false` or `no`) send nothing and show no notice.

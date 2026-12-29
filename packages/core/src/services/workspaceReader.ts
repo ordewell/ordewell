@@ -20,7 +20,8 @@ import { readTaskPatch } from '../utils/taskLogStore';
 import { augmentedPath, withPath } from '../utils/shellPath';
 import { cleanEnv, defaultExecFile, MAX_BUFFER, NO_HOOKS, plainDiff, submodulesUnread, tryGit, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { repoRootOf, SELF_REPO } from './isolationRecord';
-import { integratedIn, landingsIn } from './LandingLedger';
+import { branchRepairOf, integratedIn, landingsIn } from './LandingLedger';
+import { ownWorkBase } from './ownWork';
 import { hasGitEntry, workspaceRepoGroup } from './repoGroup';
 import { NEVER_SCANNED } from './worktreeBootstrap';
 import { savedRunFault } from './savedRunCheck';
@@ -357,9 +358,11 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     const commit = await branchTip(entry.root, entry.integrationBranch);
     if (commit === null) gone(`The integration branch ${entry.integrationBranch} is gone: the run was merged or discarded.`);
     const landings = landingsIn(run, repo).filter(({ merge }) => SHA.test(merge));
+    // What the run took in from the user's branch is no change of its own (ADR-0013).
+    const base = await ownWorkBase(invoker, run, entry);
     return {
       at: { repo, scope: 'integration', source: 'commit', commit, branch: entry.integrationBranch },
-      root: null, cwd: entry.root, prefix: await prefixOf(entry.root, repo), base: SHA.test(entry.baseRef) ? entry.baseRef : null,
+      root: null, cwd: entry.root, prefix: await prefixOf(entry.root, repo), base: SHA.test(base) ? base : null,
       changedBy: { landings }, linked: [],
     };
   }
@@ -377,7 +380,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     const prefix = await prefixOf(runRepo.root, repo);
     const start = entry.baseRef && SHA.test(entry.baseRef) ? entry.baseRef : null;
     // What the task took in from its siblings is theirs: its changes start at its fork point, as its diff's do (ADR-0013).
-    const forkOf = async (cwd: string, head: string): Promise<string | null> => start === null ? null
+    const forkOf = async (cwd: string, head: string): Promise<string | null> => start === null || branchRepairOf(run, record.taskId) ? start
       : taskForkPoint(invoker, cwd, await readOnlyGitArgs(invoker, cwd), { start, head, landedTip: entry.landedTip, ...(record.status === 'merged' ? {} : { integrated: integratedIn(run, repo) }) });
     const changedBy = { task: record.taskId };
     if (record.status !== 'merged' && fs.existsSync(entry.worktree)) {
@@ -650,7 +653,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
       const where = scope.root !== null ? ['--untracked', '--exclude-standard'] : [];
       const object = scope.root !== null ? [] : [scope.at.commit ?? EMPTY_TREE];
       const grep = async (cap: string[]) => tryGit(invoker, scope.cwd, [
-        ...await readOnlyGitArgs(invoker, scope.cwd), 'grep', ...where, '-I', '-n', '-z', '-i', '-F', '--no-color', '--full-name',
+        ...await readOnlyGitArgs(invoker, scope.cwd), 'grep', ...where, '-I', '-n', '-z', '-i', '-F', '--no-color', '--no-column', '--full-name',
         ...cap, '-e', query, ...object, '--', '.',
       ]);
       const found = (answer: GitResult): boolean => answer.ok || answer.code === 1;
@@ -796,13 +799,16 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
       const xy = fields[i].slice(0, 2);
       const file = local(fields[i].slice(3));
       // A rename or copy carries its source as the next field.
-      const from = xy[0] === 'R' || xy[0] === 'C' ? local(fields[++i]) : null;
+      const from = /[RC]/.test(xy) ? local(fields[++i]) : null;
+      // Git finds one in the working tree only for a new file added with `git add -N`. It is shown as the
+      // deletion and the addition it is in the diff: each is staged and discarded by its own name.
+      if (xy[1] === 'R' && from !== null && userPath(from)) answer.unstaged.push({ path: from, status: 'D' });
       if (file === null || !userPath(file)) continue;
       if (xy === '??') answer.untracked.push(file);
       else if (CONFLICTED.has(xy)) answer.conflicted.push(file);
       else {
         if (xy[0] !== ' ') answer.staged.push({ path: file, status: xy[0], ...(from !== null ? { from } : {}) });
-        if (xy[1] !== ' ') answer.unstaged.push({ path: file, status: xy[1] });
+        if (xy[1] !== ' ') answer.unstaged.push({ path: file, status: /[RC]/.test(xy[1]) ? 'A' : xy[1] });
       }
     }
     const byPath = (a: GitStatusChange, b: GitStatusChange) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);

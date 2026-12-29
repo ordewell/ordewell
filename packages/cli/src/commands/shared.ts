@@ -78,7 +78,12 @@ export async function askYesNo(question: string): Promise<boolean> {
   if (!process.stdin.isTTY) return false;
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   try {
-    const answer = await new Promise<string>((resolve) => rl.question(`${question} [y/N] `, resolve));
+    const answer = await new Promise<string>((resolve) => {
+      // Ctrl+D and Ctrl+C close readline unanswered. Left unsettled, the command
+      // would end there with exit 0, which reads as a yes that was carried out.
+      rl.on('close', () => resolve(''));
+      rl.question(`${question} [y/N] `, resolve);
+    });
     return /^y(es)?$/i.test(answer.trim());
   } finally {
     rl.close();

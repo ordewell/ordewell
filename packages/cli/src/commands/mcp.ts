@@ -8,7 +8,7 @@ import { ensureDaemonOwned, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { cliVersion } from '../version';
 import { allTasksOf, goneText, numbersOf } from '../utils';
-import { sessionGoalPreview } from '../utils/output';
+import { sessionGoalPreview, sessionStatusWord } from '../utils/output';
 import { chooseRunners } from './plan';
 import { headlessPlannerRefusal, headlessSignedOut } from './shared';
 
@@ -140,7 +140,7 @@ const when = (iso: string) => iso.slice(0, 16).replace('T', ' ');
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function sessionLine({ meta }: SessionResponse): string {
-  return `Session: ${meta.id} (${meta.status})`;
+  return `Session: ${meta.id} (${sessionStatusWord(meta)})`;
 }
 
 /** Each task with its parent, in plan order. */
@@ -345,7 +345,7 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
     const shown = sessions.slice(0, SESSIONS_LISTED);
     return [
       `${plural(sessions.length, 'session')}:`,
-      ...shown.map((s) => `- ${s.id}: ${s.status}, ${plural(s.taskCount, 'task')}, runners ${(s.runners ?? []).join(', ') || 'none'}, created ${when(s.createdAt)}. Goal: ${sessionGoalPreview(redactAgentText(s.goal), 200)}`),
+      ...shown.map((s) => `- ${s.id}: ${sessionStatusWord(s)}, ${plural(s.taskCount, 'task')}, runners ${(s.runners ?? []).join(', ') || 'none'}, created ${when(s.createdAt)}. Goal: ${sessionGoalPreview(redactAgentText(s.goal), 200)}`),
       ...(sessions.length > shown.length ? [`+${sessions.length - shown.length} more, older.`] : []),
     ];
   }),

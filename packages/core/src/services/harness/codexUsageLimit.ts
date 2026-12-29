@@ -1,3 +1,4 @@
+import type { LimitMessages } from './limitMessages';
 import { hour24, lastMatch, month, placeWallTime, type WallTime } from '../../utils/wallTime';
 import type { SessionBilling } from '../../models/Usage';
 import type { UsageLimitSignal } from './AgentAdapter';
@@ -86,3 +87,15 @@ export function codexUsageLimitSignal(error: unknown, limits: CodexRateLimits, n
     .filter((at) => at > now.getTime());
   return resets.length > 0 ? { resetsAt: new Date(Math.max(...resets)).toISOString() } : {};
 }
+
+/** For a failure whose `codexErrorInfo` names no cause; the field decides wherever Codex sends it. */
+export const CODEX_LIMITS: LimitMessages = {
+  messages: [
+    {
+      means: 'usage-limit',
+      example: "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again later.",
+      says: /\bYou['’]ve hit your usage limit\b/,
+      source: '__tests__/fixtures/harness/codex/usage-limit.jsonl',
+    },
+  ],
+};

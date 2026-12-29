@@ -3,6 +3,7 @@ import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
 import type { AcpAskedCall, AcpProfile } from './acpProfiles';
 import { CLINE_GLOBAL_SETTINGS, clineGlobalSettings } from './clineKeyRoute';
 import { isRecord } from './repoConfig';
+import { resetAfter, type LimitMessages } from './limitMessages';
 
 /**
  * Cline 3.0.74's tool that starts an agent with instructions the model writes.
@@ -26,6 +27,37 @@ const SUBAGENT_PREFIX = 'subagent_';
 /** Cline names an MCP tool `<server>__<tool>`, in what it shows the model and in the title of its requests. */
 const SERVER_PREFIX = `${ORDEWELL_MCP_SERVER_NAME}__`;
 
+const CLINE_LIMITS: LimitMessages = {
+  messages: [
+    {
+      means: 'usage-limit',
+      example: 'You have reached your weekly Clinepass limit. The limit resets in 7d, please try again later.',
+      says: /\byou have reached your [\w-]+ clinepass limit\b/i,
+      source: 'https://github.com/cline/cline/pull/12179 and the cline binary, 3.0.74',
+    },
+    {
+      means: 'usage-limit',
+      example: 'Error 429: Daily free limit reached on model stepfun/step-3.7-flash.',
+      says: /\bfree limit reached on model\b/i,
+      source: 'https://github.com/cline/cline/issues/11976 and the cline binary, 3.0.74',
+    },
+    {
+      means: 'funds',
+      example: 'Insufficient balance. Your Cline Credits balance is $-0.34',
+      says: /\bInsufficient balance\. Your Cline Credits balance\b/i,
+      source: 'https://github.com/cline/cline/issues/10257',
+    },
+    {
+      means: 'plan',
+      example: 'No access to ClinePass subscription models yet. Subscribe to ClinePass, the low cost open weights model coding plan',
+      says: /\bNo access to ClinePass subscription models yet\b/i,
+      source: 'the cline binary, 3.0.74',
+    },
+  ],
+};
+
+const clineUsageLimitReset = resetAfter(/\b(?:limit resets|try again) in ([^,.\n]+)/gi);
+
 /**
  * Cline's CLI over ACP (`cline --acp`), checked against the recordings in
  * `__tests__/fixtures/acp/cline/` (ADR-0060).
@@ -37,6 +69,8 @@ const SERVER_PREFIX = `${ORDEWELL_MCP_SERVER_NAME}__`;
  */
 export const CLINE_PROFILE: AcpProfile = {
   manifest: CLINE_MANIFEST,
+  limits: CLINE_LIMITS,
+  usageLimitReset: clineUsageLimitReset,
   args: CLINE_ACP_ARGS,
   // Discovery starts Cline with the same env and key (ADR-0060, R9).
   env: CLINE_ACP_ENV,
@@ -71,6 +105,7 @@ export const CLINE_PROFILE: AcpProfile = {
     const name = titledTool(call);
     return name?.startsWith(SERVER_PREFIX) ? name.slice(SERVER_PREFIX.length) : null;
   },
+  mcpTool: { none: 'Every start reads its servers from the settings file Ordewell hands it, which names Ordewell alone.' },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   // Cline's read_files names its files only in the model's arguments
   // (`{ files: [{ path, start_line, end_line }] }`), never as a location, as

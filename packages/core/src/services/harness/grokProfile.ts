@@ -5,6 +5,7 @@ import type { AcpAskedCall, AcpProfile } from './acpProfiles';
 import type { AcpToolCall } from './acpSchema';
 import { GROK_REPO_CONFIG } from './grokRepoConfig';
 import { isUnifiedGrokFile, isUnifiedGrokVersion, unifiedGrokRefusal } from './unifiedGrokBuild';
+import type { LimitMessages } from './limitMessages';
 
 /** Grok names an MCP tool `<server>__<tool>`, and the model calls it through its own `use_tool`. */
 const SERVER_PREFIX = `${ORDEWELL_MCP_SERVER_NAME}__`;
@@ -72,6 +73,29 @@ function askedPaths(call: AcpToolCall): readonly string[] {
   return typeof named === 'string' && named ? [named] : [];
 }
 
+const GROK_BUILD_LIMITS: LimitMessages = {
+  messages: [
+    {
+      means: 'usage-limit',
+      example: "Rate limited: API error (status 429 Too Many Requests): subscription:free-usage-exhausted: You've used all the included free usage for a rolling 24-hour window.",
+      says: /\bsubscription:free-usage-exhausted\b/,
+      source: 'xai-org/grok-build, xai-grok-shell/src/sampling/error.rs, and https://github.com/vercel-labs/fx/pull/6847',
+    },
+    {
+      means: 'usage-limit',
+      example: 'Internal error: API error (status 402 Payment Required): Grok Build usage balance exhausted',
+      says: /\busage balance exhausted\b/i,
+      source: "https://github.com/paperclipai/paperclip/issues/23604; the subscription's weekly or monthly allowance",
+    },
+    {
+      means: 'throttle',
+      example: 'Rate limited: API error (status 429 Too Many Requests): The service is temporarily at capacity. Please retry your request shortly.',
+      says: /\b(?:The service is temporarily at capacity|You are sending requests too quickly|Too many requests for team)\b/,
+      source: 'xai-org/grok-build, xai-grok-shell/src/sampling/error.rs',
+    },
+  ],
+};
+
 /**
  * xAI's Grok Build over ACP (`grok agent --no-leader stdio`), checked against
  * the recordings in `__tests__/fixtures/acp/grok-build/` (ADR-0060). It runs
@@ -81,6 +105,7 @@ function askedPaths(call: AcpToolCall): readonly string[] {
  */
 export const GROK_BUILD_PROFILE: AcpProfile = {
   manifest: GROK_BUILD_MANIFEST,
+  limits: GROK_BUILD_LIMITS,
   args: GROK_ACP_ARGS,
   // The version the recordings were made on, which Grok says in `initialize`'s
   // `_meta`: it sends no `agentInfo`.
@@ -105,6 +130,7 @@ export const GROK_BUILD_PROFILE: AcpProfile = {
     const name = agreed(call, usedTool);
     return name?.startsWith(SERVER_PREFIX) ? name.slice(SERVER_PREFIX.length) : null;
   },
+  mcpTool: { none: 'A planner starts in a Grok home of its own, with the Claude Code and Cursor loaders off, so it has none of the servers the user set up.' },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   // `use_tool` refuses a bare `task_complete` ("not a valid MCP tool name"),
   // and the recordings show a model calling it bare from the contract's words.

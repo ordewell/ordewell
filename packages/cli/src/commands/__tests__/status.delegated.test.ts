@@ -144,6 +144,46 @@ describe('ordewell status on a delegated task', () => {
     ].join('\n'));
   });
 
+  describe('a task paused on a usage limit', () => {
+    const paused = (over: Record<string, unknown> = {}) => at(2, 't-csv', 'Add CSV export', { status: 'awaiting_user', awaitingReason: 'usage-limit', runnerSessionId: 'native-1', ...over });
+    const served = (task: unknown, live = true) => ({
+      '/api/sessions/session-1': { meta: META, plan: { phase: 'executing', executionLog: [], pendingTasks: [task] }, ...(live ? { run: run([task]) } : {}) },
+    });
+    // Half an hour ahead, which may be tomorrow: the row's own words for a time are tested in core.
+    const resumeAt = new Date(Date.now() + 30 * 60_000);
+
+    it.each([['live', true], ['saved', false]])('says so, and when it goes on by itself (%s)', async (_name, live) => {
+      const { resumeTime } = await import('@ordewell/core');
+      expect(rowsOf(await status(served(paused({ resumeAt: resumeAt.toISOString() }), live)))).toBe([
+        '   2. ? [t-csv] Add CSV export',
+        `      Paused on a usage limit. Resumes at ${resumeTime(resumeAt)}.`,
+      ].join('\n'));
+    });
+
+    it('says that it does not go on by itself, and what resumes it', async () => {
+      expect(rowsOf(await status(served(paused())))).toBe([
+        '   2. ? [t-csv] Add CSV export',
+        '      Paused on a usage limit. It does not resume by itself: `ordewell continue 2 "<message>"` resumes it once the limit has reset.',
+      ].join('\n'));
+    });
+
+    it('names retry where no session was saved to continue', async () => {
+      expect(await status(served(paused({ runnerSessionId: undefined })))).toContain('`ordewell retry 2` starts it again once the limit has reset.');
+    });
+
+    it('says so of a task inside a child plan', async () => {
+      const view = tree['/api/sessions/session-1/children/child-a'];
+      const out = await status({ '/api/sessions/session-1': session({ status: 'in_progress', delegation }), ...tree, '/api/sessions/session-1/children/child-a': { ...view, run: run([paused()]) } });
+      expect(out).toContain('2. ? [t-csv] Add CSV export\n          Paused on a usage limit.\n');
+    });
+  });
+
+  it('says why any other task waits, where nothing asks a question', async () => {
+    const task = at(1, 't-one', 'Rename the export', { status: 'awaiting_user', awaitingReason: 'conflict' });
+    const out = await status({ '/api/sessions/session-1': { meta: META, plan: { phase: 'executing', executionLog: [], pendingTasks: [task] }, run: run([task]) } });
+    expect(rowsOf(out)).toBe('   1. ? [t-one] Rename the export\n      Merge conflict.');
+  });
+
   it('shows the whole of what a runner asks to do, control characters included', async () => {
     const works = at(1, 't-one', 'Rename the export', { status: 'in_progress' });
     const out = await status({ '/api/sessions/session-1': {

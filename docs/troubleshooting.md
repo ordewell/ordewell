@@ -280,6 +280,47 @@ Finish it (`git rebase --continue`) or abort it (`git rebase --abort`) in the
 repository named, check out the base branch, and merge again. A run that
 started on a detached HEAD names no branch and is not checked.
 
+## A run took in my new commits, or did not
+
+While a run is going, Ordewell merges what you, or another session, commit to the
+branch the run started on into the run's own integration branch, so its next
+tasks build on it. You see one line, **Took in 3 new commits from main**. Your
+checkout and running tasks are not touched, and the run's diff still shows only
+its own work.
+
+It leaves your commits out, and goes on as it was, when:
+
+- they conflict with what the run did: see
+  [below](#merge-all-met-a-conflict-with-my-branch);
+- they change an agent's configuration, such as `.mcp.json` or
+  `.claude/settings.json`: start a new run to use it;
+- another branch is checked out, or the branch was renamed, reset or rebased.
+
+### Merge all met a conflict with my branch
+
+Merge all changes nothing then, and an agent repairs the conflict in the run: a
+task named **Resolve conflicts with main** appears in the plan, in a worktree of
+its own. Your checkout and your branch are not touched. Once it has landed, the
+review names it with the files that conflicted, and its diff shows how each was
+settled. Look at that, then press Merge all again.
+
+You resolve the conflict yourself, with git, when the repair failed or the limit
+(`conflictRepairAttempts`, 2 by default) is reached, when your commits change an
+agent's configuration, or when repairs are off. A repair that failed is not tried
+again until your branch or the run has changed.
+
+### Merge all says it would bring commits back
+
+You took commits off your branch, by a reset or an amend, after the run had taken
+them in. Merging would put back what you removed, so nothing was merged. Commit
+again what you want to keep and press Merge all again, or merge the run's branch
+with git and leave out what you dropped. A rebase, or an amend that only adds or
+says it differently, is no reason to stop. The run's branch still has the old
+commits in its history, as any branch started from them would.
+
+To turn all of this off, set `ORDEWELL_NO_TAKE_IN=1` in the environment Ordewell starts
+in, or in `~/.ordewell/.env`, and restart it.
+
 ## A merge waits on your uncommitted changes
 
 The desktop app shows **Waits for Merge all: … It is held back because
@@ -331,12 +372,40 @@ Where Stash and merge would not clear it, the desktop app says why in its place:
 The planner is told the same: it points you to the button or to git, and never
 commits, stashes or discards your changes itself.
 
+## Merge all names a git setting
+
+Merge all says **Merged nothing: the git setting `merge.ff=only` has git
+refuse it…**, or names another setting. Nothing was changed.
+
+### Cause
+
+Your git is set to take merges into your branch in one way only, and Ordewell
+does not go over that. `git config --show-origin --get <setting>` says which
+file sets it. These stop it:
+
+- `merge.ff=only`, or `--ff-only` in `branch.<name>.mergeOptions`, once your
+  branch has commits the run does not, or the run took in new commits from it:
+  its work then goes in as a merge commit. `git merge --ff-only <branch>` works
+  in the second case.
+- `merge.verifySignatures=true`, or `--verify-signatures` there, when the run's
+  last commit is not signed. Ordewell signs its commits when `commit.gpgSign` is on.
+- `--squash` or `--no-commit` in `branch.<name>.mergeOptions`, which leave a
+  merge uncommitted.
+
+### Fix
+
+Merge the run's branch with git the way you want it, for example
+`git merge --no-ff <branch>`, or change the setting and use Merge all again.
+
 ## Several sessions in one folder
 
 Sessions in one folder share its checkout, and each one merges into the branch
 checked out there. Sessions that only read, plan or chat are fine side by side.
-Two that both change files get in each other's way: one's uncommitted edits or
-merged work can hold back the other's merge.
+Two that both change files work beside each other: what one merges, the other
+[takes in](#a-run-took-in-my-new-commits-or-did-not) before its next task. Where
+both changed the same lines, Merge all of the second has
+[an agent repair it](#merge-all-met-a-conflict-with-my-branch). Your own
+uncommitted edits to a file a merge changes still hold that merge back.
 
 For work that should land on its own, give it its own folder: a fresh clone, or
 `git worktree add ../<name> -b <branch>`. Do not copy the folder: a copy brings

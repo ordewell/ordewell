@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import type { ResearchLogEntry, ResearchProgress, ResearchStep, RunnerId } from '../models/Task';
 import type { ConversationTurn, TurnRun } from './AiService';
-import type { UsageLimitSignal } from './harness/AgentAdapter';
+import type { UsageLimitField } from './harness/AgentAdapter';
 import type { RunnerModeInfo } from './ModeResolver';
 import type { RunnerSignIn } from './signInHint';
 import { classifyRunnerStop, PROVIDER_RETRY_DELAYS_MS } from './runnerExit';
@@ -26,7 +26,7 @@ export interface ReplyAttempt {
   /** The call ended without a reply (a dead agent, a spent tool budget), and this says why. */
   failure?: string;
   /** Whether the runner's own field called the failure its usage limit, where it has one. */
-  usageLimit?: UsageLimitSignal | false;
+  usageLimit?: UsageLimitField;
   /** With `failure`: the runner said its user is signed out, and these are its ways in (ADR-0052). */
   signIn?: RunnerSignIn;
   /**

@@ -14,7 +14,8 @@ import {
 } from './openCodeTransport';
 import { settleWithin } from './settleWithin';
 import { SubagentTracker, subagentBrief } from './subagentTracker';
-import { TurnOutcome } from './turnOutcome';
+import { TurnOutcome, type TurnError } from './turnOutcome';
+import { openCodeLimitField } from './openCodeLimitMessages';
 import { UsageRecordBuilder } from './usageBuilder';
 import { fileDataUrl, placeFiles, type TurnFile } from './turnFiles';
 /** A turn's end is also read from `/api/session/active`, behind the stream, which can drop a frame. */
@@ -204,7 +205,15 @@ interface TurnState extends StreamTurn<V2Frame> {
 
 interface Turn extends TurnLatch {
   outcome: 'succeeded' | 'failed' | 'interrupted' | null;
-  failure: string | null;
+  failure: TurnError | null;
+}
+
+/** A 2.x error as the turn's failure: its words, and what its fields say of a limit. */
+function failureOf(error: V2Error | undefined): TurnError | null {
+  const message = v2ErrorText(error);
+  if (!message) return null;
+  const usageLimit = openCodeLimitField(error);
+  return { message, ...(usageLimit === undefined ? {} : { usageLimit }) };
 }
 
 function newTurnState(): TurnState {
@@ -516,7 +525,7 @@ export class OpenCodeV2 {
           const failed = turn.outcome === 'failed' || turn.failure;
           return this.outcome.settle(
             turn.outcome === 'interrupted' ? 'interrupted' : 'completed',
-            failed ? { message: turn.failure ?? 'OpenCode reported that the turn failed.' } : undefined,
+            failed ? turn.failure ?? { message: 'OpenCode reported that the turn failed.' } : undefined,
           );
         },
       }, onEvent);
@@ -691,7 +700,7 @@ export class OpenCodeV2 {
 
     if (!isChild) {
       if (frame.type === 'session.compaction.failed' && data.reason === 'manual') {
-        turn.failure = v2ErrorText(data.error) ?? 'OpenCode did not compact the session.';
+        turn.failure = failureOf(data.error) ?? { message: 'OpenCode did not compact the session.' };
         return;
       }
       if (frame.type === 'session.compaction.ended') {
@@ -707,7 +716,7 @@ export class OpenCodeV2 {
         if (!turn.live || turn.done) return;
         turn.outcome = frame.type === 'session.execution.succeeded' ? 'succeeded' : frame.type === 'session.execution.failed' ? 'failed' : 'interrupted';
         // A shell that escaped the launcher already named the failure (N2); OpenCode's own error must not replace it.
-        if (turn.outcome === 'failed') turn.failure ??= v2ErrorText(data.error) ?? null;
+        if (turn.outcome === 'failed') turn.failure ??= failureOf(data.error);
         turn.finish();
         return;
       }
@@ -750,7 +759,7 @@ export class OpenCodeV2 {
       && held.command === info.command
       && (!session || held.session === session))?.[0];
     if (call) state.wrongShell.set(call, reason);
-    turn.failure = reason;
+    turn.failure = { message: reason };
   }
 
   private onContentFrame(frame: V2Frame, data: NonNullable<V2Frame['data']>, state: TurnState, turn: Turn, onEvent: (e: AgentEvent) => void, subagentId?: string): void {

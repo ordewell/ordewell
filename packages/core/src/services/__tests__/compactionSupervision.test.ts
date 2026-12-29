@@ -34,7 +34,7 @@ const MANIFEST = {
   modes: [{ id: 'ask', label: 'Ask', description: 'Asks before it acts.', safe: true }],
   auth: { statusArgs: ['status'], loginArgs: ['login'] },
 } as unknown as RunnerManifest;
-const PROFILE: AcpProfile = { manifest: MANIFEST, args: ['--acp'], ordewellTool: () => null, instructions: { kind: 'prompt' } };
+const PROFILE: AcpProfile = { manifest: MANIFEST, limits: { messages: [], none: 'A fake agent has no limits.' }, args: ['--acp'], ordewellTool: () => null, instructions: { kind: 'prompt' } };
 
 const usage = (used: number) => ({ notify: 'session/update', params: { sessionId: 'sess-1', update: { sessionUpdate: 'usage_update', used, size: 200_000 } } }) as const;
 

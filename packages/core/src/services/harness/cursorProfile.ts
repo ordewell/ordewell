@@ -1,8 +1,11 @@
 import { CURSOR_ACP_ARGS, CURSOR_AGENT_MANIFEST } from '../../plugins/builtin/cursor-agent.manifest';
 import { ORDEWELL_MCP_SERVER_NAME } from '../mcp/clientConfig';
+import { MCP_REFUSED } from './acpMcpCall';
 import type { AcpProfile } from './acpProfiles';
 import { CURSOR_EXTENSION_REQUESTS } from './cursorRequests';
 import { isUnifiedGrokFile, unifiedGrokRefusal } from './unifiedGrokBuild';
+import { lastMatch } from '../../utils/wallTime';
+import { resetAfter, type LimitMessages } from './limitMessages';
 
 /** Cursor titles its request to call an MCP tool `<server>-<tool>: <tool>`. */
 const SERVER_PREFIX = `${ORDEWELL_MCP_SERVER_NAME}-`;
@@ -47,6 +50,61 @@ const RESTRICTED_HOOKS = JSON.stringify({
   },
 });
 
+const CURSOR_AGENT_LIMITS: LimitMessages = {
+  messages: [
+    {
+      means: 'throttle',
+      example: 'Error: RetriableError: [resource_exhausted] Error',
+      says: /\bRetriableError: \[resource_exhausted\]/,
+      source: 'https://github.com/xtimor/openclaw-all-cli/issues/99 and cursor-agent 2026.10.22',
+    },
+    {
+      means: 'usage-limit',
+      example: 'Weekly usage limit reached. It resets in 3 days. Buy credits to keep going now.',
+      says: /\b(?:Daily|Weekly|Monthly) usage limit reached\b/,
+      source: 'https://github.com/pingdotgg/t3code/pull/45740',
+    },
+    {
+      means: 'usage-limit',
+      example: 'Your team has reached its usage limit Please reach out to an admin to enable on-demand usage, or return on 11/15/2026 when your limit resets.',
+      says: /\bYour team has reached its usage limit\b/,
+      source: 'https://github.com/ketvietlab/faifocode/pull/583',
+    },
+    {
+      means: 'usage-limit',
+      example: "You've hit your usage limit for Opus",
+      says: /\bYou['’]ve hit your usage limit\b/,
+      source: 'https://github.com/markmhendrickson/ateles/issues/792',
+    },
+    {
+      means: 'plan',
+      example: 'Upgrade your plan to continue',
+      says: /\bUpgrade your plan to continue$/m,
+      source: 'cursor-agent 2026.10.22, 7096.index.js: over ACP these words stand for a used-up plan and for a model outside it alike',
+    },
+    {
+      means: 'funds',
+      example: 'Add a payment method to continue',
+      says: /\bAdd a payment method to continue$/m,
+      source: 'cursor-agent 2026.10.22, 7096.index.js',
+    },
+  ],
+  // cursor-agent ends a refused turn as completed, with the refusal as its last words.
+  inReply: {
+    before: /^(?:Error: )?/,
+    after: /^(?: Error)?(?: for [A-Z][\w.-]*(?: [\d.]+)?)?\.?(?: It resets in [^.]+\.)?(?: Buy credits to keep going now\.)?$|^\.? Please reach out to an admin [^\n]* when your limit resets\.$/,
+  },
+};
+
+const CURSOR_RETURN_RE = /\breturn on (\d{1,2})\/(\d{1,2})\/(\d{4}) when your limit resets/g;
+const cursorResetIn = resetAfter(/\bIt resets in ([^.\n]+)/g);
+
+/** "It resets in 3 days", or a team's "return on 11/15/2026", whose day begins at local midnight. */
+function cursorUsageLimitReset(text: string, now: Date): Date | null {
+  const m = lastMatch(CURSOR_RETURN_RE, text);
+  return m ? new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])) : cursorResetIn(text, now);
+}
+
 /**
  * Cursor's CLI over ACP (`cursor-agent acp`), checked against the recordings
  * in `__tests__/fixtures/acp/cursor-agent/` (ADR-0060).
@@ -58,6 +116,8 @@ const RESTRICTED_HOOKS = JSON.stringify({
  */
 export const CURSOR_AGENT_PROFILE: AcpProfile = {
   manifest: CURSOR_AGENT_MANIFEST,
+  limits: CURSOR_AGENT_LIMITS,
+  usageLimitReset: cursorUsageLimitReset,
   args: CURSOR_ACP_ARGS,
   // No `minVersion`: Cursor's `initialize` carries no `agentInfo`, so a
   // version check would refuse every start.
@@ -80,6 +140,11 @@ export const CURSOR_AGENT_PROFILE: AcpProfile = {
     const tool = title.slice(at + 2);
     return title.slice(0, at) === `${SERVER_PREFIX}${tool}` ? tool : null;
   },
+  // Cursor reads the user's servers from `~/.cursor/mcp.json` by the home
+  // directory, which CURSOR_CONFIG_DIR does not move (the 2026.10.22 bundle), so
+  // a planner has them. Its request puts the call's arguments in its text alone,
+  // where the approval card cannot show them, so the person is not asked.
+  mcpTool: ({ report }) => (report?.title === MCP_REPORT_TITLE ? { refused: MCP_REFUSED.unshown } : null),
   // No `toolName`: Cursor shows the model a tool by the server's own name,
   // as its report of the call carries it (`toolName: "task_complete"`).
   // No `modelArgs`: `acp --model <id>` was recorded opening on the default
