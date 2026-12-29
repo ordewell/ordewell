@@ -53,7 +53,8 @@ beforeEach(() => {
 const tags = { 'v0.19.3': LIVE, 'v0.20.0': COMMIT };
 let onMain;
 let packageVersion;
-beforeEach(() => { onMain = true; packageVersion = '0.20.0'; });
+let mainVersion;
+beforeEach(() => { onMain = true; packageVersion = mainVersion = '0.20.0'; });
 function git(...args) {
   const [command, ...rest] = args;
   if (command === 'rev-parse') {
@@ -67,6 +68,7 @@ function git(...args) {
     return '';
   }
   if (command === 'show' && rest[0] === `${COMMIT}:package.json`) return JSON.stringify({ version: packageVersion });
+  if (command === 'show' && rest[0] === 'HEAD:package.json') return JSON.stringify({ version: mainVersion });
   if (command === 'show' && rest[0].endsWith(':package-lock.json')) return readFileSync('package-lock.json', 'utf8');
   if (command === 'diff') {
     assert.equal(rest.at(-1), COMMIT);
@@ -85,7 +87,7 @@ function pageWith(change) {
 }
 
 const ENV = {
-  GITHUB_REF: 'refs/heads/main', RELEASE_TAG: 'v0.20.0', RELEASE_COMMIT: COMMIT,
+  GITHUB_REF: 'refs/heads/main', STARTED_BY: 'workflow_run', RELEASE_TAG: 'v0.20.0', RELEASE_COMMIT: COMMIT,
   ORDEWELL_APP_STORE_KEY_FILE: keyFile, ORDEWELL_APP_STORE_KEY_ID: 'KEY1234567', ORDEWELL_APP_STORE_ISSUER_ID: '00000000-aaaa-bbbb-cccc-000000000000',
 };
 async function run(args, { env = {}, page = ROOT, wait = apple.wait } = {}) {
@@ -115,11 +117,6 @@ describe('guard', () => {
     assert.deepEqual(outputs, { tag: 'v0.20.0', commit: COMMIT });
   });
 
-  it('takes an environment open to release tags beside main', async () => {
-    hub['environments/app-store/deployment-branch-policies?per_page=100'].branch_policies.push({ type: 'tag', name: 'v*' });
-    assert.equal((await run(['guard'])).code, 0);
-  });
-
   const refuses = (why, prepare, says, env) => it(`refuses ${why}, and hands on nothing`, async () => {
     prepare();
     const { code, outputs, text } = await run(['guard'], { env });
@@ -134,7 +131,8 @@ describe('guard', () => {
   refuses('an environment open to every branch', () => { hub['environments/app-store'].deployment_branch_policy = null; }, /not limited to selected branches/);
   refuses('an environment open to nothing', allow(), /it allows: nothing/);
   refuses('an environment open to another branch', allow(['branch', 'main'], ['branch', 'feature']), /it allows: branch main, branch feature/);
-  refuses('an environment open to every tag', allow(['branch', 'main'], ['tag', '*']), /it allows: branch main, tag \*/);
+  for (const tag of ['*', 'v*', 'v0.20.0', 'main']) refuses(`an environment open to the tag ${tag} beside main`, allow(['branch', 'main'], ['tag', tag]), /main and nothing else; it allows: branch main, tag /);
+  refuses('an environment open to a tag called main alone', allow(['tag', 'main']), /it allows: tag main/);
   refuses('a branch pattern that begins as a release tag', allow(['branch', 'main'], ['branch', 'v*']), /it allows/);
   refuses('a release that is not on main', () => { onMain = false; }, /v0\.20\.0 is not a commit of main/);
   refuses('a release whose sources have another version', () => { packageVersion = '0.19.9'; }, /another version in its package\.json/);
@@ -174,12 +172,13 @@ describe('key', () => {
 });
 
 describe('decide', () => {
-  const ends = (what, { prepare = () => {}, code = 0, says, options, sends = false }) => it(what, async () => {
+  const ends = (what, { prepare = () => {}, code = 0, kind = '', says, options, sends = false }) => it(what, async () => {
     prepare();
     const { code: is, text, outputs, summary } = await run(['decide'], options);
     assert.equal(is, code, text);
     assert.match(text, says);
     assert.match(summary, says);
+    assert.ok(text.split('\n').at(-1).startsWith(`::${kind}`), text);
     assert.deepEqual(outputs, sends ? { send: 'true' } : {});
     assert.deepEqual(writes(), [], 'a decision changes nothing at Apple');
   });
@@ -196,22 +195,46 @@ describe('decide', () => {
   };
   after(() => { delete tags['v0.19.4']; });
   for (const state of ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'PENDING_APPLE_RELEASE', 'PROCESSING_FOR_DISTRIBUTION']) {
-    ends(`leaves a version alone that is ${state}`, { prepare: waits(state), says: new RegExp(`Version 0\\.19\\.4 is with Apple already \\(${state}\\) and was left alone\\. The app has changed since: the next release sends that, or`) });
+    ends(`leaves a version alone that is ${state}`, { prepare: waits(state), says: new RegExp(`Version 0\\.19\\.4 is with Apple already \\(${state}\\) and was left alone\\. The app has changed since: the daily run sends that once 0\\.19\\.4 is out\\.`) });
   }
   ends('says when nothing is left to send after the version under review', { prepare: () => { waits('IN_REVIEW')(); diffs[HAND] = ['README.md']; }, says: /left alone\. The app of v0\.20\.0 is the same/ });
   ends('leaves it alone and stays green when its commit is not known', { prepare: () => { waits('IN_REVIEW')(); delete tags['v0.19.4']; }, says: /left alone\. Which commit version 0\.19\.4 .* is not known/ });
   ends('asks for a person when an approved version waits for one', { prepare: waits('PENDING_DEVELOPER_RELEASE'), says: /a person has to release it on the website/ });
 
+  const BY_HAND = { STARTED_BY: 'workflow_dispatch' };
+  const DAILY = { STARTED_BY: 'schedule' };
+  const CHECK = { STARTED_BY: 'workflow_dispatch', CHECK_ONLY: 'true' };
+
   const stale = pageWith((store) => writeFileSync(join(store, 'whats-new.txt'), 'What was new before.\n'));
-  ends("does not send the live version's What's New again, says what to do, and stays green", { options: { page: stale }, says: /The app was not sent: it changed since 0\.19\.3.*still says what 0\.19\.3 said.*gh workflow run app-store-update\.yml --ref main/ });
+  for (const [who, env] of [['after a release', {}], ['by hand', BY_HAND]]) ends(`does not send the live version's What's New again, says what to do, and is red ${who}`, { code: 1, options: { page: stale, env }, kind: 'error', says: /still says what 0\.19\.3 said/ });
+  ends("says it in yellow every day, so an update nobody would notice is no daily alarm", { options: { page: stale, env: DAILY }, kind: 'warning', says: /still says what 0\.19\.3 said/ });
+  ends("is red at once when the version under review has the same What's New, which would hold the change back later", {
+    code: 1, options: { page: stale }, says: /Version 0\.19\.4 is with Apple already.*still says what 0\.19\.4 says.*the daily run sends the app once 0\.19\.4 is out/,
+    prepare: () => { waits('IN_REVIEW')(); apple.versionText.attributes.whatsNew = 'What was new before.'; },
+  });
+  ends('sends a change held back by a review on a later day, once that version is out', { options: { env: DAILY }, sends: true, says: /goes to Apple/ });
+  for (const [who, env, code] of [['every day', DAILY, 0], ['by hand', BY_HAND, 1]]) ends(`does not take main's page ${who} while main is at a release that is not out`, { code, options: { env }, prepare: () => { mainVersion = '0.21.0'; }, says: /main is at 0\.21\.0 and the latest release is v0\.20\.0/ });
+  ends("does not mind what main is at after a release, whose own page it takes", { prepare: () => { mainVersion = '0.21.0'; }, sends: true, says: /goes to Apple/ });
+  ends('leaves a version a person has open alone every day', { options: { env: DAILY }, prepare: () => open('0.19.9', 'PREPARE_FOR_SUBMISSION'), kind: 'warning', says: /Version 0\.19\.9 is open at Apple/ });
+  ends('goes on every day with a version an earlier try left open', { options: { env: DAILY }, prepare: () => open('0.20.0', 'PREPARE_FOR_SUBMISSION'), sends: true, says: /goes to Apple/ });
+
+  ends('sends nothing in a check, and says what it would send', { options: { env: CHECK }, says: /A check only: nothing is built or sent.*Version 0\.19\.3 \(READY_FOR_DISTRIBUTION\) does not hold the video[^]*Without the check, the app of v0\.20\.0 would go to Apple/ });
+  ends('says in a check that the version under review has the video', {
+    options: { env: CHECK }, says: /Version 0\.19\.4 \(IN_REVIEW\) holds the video/,
+    prepare: () => { waits('IN_REVIEW')(); apple.attachments = [{ type: 'appStoreReviewAttachments', id: 'attachment-0', attributes: { ...VIDEO, assetDeliveryState: { state: 'COMPLETE' } } }]; },
+  });
+  ends("says in a check that What's New is old, without failing", { options: { page: stale, env: CHECK }, kind: 'warning', says: /still says what 0\.19\.3 said/ });
+
+  ends("names what changed when What's New is old", { code: 1, options: { page: stale }, says: /The app was not sent: it changed since 0\.19\.3.*still says what 0\.19\.3 said.*gh workflow run app-store-update\.yml --ref main/ });
   ends('stops before a build when the page is not ready', { code: 1, options: { page: pageWith((store) => rmSync(join(store, VIDEO.fileName))) }, says: /ios\/store is not ready: review-video\.mp4 is empty or missing/ });
 
   for (const state of ['REJECTED', 'METADATA_REJECTED', 'DEVELOPER_REJECTED', 'INVALID_BINARY']) {
     ends(`leaves a version that is ${state} to a person`, { code: 1, prepare: () => open('0.19.4', state), says: new RegExp(`Version 0\\.19\\.4 came back.*\\(${state}\\)`) });
-    ends(`sends over one that is ${state} when a person started it`, { prepare: () => open('0.19.4', state), options: { env: { BY_HAND: 'true' } }, sends: true, says: /goes to Apple/ });
+    ends(`sends over one that is ${state} when a person started it`, { prepare: () => open('0.19.4', state), options: { env: BY_HAND }, sends: true, says: /goes to Apple/ });
+    ends(`leaves one that is ${state} alone every day, in yellow`, { prepare: () => open('0.20.0', state), options: { env: DAILY }, kind: 'warning', says: /came back/ });
   }
   ends('goes on with a version an earlier try left open', { prepare: () => open('0.20.0', 'PREPARE_FOR_SUBMISSION'), sends: true, says: /goes to Apple/ });
-  ends('stops before a build beside a submission App Review has open', { code: 1, options: { env: { BY_HAND: 'true' } }, prepare: () => { open('0.19.4', 'REJECTED'); apple.submissions = [{ type: 'reviewSubmissions', id: 'sent', attributes: { state: 'UNRESOLVED_ISSUES' } }]; }, says: /an open submission \(UNRESOLVED_ISSUES\)/ });
+  ends('stops before a build beside a submission App Review has open', { code: 1, options: { env: BY_HAND }, prepare: () => { open('0.19.4', 'REJECTED'); apple.submissions = [{ type: 'reviewSubmissions', id: 'sent', attributes: { state: 'UNRESOLVED_ISSUES' } }]; }, says: /an open submission \(UNRESOLVED_ISSUES\)/ });
   ends('leaves a first version to a person', { code: 1, prepare: () => { apple.live = undefined; }, says: /no version of the app in the store/ });
 
   describe('finds the commit of the live build', () => {
@@ -287,6 +310,16 @@ describe('send', () => {
     assert.equal(apple.version.attributes.versionString, '0.20.0');
   });
 
+  it('touches nothing when an old run is started again after a newer release, whose version is open', async () => {
+    hub['releases/latest'].tag_name = 'v0.21.0';
+    open('0.21.0', 'PREPARE_FOR_SUBMISSION');
+    const { code, text } = await run(SEND);
+    assert.equal(code, 0, text);
+    assert.match(text, /v0\.21\.0 is out since, so build 20270105\.93015 of v0\.20\.0 was not submitted/);
+    assert.deepEqual(writes(), []);
+    assert.equal(apple.version.attributes.versionString, '0.21.0');
+  });
+
   it('submits nothing when the page could not be filled in, says how things are, and goes on in a rerun', async () => {
     apple.refuse = (method, url) => (method === 'POST' && url.pathname === '/v1/appStoreReviewAttachments' ? new Response('', { status: 500 }) : undefined);
     const { code, text } = await run(SEND);
@@ -350,11 +383,13 @@ describe('app-store-update.yml', () => {
   const secretsIn = (value) => [...new Set([...JSON.stringify(value).matchAll(/secrets\.(\w+)/g)].map(([, name]) => name))].sort();
   const command = ({ run: script = '' }) => /app-store-release\.mjs (\w+)/.exec(script)?.[1];
 
-  it('starts as a release run ends or by hand, never for a pull request or in a fork', () => {
-    assert.deepEqual(workflow.on ?? workflow.true, { workflow_run: { workflows: [read('release').name], types: ['completed'] }, workflow_dispatch: null });
+  it('starts as a release run ends, once a day or by hand, never for a pull request or in a fork', () => {
+    assert.deepEqual(workflow.on ?? workflow.true, { workflow_run: { workflows: [read('release').name], types: ['completed'] }, schedule: [{ cron: '23 5 * * *' }], workflow_dispatch: { inputs: { check: { description: 'Only read what Apple has and say what would be sent', type: 'boolean', default: false } } } });
     const starts = (github) => new Function('github', `return ${guard.if.replaceAll('==', '===')}`)(github);
     const release = (over = {}) => ({ repository: 'ordewell/ordewell', event_name: 'workflow_run', event: { workflow_run: { event: 'push', head_repository: { full_name: 'ordewell/ordewell' }, ...over } } });
     assert.equal(starts({ repository: 'ordewell/ordewell', event_name: 'workflow_dispatch' }), true);
+    assert.equal(starts({ repository: 'ordewell/ordewell', event_name: 'schedule' }), true);
+    assert.equal(starts({ repository: 'someone/ordewell', event_name: 'schedule' }), false);
     assert.equal(starts(release()), true);
     assert.equal(starts(release({ event: 'workflow_dispatch' })), true, 'a release that was recovered');
     assert.equal(starts(release({ event: 'pull_request' })), false);
@@ -379,7 +414,7 @@ describe('app-store-update.yml', () => {
     assert.deepEqual(Object.keys(workflow.jobs), ['guard', 'decide', 'build', 'send']);
     assert.deepEqual([guard, decide, build, send].map(({ environment }) => environment), [undefined, 'app-store', undefined, 'app-store']);
     assert.deepEqual([decide.needs, build.needs, send.needs], ['guard', ['guard', 'decide'], ['guard', 'decide', 'build']]);
-    assert.equal(build.if, "needs.decide.outputs.send == 'true'");
+    assert.equal(build.if, "needs.decide.outputs.send == 'true' && !inputs.check");
     assert.equal(send.if, undefined, 'without a build there is nothing to send');
     assert.equal(build.uses, './.github/workflows/ios-testflight.yml');
     assert.deepEqual(build.with, { commit: '${{ needs.guard.outputs.commit }}' });
@@ -409,13 +444,18 @@ describe('app-store-update.yml', () => {
     }
   });
 
-  it("takes the release's page, and main's when a person starts it", () => {
+  it("takes the release's page after a release, and main's by hand and daily", () => {
     for (const { steps } of [decide, send]) {
       const { env } = steps.find((step) => ['decide', 'send'].includes(command(step)));
       assert.equal(env.RELEASE_DIR, 'release');
-      assert.equal(env.PAGE_DIR, "${{ github.event_name == 'workflow_dispatch' && '.' || 'release' }}");
+      assert.equal(env.PAGE_DIR, "${{ github.event_name == 'workflow_run' && 'release' || '.' }}");
       assert.deepEqual(steps[1].with, { ref: '${{ needs.guard.outputs.commit }}', path: 'release', 'persist-credentials': false });
     }
+  });
+
+  it('tells the decision who started it and whether it is a check only', () => {
+    const { env } = decide.steps.find((step) => command(step) === 'decide');
+    assert.deepEqual([env.STARTED_BY, env.CHECK_ONLY], ['${{ github.event_name }}', '${{ inputs.check || false }}']);
   });
 
   it('is run again by itself when GitHub had no machine for a job', () => {

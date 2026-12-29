@@ -2,10 +2,10 @@
 // Sends the iPhone app to Apple after a release that changed it, as
 // .github/workflows/app-store-update.yml runs it (ios/README.md, "Update the app"):
 //
-//   guard                 the run is from main, the environment that holds the key is closed to all but main and
-//                         release tags, and the latest release is a commit of main. Needs no key
+//   guard                 the run is from main, the environment that holds the key is closed to all but main,
+//                         and the latest release is a commit of main. Needs no key
 //   key                   checks the environment's secrets and writes the key to ORDEWELL_APP_STORE_KEY_FILE
-//   decide                whether this release goes to Apple. Changes nothing
+//   decide                whether this release goes to Apple. Changes nothing, and with CHECK_ONLY sends nothing on
 //   send --build <number> waits until Apple has processed that build, opens the version, fills in its page, sends
 //                         it to App Review to be released once approved, and reads back what Apple holds
 //
@@ -18,7 +18,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { changesInTheApp } from './app-store-changes.mjs';
 import {
-  Stop, UNDER_REVIEW, client, compareVersions, findBuilds, lastReleased, liveOf, lookAtSubmissions, lookAtVersions, main as appStore, readKey, readPage, saysTheSame,
+  Stop, UNDER_REVIEW, client, compareVersions, findBuilds, holdsVideo, lastReleased, liveOf, lookAtSubmissions, lookAtVersions, main as appStore, readKey, readPage, saysTheSame,
 } from './app-store.mjs';
 
 const ENVIRONMENT = 'app-store';
@@ -49,9 +49,8 @@ function guard({ env, github, git, output, note }) {
   }
   if (rule?.custom_branch_policies !== true) throw new Stop(`The environment "${ENVIRONMENT}" is not limited to selected branches. Allow the branch main alone (ios/README.md).`);
   const allowed = github(`environments/${ENVIRONMENT}/deployment-branch-policies?per_page=100`).branch_policies.map(({ type, name }) => `${type} ${name}`);
-  if (!allowed.includes('branch main') || allowed.some((one) => one !== 'branch main' && !/^tag v[\d.*]*$/.test(one))) {
-    throw new Stop(`The environment "${ENVIRONMENT}" must allow the branch main, and beside it at most release tags (v*); it allows: ${allowed.join(', ') || 'nothing'}.`);
-  }
+  // Not release tags either: whoever can push a tag could then reach the key.
+  if (allowed.join() !== 'branch main') throw new Stop(`The environment "${ENVIRONMENT}" must allow the branch main and nothing else; it allows: ${allowed.join(', ') || 'nothing'}.`);
 
   // The latest is one whose files are all there (ADR-0065 C11), so nothing of the event that started this is taken on trust.
   const tag = github('releases/latest').tag_name;
@@ -130,31 +129,50 @@ async function changesSince(api, version, context) {
 const some = (changes) => `${changes.slice(0, 5).join(', ')}${changes.length > 5 ? ` and ${changes.length - 5} more` : ''}`;
 
 async function decide(context) {
-  const { env, root, fetch, page: pageRoot, output, note } = context;
+  const { env, root, fetch, git, page: pageRoot, output, note } = context;
   const tag = setting(env, 'RELEASE_TAG');
   const number = tag.slice(1);
-  const byHand = env.BY_HAND === 'true';
-  const api = client(readKey(env, root), fetch);
+  const byHand = env.STARTED_BY === 'workflow_dispatch';
+  const daily = env.STARTED_BY === 'schedule';
+  const checkOnly = env.CHECK_ONLY === 'true';
+  // Without what writes, so a decision cannot.
+  const { get, all } = client(readKey(env, root), fetch);
+  const api = { get, all };
+  /** Red, so that it is seen, but not again every day, nor in a check. */
+  const askAPerson = (text) => {
+    if (!daily && !checkOnly) throw new Stop(text);
+    note('warning', text);
+  };
   const { app, version, released, waits } = await lookAtVersions(api);
+  const live = liveOf(released);
+  const page = readPage(pageRoot);
+  if (checkOnly) {
+    const looked = waits ?? live;
+    note('notice', `A check only: nothing is built or sent, whatever follows.${looked ? ` Version ${looked.attributes.versionString} (${looked.attributes.appVersionState}) ${await holdsVideo(api, looked, page.video) ? 'holds' : 'does not hold'} the video for App Review that is in ios/store.` : ''}`);
+  }
 
   if (waits) {
     const { versionString, appVersionState } = waits.attributes;
+    const release = appVersionState === 'PENDING_DEVELOPER_RELEASE' ? ' It is approved, and a person has to release it on the website.' : '';
+    const left = `Version ${versionString} is with Apple already (${appVersionState}) and was left alone.${release}`;
+    let changes = [];
     let rest;
     try {
-      rest = (await changesSince(api, waits, context)).length === 0
-        ? `The app of ${tag} is the same, so nothing is left to send.`
-        : `The app has changed since: the next release sends that, or \`${BY_HAND}\` once this version is out.`;
+      changes = await changesSince(api, waits, context);
+      rest = changes.length === 0 ? `The app of ${tag} is the same, so nothing is left to send.` : `The app has changed since: the daily run sends that once ${versionString} is out.`;
     } catch (error) {
       if (!(error instanceof Stop)) throw error;
       rest = error.message;
     }
-    const release = appVersionState === 'PENDING_DEVELOPER_RELEASE' ? ' It is approved, and a person has to release it on the website.' : '';
-    note(release ? 'warning' : 'notice', `Version ${versionString} is with Apple already (${appVersionState}) and was left alone.${release} ${rest}`);
+    // Now, while the release is on someone's mind, and not once that version is out.
+    if (changes.length > 0 && await saysTheSame(api, page, waits)) {
+      return askAPerson(`${left} The app has changed since (${some(changes)}), but ios/store/whats-new.txt still says what ${versionString} says. Write in it what is new and merge that to main: the daily run sends the app once ${versionString} is out.`);
+    }
+    note(release ? 'warning' : 'notice', `${left} ${rest}`);
     return;
   }
 
   const last = lastReleased(released);
-  const live = liveOf(released);
   if (!live) throw new Stop('Apple has no version of the app in the store to compare with. Send this one by hand (ios/README.md).');
   if (compareVersions(number, last) <= 0) {
     note('notice', `Version ${last} is in the App Store, and the latest release is ${tag}. Nothing was sent.`);
@@ -169,15 +187,18 @@ async function decide(context) {
 
   // From here on the app should go, and whatever would stop it later stops it now, before a build is made.
   const { sent } = await lookAtSubmissions(api, app);
-  if (sent) throw new Stop(`App Review has an open submission (${sent.attributes.state}). Read what it says in App Store Connect, answer or cancel it there, then: ${BY_HAND}`);
+  if (sent) return askAPerson(`App Review has an open submission (${sent.attributes.state}). Read what it says in App Store Connect, answer or cancel it there, then: ${BY_HAND}`);
   const state = version?.attributes.appVersionState;
-  if (!byHand && /REJECTED|INVALID/.test(state)) throw new Stop(`Version ${version.attributes.versionString} came back from Apple or was withdrawn (${state}), and what to do about that is a person's to decide. Read why in App Store Connect, put it right on main, then: ${BY_HAND}`);
-  const page = readPage(pageRoot);
+  if (!byHand && /REJECTED|INVALID/.test(state)) return askAPerson(`Version ${version.attributes.versionString} came back from Apple or was withdrawn (${state}), and what to do about that is a person's to decide. Read why in App Store Connect, put it right on main, then: ${BY_HAND}`);
+  if (daily && version && version.attributes.versionString !== number) return askAPerson(`Version ${version.attributes.versionString} is open at Apple (${state}), and it is not ${number}, so it was left to whoever works on it. To send ${tag} in its place: ${BY_HAND}`);
+  // Then main's page may be the next version's.
+  const onMain = env.STARTED_BY !== 'workflow_run' && JSON.parse(git('show', 'HEAD:package.json')).version;
+  if (onMain && onMain !== number) return askAPerson(`The app was not sent: main is at ${onMain} and the latest release is ${tag}, so ios/store may already be about ${onMain}. The release of ${onMain} sends the app when it is out.`);
   if (page.problems.length > 0) throw new Stop(`ios/store is not ready: ${page.problems.join('; ')}. Put it right on main, then: ${BY_HAND}`);
   if (await saysTheSame(api, page, live)) {
-    note('warning', `The app was not sent: it changed since ${versionString} (${some(changes)}), but ios/store/whats-new.txt still says what ${versionString} said. Write in it what is new, merge that to main, then: ${BY_HAND}`);
-    return;
+    return askAPerson(`The app was not sent: it changed since ${versionString} (${some(changes)}), but ios/store/whats-new.txt still says what ${versionString} said. Write in it what is new, and merge that to main: the daily run then sends the app, or at once: ${BY_HAND}`);
   }
+  if (checkOnly) return note('notice', `Without the check, the app of ${tag} would go to Apple. Changed since ${versionString}: ${some(changes)}.`);
   output('send', 'true');
   note('notice', `The app of ${tag} goes to Apple. Changed since ${versionString}: ${some(changes)}.`);
 }
@@ -207,8 +228,9 @@ async function waitForBuild(api, app, number, { wait, say }) {
 }
 
 async function send(context, number) {
-  const { env, root, fetch, page, say, wait, note } = context;
-  const versionString = setting(env, 'RELEASE_TAG').slice(1);
+  const { env, root, fetch, github, page, say, wait, note } = context;
+  const tag = setting(env, 'RELEASE_TAG');
+  const versionString = tag.slice(1);
   const api = client(readKey(env, root), fetch);
   const held = async () => {
     const { waits } = await lookAtVersions(api);
@@ -225,6 +247,9 @@ async function send(context, number) {
   if (before) throw new Stop(`Version ${before.version} went to Apple while this one was built (${before.state}), so build ${number} was not submitted and nothing was touched. Once that version is out: ${BY_HAND}`);
   const { app, version } = await lookAtVersions(api);
   await waitForBuild(api, app, number, context);
+  // An old run started again would put the older app in place of the newer one's open version.
+  const { tag_name: latest } = github('releases/latest');
+  if (latest !== tag) return note('notice', `${latest} is out since, so build ${number} of ${tag} was not submitted and nothing was touched. The run of ${latest} sends the app, or the daily one.`);
 
   /** One command of app-store.mjs, as a person gives it. */
   const step = async (left, ...args) => {

@@ -19,6 +19,7 @@ export function appStoreConnect() {
     app: { type: 'apps', id: 'app-1', attributes: { bundleId: 'ai.ordewell.app', contentRightsDeclaration: null } },
     live: { type: 'appStoreVersions', id: 'version-0', attributes: { versionString: '0.18.0', appVersionState: 'READY_FOR_DISTRIBUTION' } },
     liveText: { type: 'appStoreVersionLocalizations', id: 'version-text-0', attributes: { locale: 'en-US', whatsNew: 'What was new before.' } },
+    liveReview: { type: 'appStoreReviewDetails', id: 'review-0', attributes: {} },
     version: { type: 'appStoreVersions', id: 'version-1', attributes: { versionString: '1.0', appVersionState: 'PREPARE_FOR_SUBMISSION', releaseType: 'AFTER_APPROVAL', copyright: null } },
     info: { type: 'appInfos', id: 'info-1', attributes: { state: 'PREPARE_FOR_SUBMISSION' }, relationships: { primaryCategory: { data: null }, secondaryCategory: { data: null }, ageRatingDeclaration: { data: { type: 'ageRatingDeclarations', id: 'age-1' } } } },
     age: { type: 'ageRatingDeclarations', id: 'age-1', attributes: {} },
@@ -45,6 +46,8 @@ export function appStoreConnect() {
       const ofVersion = /^\/v1\/appStoreVersions\/([^/]+)\/build$/.exec(path)?.[1];
       if (ofVersion) return { data: state.builds.find(({ id }) => id === [state.live, state.version].find((one) => one?.id === ofVersion)?.build) ?? null };
       if (path === '/v1/appStoreVersions/version-0/appStoreVersionLocalizations') return { data: [state.liveText] };
+      if (path === '/v1/appStoreVersions/version-0/appStoreReviewDetail') return { data: state.liveReview };
+      if (path === '/v1/appStoreReviewDetails/review-0/appStoreReviewAttachments') return { data: [] };
       if (path === '/v1/apps/app-1/appInfos') return { data: [state.info], included: [state.age] };
       if (path === '/v1/appInfos/info-1/appInfoLocalizations') return { data: [state.infoText] };
       // Two pages, so the second is asked for too.

@@ -436,12 +436,18 @@ commit, submits it, and Apple releases it once it is approved. All a release nee
 the page's one language.
 
 The run's summary says what it did. It ends green and sends nothing when nothing in the
-app changed, when a version is with Apple already, which it leaves alone, and when
-`whats-new.txt` still says what the version in the store said. Write it then, merge it to
-`main`, and start the workflow by hand: it builds the latest release, with `main`'s page.
+app changed, and when a version is with Apple already, which it leaves alone. It ends red
+when the app changed and `whats-new.txt` still says what Apple's version said: write it
+and merge it to `main`.
+
+Once a day it looks again, with `main`'s page, and sends what had to wait: for a version
+under review to come out, or for its What's New. What still needs a person is a warning
+there, not a failure. Sooner, or only to see what it would do, which changes nothing at
+Apple:
 
 ```sh
 gh workflow run app-store-update.yml --ref main
+gh workflow run app-store-update.yml --ref main -f check=true
 ```
 
 A run that failed says how things are at Apple and what to do; rerunning its failed jobs
@@ -449,8 +455,8 @@ goes on from there. A version Apple turned down is a person's: read why in App S
 Connect, answer or cancel the submission there, put it right on `main`, and start it by hand.
 
 It needs, once, beside what the TestFlight build needs, a GitHub environment named
-`app-store`, whose deployment branches are the branch `main`. Release tags (`v*`) may be
-allowed too, but nothing uses them, and whoever can push a tag could then reach the key.
+`app-store`, whose deployment branches are the branch `main` and nothing else: no tags,
+since whoever can push one could then reach the key. The workflow refuses to start otherwise.
 Leave it without a required reviewer, who would be asked at every release. Its
 **environment** secrets, never repository ones, are the App Manager key above:
 

@@ -4,8 +4,8 @@ name: App Store update
 # released commit, waits until Apple has processed the build, fills in the
 # version's page and submits it to App Review, to be released once approved
 # (ios/README.md, "Update the app"). It ends green, and says so, when nothing in
-# the app changed, when a version is with Apple already, and when
-# ios/store/whats-new.txt was not written.
+# the app changed and when a version is with Apple already. It ends red when the
+# app changed and ios/store/whats-new.txt was not written.
 #
 # release.yml creates its GitHub Release with GITHUB_TOKEN, and GitHub starts no
 # workflow from an event that token made, so this starts as the Release run
@@ -15,8 +15,14 @@ name: App Store update
 #
 #   gh workflow run app-store-update.yml --ref main
 #
-# By hand the page is main's and not the release's, so a What's New that was
-# forgotten can be written after the release.
+# with `-f check=true` to only read what Apple has and say what would happen.
+#
+# Once a day it looks again, so a change that had to wait for a version under
+# review, or for its What's New, goes without anyone remembering it. What needs a
+# person is said there in yellow, not red: the release's run was red already.
+#
+# By hand and daily the page is main's and not the release's, so a What's New
+# that was forgotten can be written after the release.
 #
 # The store key is in the environment `app-store`, the key that signs builds in
 # `testflight`, each open to main. That setting is the lock: a branch can edit
@@ -29,7 +35,14 @@ on:
   workflow_run:
     workflows: [Release]
     types: [completed]
+  schedule:
+    - cron: '23 5 * * *'
   workflow_dispatch:
+    inputs:
+      check:
+        description: Only read what Apple has and say what would be sent
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -44,7 +57,7 @@ jobs:
     # A pull request can hold a workflow called Release, and a fork a copy of this one.
     if: >-
       github.repository == 'ordewell/ordewell' &&
-      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
       (github.event.workflow_run.head_repository.full_name == github.repository &&
       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')))
     runs-on: ubuntu-24.04
@@ -129,8 +142,9 @@ jobs:
           RELEASE_TAG: ${{ needs.guard.outputs.tag }}
           RELEASE_COMMIT: ${{ needs.guard.outputs.commit }}
           RELEASE_DIR: release
-          PAGE_DIR: ${{ github.event_name == 'workflow_dispatch' && '.' || 'release' }}
-          BY_HAND: ${{ github.event_name == 'workflow_dispatch' }}
+          PAGE_DIR: ${{ github.event_name == 'workflow_run' && 'release' || '.' }}
+          STARTED_BY: ${{ github.event_name }}
+          CHECK_ONLY: ${{ inputs.check || false }}
         run: node scripts/app-store-release.mjs decide
 
       - name: Remove the key from the runner
@@ -140,7 +154,7 @@ jobs:
   # The build a person starts by hand too, of the released commit.
   build:
     needs: [guard, decide]
-    if: needs.decide.outputs.send == 'true'
+    if: needs.decide.outputs.send == 'true' && !inputs.check
     uses: ./.github/workflows/ios-testflight.yml
     # A called workflow's token cannot exceed the caller's grant.
     permissions:
@@ -192,12 +206,14 @@ jobs:
 
       - name: Wait for the build, submit it and read it back
         env:
+          # Reads which release is the latest by now.
+          GH_TOKEN: ${{ github.token }}
           ORDEWELL_APP_STORE_KEY_FILE: ${{ runner.temp }}/app-store/AuthKey.p8
           ORDEWELL_APP_STORE_KEY_ID: ${{ secrets.APP_MANAGER_KEY_ID }}
           ORDEWELL_APP_STORE_ISSUER_ID: ${{ secrets.APP_MANAGER_ISSUER_ID }}
           RELEASE_TAG: ${{ needs.guard.outputs.tag }}
           RELEASE_DIR: release
-          PAGE_DIR: ${{ github.event_name == 'workflow_dispatch' && '.' || 'release' }}
+          PAGE_DIR: ${{ github.event_name == 'workflow_run' && 'release' || '.' }}
           BUILD: ${{ needs.build.outputs.build }}
         run: node scripts/app-store-release.mjs send --build "$BUILD"
 

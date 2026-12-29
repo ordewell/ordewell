@@ -270,6 +270,17 @@ async function readStore(api) {
 
 const attachmentsOf = async (api, review) => (await api.all(`/v1/appStoreReviewDetails/${review.id}/appStoreReviewAttachments`)).data;
 
+/** Whether App Review has this very video with a version. */
+export async function holdsVideo(api, version, video) {
+  try {
+    const { data: review } = await api.get(`/v1/appStoreVersions/${version.id}/appStoreReviewDetail`);
+    return Boolean(review) && (await attachmentsOf(api, review)).some(({ attributes }) => holds(attributes, video));
+  } catch (error) {
+    if (error.status === 404) return false;
+    throw error;
+  }
+}
+
 /** The places on the page that take a picture of each set's size, from Apple's own catalogue. */
 async function placesFor(api, sets) {
   const { data: [{ attributes: known }] } = await api.get('/v1/appAssetLibraryRefData?fields[appAssetLibraryRefData]=imageSpecs,placementTypes');
@@ -425,9 +436,9 @@ async function library(api, app) {
 /** The version people get now. */
 export const liveOf = (released) => released.find(({ attributes }) => attributes.appVersionState === 'READY_FOR_DISTRIBUTION');
 
-/** Whether whats-new.txt is still what `live` said. */
-export async function saysTheSame(api, page, live) {
-  const told = (await api.all(`/v1/appStoreVersions/${live.id}/appStoreVersionLocalizations`)).data.find(({ attributes }) => attributes.locale === LOCALE)?.attributes.whatsNew;
+/** Whether whats-new.txt is still what `version` says. */
+export async function saysTheSame(api, page, version) {
+  const told = (await api.all(`/v1/appStoreVersions/${version.id}/appStoreVersionLocalizations`)).data.find(({ attributes }) => attributes.locale === LOCALE)?.attributes.whatsNew;
   return Boolean(told) && told.trimEnd() === page.texts.find(({ field }) => field === 'whatsNew').value;
 }
 

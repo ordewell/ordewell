@@ -94,8 +94,9 @@ says what each publish job does. Do only the stages your brief asks for.
   account's open `New package` pull request is still there: report that and do
   not retry.
 - **App Store**: the `App Store update` run that starts as the release run ends.
-  Report its notice: sent to App Review, nothing changed, one is with Apple
-  already, or What's New was not written. Its failure is not the release's.
+  Report its notice: sent to App Review, nothing changed, or one is with Apple
+  already. Red because What's New was not written: write it and merge it to
+  `main`, and the daily run sends the app. Its failure is not the release's.
 
 Report every channel as verified, pending, skipped (with the job's reason) or
 failed. Never report one as published from a green job alone.
