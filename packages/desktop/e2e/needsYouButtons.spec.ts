@@ -42,7 +42,7 @@ const CARDS: Escalation[] = [
   card(3, 'failed', 'switch-mode', [{ id: 'switch-mode', label: 'Use Accept edits for all 12 and retry' }, { id: 'retry', label: 'Retry' }, { id: 'continue', label: 'Continue' }, { id: 'skip', label: 'Skip' }]),
   card(4, 'approval', null, [{ id: 'allow', label: 'Allow' }, { id: 'allow-for-task', label: 'Allow for this task' }, { id: 'deny', label: 'Deny' }]),
   card(5, 'files-changed', 'move-change', [{ id: 'move-change', label: 'Move the change into a change task' }, { id: 'skip', label: 'Skip' }]),
-  card(6, 'blocked-run', 'stash', [{ id: 'stash', label: 'Stash and continue' }, { id: 'from-last-commit', label: 'Start from my last commit' }, { id: 'run-without-isolation', label: 'Run without isolation' }]),
+  card(6, 'blocked-run', 'from-last-commit', [{ id: 'from-last-commit', label: 'Start from my last commit' }, { id: 'run-without-isolation', label: 'Run without isolation' }]),
 ];
 
 test('every button of a Needs you card shows its whole name at every width the sidebar opens at', async () => {

@@ -30,8 +30,8 @@ export interface LeftTask extends ResumedTask {
  * it continued in their saved sessions, the tasks the run it began takes up,
  * each starting as its dependencies finish, and what it left for the user.
  * `blocked` says why the run it began started nothing: a dirty checkout holds
- * it until the user stashes or runs without isolation, so `started` and
- * `continued` are empty then.
+ * it until the user says how it starts, or git cannot commit here, so
+ * `started` and `continued` are empty then.
  */
 export interface ResumeRunResult {
   landed: ResumedTask[];

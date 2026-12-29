@@ -26,6 +26,8 @@ it for a saved session or any session file. `ordewell sessions take-over <file>
 --approved <fingerprint>` checks the file and writes the session, sealed with
 this machine's key. It needs no daemon and asks nothing.
 
+`ordewell plan --full` and `--json` print it beside the plan.
+
 The seal and its key are unchanged. The key never leaves its machine, and a file
 with no matching fingerprint opens as it always did.
 
@@ -41,6 +43,12 @@ with no matching fingerprint opens as it always did.
   content, from the one read that was checked, and nothing else. Logs, a
   research trace or child plans already lying under the session's id are moved
   aside, since a load would read them.
+- **What a person reads is what the fingerprint is made of.** `ordewell plan
+  --full` and `--json` take both from one reading of the session's file, and
+  show all that is covered: tasks, conversation, decisions, unsent messages and
+  settings whole, and any field with no line of its own under its name (a
+  task's id only in the JSON). Hidden characters are written as their code
+  points.
 - **Text is compared as it is.** Keys are put in one order and nothing else is
   normalised, so a zero-width character or a look-alike letter gives another
   fingerprint. Two tasks with one id are refused: one could hide the other.

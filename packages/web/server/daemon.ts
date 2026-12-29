@@ -6,8 +6,11 @@ import { startRelayLink } from './phone/start';
 import { createServer } from 'http';
 import { mkdirSync, unlinkSync, writeFileSync } from 'fs';
 import { dirname } from 'path';
-import { clearDaemonToken, daemonClaimedBy, ensureSealKey, globalEnvFile, mintDaemonToken, moveAutonomyToSettings, processAlive, processLeaseHost, releaseDaemonClaim, StructuredRunner, type LeaseHostKind } from '@ordewell/core';
+import { clearDaemonToken, daemonClaimedBy, ensureSealKey, gitConfigsSettled, globalEnvFile, mintDaemonToken, moveAutonomyToSettings, processAlive, processLeaseHost, releaseDaemonClaim, StructuredRunner, type LeaseHostKind } from '@ordewell/core';
 import { loadSavedCredentials, loadSavedPlannerChoice, loadSavedSettings } from './utils/savedCredentials';
+
+/** A few git calls: past this something holds them, and the shutdown goes on. */
+const CONFIG_WAIT_MS = 3_000;
 
 /**
  * What another host's refusal names this one as, and the surface its planner
@@ -153,8 +156,11 @@ export function runDaemon(args: string[]): void {
     pool.destroyAll();
     server.close();
     // With a link, the phones are told and another daemon may take it.
-    if (!relay) process.exit(0);
-    void relay.stop().finally(() => process.exit(0));
+    // The tasks just ended may have left something in the user's git config, which is put back first, for as long as a stop is waited on.
+    const configs = gitConfigsSettled();
+    if (!relay && !configs) process.exit(0);
+    const bound = new Promise((resolve) => setTimeout(resolve, CONFIG_WAIT_MS));
+    void Promise.allSettled([relay?.stop(), configs && Promise.race([configs, bound])]).finally(() => process.exit(0));
   }
 
   // A stray rejection in one session's background work must not take every

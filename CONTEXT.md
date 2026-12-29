@@ -3090,12 +3090,11 @@ branch, only in the expanded detail.
 
 **Blocked run** — a run `isolation_blocked` turned away, below a supervisor at
 Act, because tracked files are
-modified (in any repo of the group, under ADR-0014, which the notice names). The daemon parks the start until it hears `continueWithStash`, `continueFromLastCommit` or
+modified (in any repo of the group, under ADR-0014, which the notice names). The daemon parks the start until it hears `continueFromLastCommit` or
 `continueWithoutIsolation`, so the run's execution stream stays open through the block, showing the ops
 tasks still running, and the choice's own stream replaces it. Cancelling is `stopExecution`, not a dismissal: a
-parked start swallows a re-run. A stash that succeeded is always said, with
-how to get the changes back, even when a Stop came while it ran. The TUI asks with a picker (Stash and
-continue / Start from my last commit / Run without isolation / Cancel); `ordewell run` takes `--stash`,
+parked start swallows a re-run. The TUI asks with a picker (Start from my last
+commit / Run without isolation / Cancel); `ordewell run` takes
 `--from-last-commit` and `--without-isolation`, and without any releases the run and says so.
 *Start from my last commit* isolates the run from committed HEAD and leaves the
 edits where they are, unseen by the agents; it is offered only where every
@@ -4105,7 +4104,9 @@ instead (**Activity group**).
 **Activity group** — VS Code's fold of one run of activity between two
 messages (thinking, calls, subagents, setup and compaction notices, answered
 approvals): one line that says what the run did, counted from the blocks' own
-facts (`Ran 4 commands, fetched 2 pages (2 failed)`), collapsed by default. A
+facts (`Ran 4 commands, fetched 2 pages (2 failed)`), collapsed by default.
+While the run works, the line leads with the first sentence of its newest
+thought (`One test still fails. · Ran 11 commands (1 more running)`). A
 call that was refused, denied or not executed is never counted as run
 (`1 command denied`), and a denial beside the call it stopped is told once,
 on the call. Opened, it draws its rows as their collapsed previews,

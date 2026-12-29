@@ -189,7 +189,7 @@ Jeśli korzystasz z klienta MCP, np. Cursor lub Zed, zobacz [Ordewell przez MCP]
 Aby uruchamiać lub śledzić pracę na innym komputerze przez SSH, zobacz
 [zdalne sterowanie](docs/remote.md).
 
-Masz już za sobą pierwszą próbę? [Opowiedz, jak poszło](https://github.com/ordewell/ordewell/discussions/115).
+Korzystasz z Ordewell? [Opowiedz, co w nim uruchamiasz](https://github.com/ordewell/ordewell/discussions/987).
 
 ## Jak to działa
 
@@ -222,6 +222,7 @@ dla modułu Planner lub zadań. Jeżeli Sandbox narzędzia Codex nie uruchamia s
 zobacz [rozwiązywanie problemów](docs/troubleshooting.md). Eksperymentalny tryb
 kontenerowy, wyłączony w opublikowanych wersjach, opisuje
 [uruchamianie zadań w kontenerach](docs/containers.md).
+Aby agenci pracowali dalej na stale włączonym serwerze, zobacz [uruchamianie Ordewell na małym serwerze](docs/server.md).
 
 ## Współpraca
 

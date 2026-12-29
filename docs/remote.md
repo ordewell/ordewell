@@ -7,6 +7,8 @@ disconnects, the run goes on.
 Ordewell uses your own `ssh`, with your keys and `~/.ssh/config`. It never asks
 for or stores a password. There is no Ordewell server in between.
 
+To set up a server that stays on, see [Run Ordewell on a small server](server.md).
+
 ## Before you start
 
 - Ordewell is installed on both machines, in the same version.

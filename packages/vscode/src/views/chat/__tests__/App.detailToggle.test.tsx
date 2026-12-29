@@ -33,7 +33,7 @@ describe('activity disclosures in the planner chat (ADR-0017, X1)', () => {
 
   it('folds a turn\'s thinking and calls into one line, opened a level at a time', () => {
     host.session(turnStarted('look around'), thought('Scanning…'), call);
-    expect(group().textContent).toBe('Reading a file');
+    expect(group().textContent).toBe('Scanning… · Reading a file');
     host.session(done);
     expect(group().textContent).toBe('Read a file');
     expect(document.querySelector('.cmd-row')).toBeNull();

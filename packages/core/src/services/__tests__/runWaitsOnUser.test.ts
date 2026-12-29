@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { makeSession, FakeRunnerSession, taskOf, fakeConfig, testWorkspace } from './sessionTestKit';
 import { heldPlanner } from './supervisorTestKit';
-import { FakeWorktreeIsolation } from '../../testing';
+import { DIRTY_CHECKOUT, FakeWorktreeIsolation } from '../../testing';
 import { createTask, type LegacyPlanState, type Task } from '../../models/Task';
 import type { IRunner } from '../../interfaces/IRunner';
 import type { IConfig } from '../../interfaces/IConfig';
@@ -114,6 +114,24 @@ describe('a pending manual task that everything left needs', () => {
     await vi.waitFor(() => expect(env.spawn).toHaveBeenCalledTimes(1));
     expect(env.session.activity.waitsOnUser).toBe(false);
     await vi.waitFor(() => expect(env.lastUpdate()?.activity?.waitsOnUser).toBe(false));
+  });
+});
+
+describe('a start a dirty checkout turned away', () => {
+  it.each(['run_plan', 'force_start'] as const)('waits on the user until they choose, and moves once they have (%s)', async (command) => {
+    const isolation = new FakeWorktreeIsolation();
+    isolation.availability = DIRTY_CHECKOUT;
+    const env = setup(3, { isolation });
+    env.load([task('t1', 1)]);
+    await env.run(command === 'run_plan' ? { command } : { command, task: 't1' });
+
+    expect(env.spawn).not.toHaveBeenCalled();
+    expect(env.session.activity).toMatchObject({ running: false, waitsOnUser: true });
+    expect(env.lastUpdate()?.activity?.waitsOnUser).toBe(true);
+
+    await env.session.continueFromLastCommit();
+    await vi.waitFor(() => expect(env.spawn).toHaveBeenCalledTimes(1));
+    expect(env.session.activity).toMatchObject({ running: true, waitsOnUser: false });
   });
 });
 

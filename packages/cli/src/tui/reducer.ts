@@ -407,7 +407,7 @@ function reduceAction(state: TuiState, action: Action): Step {
     case 'isolationBlocked': {
       if (stale(state, action.sessionId)) return step(state);
       if (state.child) return step(reportError(state, action.message));
-      return step(blockedPicker(state, action.message, action.repos, action.fromLastCommit));
+      return step(blockedPicker(state, action.message, action.fromLastCommit));
     }
 
     case 'handoffDiff': {

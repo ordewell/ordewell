@@ -465,7 +465,7 @@ describe('ConversationBlocks', () => {
 
     const settled: DisplayBlock[] = [...live.slice(0, 2), tool({ id: 'b', output: 'done', outputLineCount: 1 }), thinking({ id: 'th', streaming: true }), tool({ id: 'c', tool: 'fetch', status: 'error', outcome: 'failure' })];
     rerender(<ConversationBlocks blocks={settled} onShowPlan={() => {}} />);
-    expect(group(container).textContent).toBe('Ran 2 commands, fetched a page (1 failed), thinking…');
+    expect(group(container).textContent).toBe('First I read the config. · Ran 2 commands, fetched a page (1 failed), thinking…');
     expect(group(container).getAttribute('aria-expanded')).toBe('true');
     expect(rowToggle(container, '.cmd-row', 0).getAttribute('aria-expanded')).toBe('true');
     expect(rowToggle(container, '.cmd-row', 1).getAttribute('aria-expanded')).toBe('false');

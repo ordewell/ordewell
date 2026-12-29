@@ -4,7 +4,7 @@ import { createTask, type Task } from '../../models/Task';
 import type { IRunner } from '../../interfaces/IRunner';
 import type { IConfig } from '../../interfaces/IConfig';
 import type { IsolationAvailability, IsolationMergeResult, IsolationRun, RepairEvidence } from '../../interfaces/IWorktreeIsolation';
-import { fakeConfig, FakeRunnerSession, FakeWorktreeIsolation, flushMicrotasks } from '../../testing';
+import { DIRTY_CHECKOUT, fakeConfig, FakeRunnerSession, FakeWorktreeIsolation, flushMicrotasks } from '../../testing';
 import { fakeNotification } from './sessionTestKit';
 import { BufferedTaskOutputSource } from '../BufferedTaskOutputSource';
 
@@ -751,7 +751,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
   describe('when the tree is dirty', () => {
     function dirty() {
       const isolation = new FakeWorktreeIsolation();
-      isolation.availability = { active: false, reason: 'dirty' };
+      isolation.availability = DIRTY_CHECKOUT;
       const observed: string[] = [];
       const env = setup({ isolation });
       env.orchestrator.subscribe({ onIsolationBlocked: ({ reason }) => observed.push(reason) });
@@ -783,13 +783,13 @@ describe('TaskOrchestrator with worktree isolation', () => {
       expect(orchestrator.hasLiveWork).toBe(false);
     });
 
-    it('goes on isolated once the changes are stashed', async () => {
+    it('goes on isolated from the last commit when the user chooses it', async () => {
       const { orchestrator, isolation, spawnedCwd } = dirty();
       await orchestrator.approveReview();
 
-      await orchestrator.continueBlockedRun('stash');
+      await orchestrator.continueBlockedRun('last-commit');
 
-      expect(isolation.calls.map((c) => c.op)).toContain('stash');
+      expect(isolation.calls.map((c) => c.op)).toContain('startRun');
       expect(spawnedCwd('t1')).toBe('/fake-worktrees/run1/1-t1');
       expect(orchestrator.runs.blocked).toBe(false);
     });
@@ -811,7 +811,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
       expect(spawn).not.toHaveBeenCalled();
       expect(observed).toEqual(['dirty']);
 
-      await orchestrator.continueBlockedRun('stash');
+      await orchestrator.continueBlockedRun('last-commit');
       expect(spawnedCwd('t1')).toBe('/fake-worktrees/run1/1-t1');
     });
   });
@@ -852,34 +852,6 @@ describe('TaskOrchestrator with worktree isolation', () => {
       expect(notices.map((n) => n.level)).toEqual(['info', 'warn']);
       expect(notices[0].message).toBe('NOTES.md is shared live with every task, so edits to it are not isolated.');
       expect(notices[1].message).toMatch(/^api\/\.env could not be linked/);
-    });
-
-    it('names the repositories it stashed, and where to pop them', async () => {
-      const isolation = new FakeWorktreeIsolation();
-      isolation.availability = { active: false, reason: 'dirty', repos: ['api', 'web'] };
-      const { orchestrator } = setup({ isolation });
-      const notices = heard(orchestrator);
-      orchestrator.loadPlan([task('t1', 1)]);
-      await orchestrator.approveReview();
-
-      await orchestrator.continueBlockedRun('stash');
-
-      expect(notices).toContainEqual({
-        level: 'info',
-        message: 'Stashed your uncommitted changes in api, web: `git stash pop` in each brings them back.',
-      });
-    });
-
-    it('keeps the stash notice as it was for a group of one', async () => {
-      const isolation = new FakeWorktreeIsolation();
-      isolation.availability = { active: false, reason: 'dirty' };
-      const { orchestrator, notifications } = setup({ isolation });
-      orchestrator.loadPlan([task('t1', 1)]);
-      await orchestrator.approveReview();
-
-      await orchestrator.continueBlockedRun('stash');
-
-      expect(vi.mocked(notifications.info)).toHaveBeenCalledWith('Stashed your uncommitted changes: `git stash pop` brings them back.');
     });
 
     it('hands over a task that could not spawn, which the notification channel may drop', async () => {

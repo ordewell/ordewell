@@ -220,7 +220,8 @@ describe('POST /:sessionId/isolation/merge beside a running ops task (ADR-0020)'
 describe.each([
   ['isolation/discard', 'discardRun'],
   ['isolation/cleanup', 'cleanupRun'],
-  ['isolation/stash-and-continue', 'continueWithStash'],
+  // An older app's Stash and continue: nothing is stashed any more.
+  ['isolation/stash-and-continue', 'continueFromLastCommit'],
   ['isolation/from-last-commit', 'continueFromLastCommit'],
   ['isolation/run-without', 'continueWithoutIsolation'],
 ] as const)('POST /:sessionId/%s', (path, method) => {

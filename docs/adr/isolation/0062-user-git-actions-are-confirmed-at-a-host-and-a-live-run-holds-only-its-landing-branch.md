@@ -136,7 +136,7 @@ start below Act stays the existing escalation (G9). Editing is confined to the c
   ([ADR-0013](0013-worktree-isolation.md)). Otherwise a run that cannot start
   isolated on a dirty tree is the existing `blocked-run` escalation
   ([ADR-0053](../supervision/0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md)),
-  answered with Stash and continue, Start from my last commit or Run without
+  answered with Start from my last commit or Run without
   isolation. A host shows it as
   any other escalation and adds no action of its own.
 - **Editing only in the checkout (G10).** A file is saved only in the user's

@@ -21,6 +21,14 @@ Please give us a reasonable window to ship a fix before disclosing publicly.
 Ordewell is pre-1.0 and moves quickly. Only the latest released version is
 supported; fixes ship forward rather than being backported.
 
+## Official addresses
+
+Ordewell's official addresses are [ordewell.ai](https://ordewell.ai),
+[github.com/ordewell/ordewell](https://github.com/ordewell/ordewell), the
+[App Store page](https://apps.apple.com/app/id6852482132) and the npm package
+[`ordewell`](https://www.npmjs.com/package/ordewell). Ordewell has no coin or
+token.
+
 ## What is in scope
 
 Ordewell runs on a developer's own machine and drives coding agents against

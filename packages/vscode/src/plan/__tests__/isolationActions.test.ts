@@ -8,7 +8,6 @@ const showWarningMessage = vscode.window.showWarningMessage as unknown as Return
 
 function deps() {
   const session = {
-    continueWithStash: vi.fn().mockResolvedValue(undefined),
     continueWithoutIsolation: vi.fn().mockResolvedValue(undefined),
     continueFromLastCommit: vi.fn().mockResolvedValue(undefined),
     execute: vi.fn().mockResolvedValue({ ok: true, message: 'Merged the run\'s landed work into your branch. Tasks waiting at a merge gate for it can start.', payload: { kind: 'merge', result: { outcome: 'merged' } } }),
@@ -28,7 +27,7 @@ function mergeAll(d: PlanManagerDeps): Promise<boolean> {
 describe('isolation_blocked host modal (ADR-0013)', () => {
   beforeEach(() => showWarningMessage.mockReset());
 
-  it('offers stash, run-without-isolation and cancel in one modal', async () => {
+  it('offers cancel and run-without-isolation in one modal where the run cannot start from the last commit', async () => {
     showWarningMessage.mockResolvedValue(undefined);
     const { d } = deps();
     await handleIsolationBlocked(isolationBlockedConfirmation('Tracked files have uncommitted changes.'), d);
@@ -36,16 +35,7 @@ describe('isolation_blocked host modal (ADR-0013)', () => {
     const [message, options, ...choices] = showWarningMessage.mock.calls[0] as unknown as [string, { modal?: boolean }, ...string[]];
     expect(message).toContain('uncommitted changes');
     expect(options).toMatchObject({ modal: true });
-    expect(choices).toEqual(['Stash and continue', 'Run without isolation', 'Cancel']);
-  });
-
-  it('stashes and replays the parked run when asked', async () => {
-    showWarningMessage.mockResolvedValue('Stash and continue');
-    const { d, session } = deps();
-    await handleIsolationBlocked(isolationBlockedConfirmation('blocked'), d);
-
-    expect(session.continueWithStash).toHaveBeenCalledTimes(1);
-    expect(session.continueWithoutIsolation).not.toHaveBeenCalled();
+    expect(choices).toEqual(['Cancel', 'Run without isolation']);
   });
 
   it('runs in the shared root when the user declines isolation', async () => {
@@ -54,7 +44,6 @@ describe('isolation_blocked host modal (ADR-0013)', () => {
     await handleIsolationBlocked(isolationBlockedConfirmation('blocked'), d);
 
     expect(session.continueWithoutIsolation).toHaveBeenCalledTimes(1);
-    expect(session.continueWithStash).not.toHaveBeenCalled();
   });
 
   it('starts from the last commit when asked, where it is offered', async () => {
@@ -63,10 +52,9 @@ describe('isolation_blocked host modal (ADR-0013)', () => {
     await handleIsolationBlocked(isolationBlockedConfirmation('You have uncommitted changes.', true), d);
 
     const [, options, ...choices] = showWarningMessage.mock.calls[0] as unknown as [string, { detail?: string }, ...string[]];
-    expect(choices).toEqual(['Stash and continue', 'Start from my last commit', 'Run without isolation', 'Cancel']);
-    expect(options.detail).toBe('Start from my last commit: your edits stay as they are, and the agents do not see them.');
+    expect(choices).toEqual(['Start from my last commit', 'Run without isolation', 'Cancel']);
+    expect(options.detail).toContain('Start from my last commit: your edits stay as they are, and the agents do not see them.');
     expect(session.continueFromLastCommit).toHaveBeenCalledTimes(1);
-    expect(session.continueWithStash).not.toHaveBeenCalled();
     expect(session.continueWithoutIsolation).not.toHaveBeenCalled();
   });
 
@@ -75,20 +63,18 @@ describe('isolation_blocked host modal (ADR-0013)', () => {
     const { d, session } = deps();
     await handleIsolationBlocked(isolationBlockedConfirmation('blocked'), d);
 
-    expect(session.continueWithStash).not.toHaveBeenCalled();
     expect(session.continueWithoutIsolation).not.toHaveBeenCalled();
   });
 
-  it('names a dirty group in the modal and stashes every repo when asked', async () => {
-    showWarningMessage.mockResolvedValue('Stash and continue');
+  it('names a dirty group in the modal', async () => {
+    showWarningMessage.mockResolvedValue('Run without isolation');
     const { d, session } = deps();
-    const message = 'Tracked files have uncommitted changes in api, web, so tasks cannot run in isolated worktrees. Stash them, or run this plan without isolation.';
+    const message = 'Tracked files have uncommitted changes in api, web, so tasks cannot run in isolated worktrees. Commit or stash them and run again, or run this plan without isolation.';
     await handleIsolationBlocked(isolationBlockedConfirmation(message), d);
 
     const [shown] = showWarningMessage.mock.calls[0] as unknown as [string];
     expect(shown).toContain('api, web');
-    expect(session.continueWithStash).toHaveBeenCalledTimes(1);
-    expect(session.continueWithoutIsolation).not.toHaveBeenCalled();
+    expect(session.continueWithoutIsolation).toHaveBeenCalledTimes(1);
   });
 });
 

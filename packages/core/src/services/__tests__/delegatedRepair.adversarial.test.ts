@@ -80,7 +80,7 @@ function setup() {
     filesChangedSince: async () => [],
     openWorktreesOf: () => [],
     declaredWorktreesOf: () => undefined,
-    undeclaredWritesOf: () => undefined,
+    undeclaredWritesOf: () => undefined, watchGitConfig: () => undefined, settleGitConfig: () => null,
     snapshotsOf: () => [],
     taskRepos: () => [],
     workspaceOf: () => undefined,

@@ -53,7 +53,13 @@ export function theirs(root: string): Record<string, string> {
 /** {@link theirs} without what a merge or a commit of theirs moves anyway. */
 export const filesOf = (held: Record<string, string>) => Object.fromEntries(Object.entries(held).filter(([name]) => name !== '<index>' && name !== '<HEAD>'));
 
-export type Work = (cwd: string) => void;
+export type Work = (cwd: string, agent: FakeRunnerSession) => void;
+
+/** `agent` runs a git command in `cwd`, as its runner tells of one. */
+export function agentGit(agent: FakeRunnerSession, cwd: string, ...args: string[]): string {
+  agent.emitEvent({ type: 'tool_call', id: `git-${args.join('-')}`, name: 'Bash', args: { command: `git ${args.map((arg) => (/^[\w.@/-]+$/.test(arg) ? arg : `"${arg}"`)).join(' ')}` } });
+  return git(cwd, ...args);
+}
 
 /** A session over real git whose agents do `work`; each spawn's own directory is kept. */
 export function harness(workspace: string, tasks: Task[], work: Record<string, Work>, saved: Partial<LegacyPlanState> = {}, settings: Partial<GlobalRunSettings> = {}) {
@@ -66,7 +72,7 @@ export function harness(workspace: string, tasks: Task[], work: Record<string, W
       spawned.push({ taskId, cwd, saw: readdirSync(cwd).filter((name) => !name.startsWith('.')).sort() });
       setTimeout(() => {
         try {
-          work[taskId]?.(cwd);
+          work[taskId]?.(cwd, agent);
           agent.reportComplete({ status: 'done', summary: 'Done.' });
         } catch (err) {
           agent.reportComplete({ status: 'failed', summary: String(err), reason: String(err) });

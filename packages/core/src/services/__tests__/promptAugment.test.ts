@@ -522,6 +522,7 @@ describe('composeAugmentedPrompt', () => {
   });
 
   it('tells the runner to commit and call task_complete once its done criterion holds, and to name work beyond its brief in the handoff', () => {
+    expect(taskCompletionContract({ commits: true })).toContain('Never set a git identity: leave what git refuses to commit, Ordewell commits it.');
     expect(TASK_COMPLETION_CONTRACT).toContain('Once your brief\'s done criterion holds, commit (if your work lands as a commit) and call `task_complete`: work beyond your brief belongs to other tasks, so name it in your handoff (an open question or a follow-up) instead of doing it.');
   });
 

@@ -95,6 +95,49 @@ describe('activitySummary', () => {
     expect(activitySummary([thinking({ streaming: true })]).running).toBe(true);
   });
 
+  it('leads a working group with its newest thought, and a finished one with nothing', () => {
+    const working = (...blocks: DisplayBlock[]) => activitySummary([...blocks, tool('bash', 'pending')]).title;
+    expect(activitySummary([thinking({ text: 'Look first.' }), tool('bash')]).title).toBeUndefined();
+    expect(working(thinking({ text: 'Look first.' }), tool('bash'), thinking({ text: 'Then test. And more.' }))).toBe('Then test.');
+    expect(working(thinking({ text: 'Look first.' }), tool('bash'), thinking({ text: '\n' }))).toBe('Look first.');
+    expect(working(tool('bash'))).toBeUndefined();
+  });
+
+  it('keeps the previous thought while the newest one\'s first sentence streams', () => {
+    const live = (text: string) => activitySummary([thinking({ text: 'Look first.' }), tool('bash'), thinking({ text, streaming: true })]).title;
+    expect(live('One test still')).toBe('Look first.');
+    expect(live('One test still fails.')).toBe('Look first.');
+    expect(live('One test still fails. The')).toBe('One test still fails.');
+    expect(live('**Fixing the header**\nThe')).toBe('Fixing the header');
+  });
+
+  it('changes once while a thought streams past the dots of names, versions and e.g.', () => {
+    const text = 'Some pins, e.g. vitest 1.6.1 in package.json, need a look. Then run it.';
+    const titles = [...text].map((_, i) => activitySummary([
+      thinking({ text: 'Look first.' }), tool('bash'), thinking({ text: text.slice(0, i + 1), streaming: true }),
+    ]).title);
+    expect([...new Set(titles)]).toEqual(['Look first.', 'Some pins, e.g. vitest 1.6.1 in package.json, need a look.']);
+    expect(titles.filter((title, i) => title !== titles[i - 1])).toHaveLength(2);
+  });
+
+  it('reads a thought\'s first sentence as plain text, whole characters cut at 120', () => {
+    const title = (text: string) => activitySummary([thinking({ text }), tool('bash', 'pending')]).title;
+    expect(title('Should ls roles. Then skip the .private dirs.')).toBe('Should ls roles.');
+    expect(title('Skip .private dirs and read config')).toBe('Skip .private dirs and read config');
+    expect(title('1. Read the config. 2. Run it.')).toBe('Read the config.');
+    expect(title('## Plan\n- check it')).toBe('Plan');
+    expect(title('```ts\nconst a = 1;\n```\nRead it next.')).toBe('Read it next.');
+    expect(title('---\nRead it next.')).toBe('Read it next.');
+    expect(title('Open __init__.py first.')).toBe('Open __init__.py first.');
+    expect(title('先看配置文件。然后运行测试。')).toBe('先看配置文件。');
+    expect(title('पहले फ़ाइल पढ़ें। फिर टेस्ट चलाएँ।')).toBe('पहले फ़ाइल पढ़ें।');
+    const long = title('x'.repeat(300))!;
+    expect(long).toHaveLength(120);
+    expect(long.endsWith('…')).toBe(true);
+    const emoji = title(`${'x'.repeat(118)}👍🏽 and more`)!;
+    expect(emoji).toBe(`${'x'.repeat(118)}👍🏽…`);
+  });
+
   it('names setup notices for what they are', () => {
     expect(text([skill('tdd'), skill('docs')])).toBe('Loaded 2 skills');
     expect(text([{ type: 'runner_loaded', id: id(), commands: [], mcpServers: [] }])).toBe("Loaded the runner's setup");

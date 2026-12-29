@@ -199,8 +199,7 @@ first change task is held (`dirty`) and the notice names those repos; ops tasks
 are not held (ADR-0020). With the supervisor at Act nothing is held: the whole
 group isolates from each repo's committed HEAD, one notice names the dirty
 repos and how many tracked files each has uncommitted, and the user's edits stay
-as they are ([ADR-0013](0013-worktree-isolation.md)). Below Act, "Stash" stashes every dirty
-repo through one call; there is no per-repo stash. "Start from my last commit"
+as they are ([ADR-0013](0013-worktree-isolation.md)). Below Act, "Start from my last commit"
 isolates the whole group from each repo's committed HEAD, as at Act, and is
 offered only where every repo has a commit: one without is shared live, so a
 task could write its files. "Run without isolation" turns
@@ -330,7 +329,7 @@ Core, daemon, TUI, CLI and VS Code.
 - **How a run isolates is told as a notice.** `Session` takes an `onNotice`
   dependency, fed by the orchestrator's `onIsolationNotice`, and the daemon sends
   each as a `notice` frame beside the session stream: the fallback to the
-  workspace root, shared paths, copies, the stash, and an incomplete shared
+  workspace root, shared paths, copies, and an incomplete shared
   install.
 - **Merge all is worded once, in core** (`describeMergeResult`), for the
   orchestrator's notification, the TUI and the CLI. A group names the repo, the

@@ -138,7 +138,7 @@ Ordewell은 스크립트 작성을 위한 [명령줄 워크플로](https://ordew
 
 Cursor나 Zed 같은 MCP 클라이언트에서 쓰려면 [Ordewell over MCP](docs/mcp.md)를 참고하세요.
 
-써 보셨나요? [첫 실행이 어땠는지 알려 주세요](https://github.com/ordewell/ordewell/discussions/115).
+Ordewell을 쓰고 계신가요? [무엇에 쓰는지 알려 주세요](https://github.com/ordewell/ordewell/discussions/987).
 
 ## 작동 방식
 
@@ -149,6 +149,7 @@ Cursor나 Zed 같은 MCP 클라이언트에서 쓰려면 [Ordewell over MCP](doc
 ## 문서
 
 [문서](https://ordewell.ai/docs)에서는 플래너 옵션, 스킬, 명령, 설정, 플랫폼 참고 사항을 다룹니다. [데스크톱 가이드](docs/desktop/README.md)에서는 앱 설치, 창, 설정을 다룹니다. 설계 결정은 기각된 대안까지 포함해 [아키텍처 결정 기록](docs/adr/)으로 남겨 두었고, [CONTEXT.md](CONTEXT.md)에서 프로젝트 용어를 정의합니다. 플래너와 러너가 각각 모델과 자격 증명을 어떻게 얻는지는 [플래너와 러너](docs/planners-and-runners.md)를 참고하세요. 플래너 스킬이나 작업 스킬을 직접 작성하려면 [스킬 가이드](docs/skills.md)를 참고하세요. Codex의 샌드박스가 사용하는 컴퓨터에서 시작되지 않으면 [문제 해결](docs/troubleshooting.md)을 참고하세요. 게시된 버전에서는 꺼져 있는 실험적 컨테이너 모드는 [컨테이너에서 작업 실행하기](docs/containers.md)를 참고하세요.
+항상 켜져 있는 서버에서 에이전트가 계속 일하게 하려면 [작은 서버에서 Ordewell 실행하기](docs/server.md)를 참고하세요.
 
 ## 기여하기
 
