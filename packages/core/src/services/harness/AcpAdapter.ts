@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentProcessDeps, AgentStartOptions, TaskModeAgentAdapter } from './AgentAdapter';
+import type { AgentEvent, AgentProcessDeps, AgentStartOptions, FirstUseNotice, TaskModeAgentAdapter } from './AgentAdapter';
 import type { ApprovalDecision } from '../../interfaces/IApproval';
 import { findRunnerCommand, type RunnerCommand, type RunnerModelRef } from '../../models/RunnerCommand';
 import { StdioAgentAdapter, type SpawnSpec } from './StdioAgentAdapter';
@@ -49,7 +49,7 @@ import { declaredLimit, limitInReply } from './limitMessages';
 import { UsageRecordBuilder } from './usageBuilder';
 import type { RunnerSessionCost } from '../../models/Usage';
 import { fileBase64, placeFiles, type TurnFile } from './turnFiles';
-import { failedRestrictionCheck, isUntestedBuild } from './acpRestrictionCheck';
+import { failedRestrictionCheck, identifyBuild } from './acpRestrictionCheck';
 
 /** `env` less every variable any of `keys` sets. */
 const except = (env: Record<string, string>, keys: Record<string, string>[]): Record<string, string> =>
@@ -152,6 +152,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   private startDir: string | null = null;
   /** This process's key route moved the home its sessions are kept in, so none from an earlier process is there (`AcpKeyRoute.homeHoldsSessions`). */
   private sessionsElsewhere = false;
+  /** What the agent's answer to `initialize` calls to be said once (`AcpProfile.firstUse`). */
+  private terms: FirstUseNotice | null = null;
   /** The mode a restricted session settled in, which it may not leave; watched once the settings are applied. */
   private settledMode: { id: string | undefined } | null = null;
   /** Why this process may take no further turn: it left the mode its restricted start held, or a subagent outlived its call. */
@@ -415,15 +417,19 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   }
 
   /**
-   * Refuses a restricted start whose command is a build its controls were never
-   * checked on (ADR-0060, R3), asked where the agent would start and with none
-   * of the key's variables.
+   * Refuses a restricted start whose command is a build its controls are not
+   * shown to hold on, or cannot be told from one (ADR-0060, R3), asked where
+   * the agent would start and with none of the key's variables.
    */
   private async refuseUntestedBuild(build: AcpUntestedBuild, started: Started, env: Record<string, string>, ...keys: Record<string, string>[]): Promise<void> {
     const run = { cwd: started.cwd, startIn: this.startDir ?? started.cwd, command: spawnedCommand(this.profile.manifest), env: except(env, keys) };
-    if (!(await isUntestedBuild(this.deps, build, run))) return;
+    const found = await identifyBuild(this.deps, build, run);
+    if (found !== 'tested') throw this.untestedBuildError(build, started, found);
+  }
+
+  private untestedBuildError(build: AcpUntestedBuild, started: Started, found: 'untested' | 'unclear'): Error {
     const work = started.kind === 'planner' ? 'plan' : 'run a read-only task';
-    throw new Error(`${this.name} cannot ${work}: ${build.refusal(this.deps.platform ?? process.platform)}`);
+    return new Error(`${this.name} cannot ${work}: ${build.refusal(this.deps.platform ?? process.platform, found)}`);
   }
 
   /**
@@ -681,6 +687,10 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       if (version === undefined) throw new Error(`${this.name} did not say its version; Ordewell needs ${minVersion} or later.`);
       if (compareVersions(version, minVersion) < 0) throw new Error(`${this.name} ${version} is older than Ordewell needs (${minVersion} or later).`);
     }
+    // The command may have been updated or switched since it was asked, or lead elsewhere with other arguments.
+    const untested = this.restricted ? this.profile.restricted?.untestedBuild : undefined;
+    if (untested && !untested.testedAnswer(parsed.value._meta)) throw this.untestedBuildError(untested, this.requireStarted(), 'untested');
+    this.terms = this.profile.firstUse?.(parsed.value._meta) ?? null;
     // Without HTTP the agent could reach Ordewell only through a local bridge
     // process carrying the token, which Ordewell does not run, unless it reads
     // the server from a settings file of its own (ADR-0060, R4).
@@ -1137,6 +1147,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     const [, name] = /^\/(\S+)/.exec(message) ?? [];
     this.modelCommandSent = name !== undefined && (findRunnerCommand(this.commandList, name)?.name ?? name) === MODEL_COMMAND;
   }
+
+  firstUse(): FirstUseNotice | null { return this.terms; }
 
   commands(): RunnerCommand[] { return this.commandList.map((command) => ({ ...command })); }
 

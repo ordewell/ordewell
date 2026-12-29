@@ -361,6 +361,9 @@ export class TaskModeUnsupportedError extends Error {
   }
 }
 
+/** A notice said once per machine, and the id it is recorded under, which two runners on one vendor's terms share. */
+export interface FirstUseNotice { id: string; notice: string }
+
 export interface AgentAdapter {
   /** The runner id this adapter drives — `claude-code`, `codex`, `opencode`. */
   readonly agentId: string;
@@ -395,6 +398,9 @@ export interface AgentAdapter {
 
   /** The environment its process was spawned with, once it was: what its sign-in failure is judged under. */
   spawnedEnv?(): NodeJS.ProcessEnv | undefined;
+
+  /** Once started: what the agent it turned out to be calls to be said on its first use, or null. */
+  firstUse?(): FirstUseNotice | null;
 
   /**
    * The installed version the agent reported, once it has (ADR-0036 N2):

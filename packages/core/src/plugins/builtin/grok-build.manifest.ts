@@ -21,11 +21,18 @@ export const GROK_ACP_ARGS = ['agent', '--no-leader', 'stdio'];
  * terms said when Ordewell admitted it (ADR-0060), whose they are to
  * enforce, and that Ordewell only runs `grok` as it is.
  */
-export const GROK_FIRST_USE_NOTICE =
-  'Grok Build is using your own grok.com sign-in, not an OpenRouter key from Ordewell. '
-  + 'As of 2026-12-03 xAI\'s documentation presents headless and ACP use from other apps, while its Acceptable Use Policy bars access by "unauthorized automated or non-human means" and its terms bar sharing account credentials. '
+const GROK_TERMS =
+  'As of 2026-12-03 xAI\'s documentation presents headless and ACP use from other apps, while its Acceptable Use Policy bars access by "unauthorized automated or non-human means" and its terms bar sharing account credentials. '
   + 'Whether this use is authorized is xAI\'s to decide, and a breach can suspend your account: https://x.ai/legal/terms-of-service and https://x.ai/legal/acceptable-use-policy. '
   + 'Ordewell never reads, copies or touches grok\'s credentials.';
+
+export const GROK_FIRST_USE_NOTICE = `Grok Build is using your own grok.com sign-in, not an OpenRouter key from Ordewell. ${GROK_TERMS}`;
+
+/** Said in its place where the Cursor runner's `cursor-agent` turns out to be the unified CLI, whose sign-in is grok.com's. */
+export const UNIFIED_CURSOR_NOTICE = `Cursor is running on the vendor's new unified Grok Build CLI, on the sign-in that CLI holds, which is made at grok.com. ${GROK_TERMS}`;
+
+/** What both are recorded under, so a machine is told of xAI's terms once, whichever runner starts first. */
+export const GROK_FIRST_USE_ID = 'grok-build';
 
 /**
  * Whether Grok holds a login of its own for `env`: its docs keep one in

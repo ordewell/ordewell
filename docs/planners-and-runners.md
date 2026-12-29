@@ -128,11 +128,17 @@ start it. `cursor-agent --version` or `grok --version` then says `grok 2.` and e
 
 Ordewell refuses those starts, and says so, because version 2.0.31 does not keep the limits they need: it
 ran a command and read files with nobody asked in Cursor's read-only start, and ignored the four-tool limit
-of the Grok Build planner. This was checked on macOS with a scripted model and no account. A task on a
-signed-in account has not been checked; its sign-in is `grok login`.
+of the Grok Build planner. A command whose `--version` names neither earlier CLI is refused the same way.
+This was checked on macOS with a scripted model and no account. A task on a signed-in account has not been
+checked; its sign-in is `grok login`. The first time a task starts there on that sign-in, from either
+runner, Ordewell says once [what xAI's terms say](#grok-build) about such use.
+
+A Cursor task in `Ask before commands` asks more here than on the Cursor CLI, and less: file edits wait for
+your approval too, but commands the CLI judges safe, `touch` among them, run without asking.
 
 To plan with Cursor or give it read-only tasks, run the Cursor installer above. It points `cursor-agent`
-back at the Cursor CLI and leaves `grok` on the unified one.
+back at the Cursor CLI and leaves `grok` on the unified one. If you switched with
+`cursor-agent update --channel grok`, the vendor's way back is `cursor-agent update --channel cursor`.
 
 ## Who runs tasks
 

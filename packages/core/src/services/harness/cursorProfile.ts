@@ -4,7 +4,8 @@ import { MCP_REFUSED } from './acpMcpCall';
 import type { AcpProfile } from './acpProfiles';
 import { CURSOR_EXTENSION_REQUESTS } from './cursorRequests';
 import { grokOrdewellTool, grokRefusalMeta } from './grokProfile';
-import { isUnifiedGrokFile, isUnifiedGrokVersion, unifiedGrokRefusal } from './unifiedGrokBuild';
+import { GROK_FIRST_USE_ID, UNIFIED_CURSOR_NOTICE } from '../../plugins/builtin/grok-build.manifest';
+import { grokAgentVersion, isCursorCliVersion, isUnifiedGrokFile, isUnifiedGrokVersion, unifiedGrokRefusal } from './unifiedGrokBuild';
 import { lastMatch } from '../../utils/wallTime';
 import { resetAfter, type LimitMessages } from './limitMessages';
 
@@ -154,6 +155,10 @@ export const CURSOR_AGENT_PROFILE: AcpProfile = {
   // Cursor CLI is recorded going on after one, and ACP keeps `_meta` for what
   // the other side may not know.
   refusalMeta: grokRefusalMeta,
+  // The unified CLI signs in at grok.com under this name too, so xAI's terms
+  // are said here as on Grok Build, once between the two. `xai.api_key` is
+  // what it says on a key or a model of the user's own, which is no such sign-in.
+  firstUse: (meta) => (grokAgentVersion(meta) !== undefined && meta?.defaultAuthMethodId !== 'xai.api_key' ? { id: GROK_FIRST_USE_ID, notice: UNIFIED_CURSOR_NOTICE } : null),
   // Where the unified CLI puts a turn's tokens. The Cursor CLI states none.
   usage: { from: 'meta', key: 'usage' },
   // No `toolName`: Cursor shows the model a tool by the server's own name,
@@ -197,11 +202,14 @@ export const CURSOR_AGENT_PROFILE: AcpProfile = {
     untestedBuild: {
       file: isUnifiedGrokFile,
       versionLine: isUnifiedGrokVersion,
-      refusal: (platform) => unifiedGrokRefusal(
+      testedLine: isCursorCliVersion,
+      testedAnswer: (meta) => grokAgentVersion(meta) === undefined,
+      refusal: (platform, found) => unifiedGrokRefusal(
         'cursor-agent',
         'cursor-agent',
         'the Cursor CLI (2026.10.22)',
         platform === 'win32' ? "`irm 'https://cursor.com/install?win32=true' | iex`" : '`curl https://cursor.com/install -fsS | bash`',
+        found,
       ),
     },
     privateCwd: true,

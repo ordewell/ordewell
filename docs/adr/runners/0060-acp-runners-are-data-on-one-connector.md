@@ -1626,8 +1626,17 @@ profile reads Grok's name for Ordewell's tools beside Cursor's
 a refusal's note (`refusalMeta`), or the CLI ends the turn on it (`cursor-deny`);
 and reads a turn's tokens where Grok puts them (`usage`), or no limit counts them.
 
+Where `initialize` answers as this CLI and not on a key of the user's own, the
+Cursor runner says what the Grok Build runner's `firstUseNotice` does of xAI's
+terms (`firstUse`): the sign-in it offers is the same, grok.com's. The two share
+one record, so a machine is told once. The terms were not read again: the pages
+refused an automated read on 2026-12-29.
+
 **No role is claimed (R3)**, and both profiles refuse the start
-(`untestedBuild`), by the file the command leads to or by its `--version`:
+(`untestedBuild`), by the file the command leads to, by its `--version`, and by
+the version the started process gives in `initialize`, since the vendor's CLI can
+update or switch in between. The start needs a `--version` that names the
+earlier CLI; none, a failure or any other is refused as this one:
 
 - Cursor's restriction is not read. With its settings denying every read, write
   and command, `touch` left a file in the workspace and a file was read outside
@@ -2263,4 +2272,4 @@ route's shape.
 - 2026-12-28 — R3: a profile that plans says how its agent names a call of the user's own MCP servers, or why it reads none (`mcpTool`), and is refused at load otherwise. Until now only Antigravity CLI's did (2026-12-27), so a Copilot or Qwen Code planner's call was refused with nobody asked, some with the refusal of a shell or a write by the kind the agent guessed. Both now ask, shown live on Copilot CLI 1.0.129 and Qwen Code 0.26.6 with a scripted model on loopback (`mcp-other.jsonl`). A name that does not say for certain where the server ends is refused, never guessed from a title. Cursor's stay refused, its request not showing the arguments; Gemini CLI's policy denies them and Cline, goose, Grok Build, Kimi Code and DeepSeek Harness start a planner without them. A refused MCP call now says why in place of its kind's refusal, and a server named like Ordewell's own is refused on every agent.
 - 2026-12-28 — a profile declares what its agent says at a limit (`limits`, ADR-0018 U1); a turn Cursor refuses with "Upgrade your plan to continue" fails with those words.
 - 2026-12-28 — Copilot: a refused model is no sign-out (#940): on a plan with the automatic choice alone `auto` is listed by itself (`modelStart.automatic`), and only `-32000` reads signed out. The account's own list is asked first (`accountModels`).
-- 2026-12-29 — The vendor's unified Grok CLI (2.0.31) runs writable tasks under the Cursor and Grok Build profiles, and is refused for planners and read-only tasks on recordings that show neither restriction holding, where it was refused as untested. Cursor's profile reads Grok's names for Ordewell's tools and its tokens, and hands over a refusal's note.
+- 2026-12-29 — The vendor's unified Grok CLI (2.0.31) runs writable tasks under the Cursor and Grok Build profiles, and is refused for planners and read-only tasks on recordings that show neither restriction holding, where it was refused as untested. Cursor's profile reads Grok's names for Ordewell's tools and its tokens, and hands over a refusal's note. A build that cannot be told is refused as this one, where it was started, and the started process's own version is checked too.

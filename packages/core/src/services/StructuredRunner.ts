@@ -30,6 +30,7 @@ import { settleWithin } from './harness/settleWithin';
 import { sameMessage } from '../utils/sameMessage';
 import { glued } from '../conversation/promptHold';
 import { checkHandoff, type HandoffCheck } from '../models/Handoff';
+import { claimNotice } from './RunnerFirstUseNotice';
 import { runnerLabel, unregisteredRunnerMessage } from './RunnerAccounts';
 import { textHead } from '../utils/textCut';
 
@@ -969,6 +970,8 @@ export class StructuredSession extends AbstractRunnerSession {
     const generation = this.generation;
     await adapter.start(opts);
     this.adapterStarted = true;
+    const firstUse = this.launch.onNotice ? adapter.firstUse?.() : null;
+    if (firstUse && claimNotice(firstUse.id)) this.launch.onNotice?.(firstUse.notice);
     if (this.exited || generation !== this.generation) return;
     adapter.onOutOfTurn?.((event) => this.handleOutOfTurn(adapter, generation, event));
     adapter.onSteerWindow?.((open) => {

@@ -29,7 +29,19 @@ export const isUnifiedGrokFile = (name: string): boolean => /^agent-host(-\d+\.\
  */
 export const isUnifiedGrokVersion = (line: string): boolean => /^grok 2\./.test(line);
 
-/** The refusal's words after the start it refused: the build found, and the tested one with how to install it. */
-export const unifiedGrokRefusal = (runner: RunnerId, command: string, tested: string, install: string): string =>
-  `\`${command}\` here is the vendor's new unified Grok Build CLI, which does not keep the limits a planner and a read-only task need. Tasks that may write can run on it. `
+/** Whether `--version` answered as the Cursor CLI, whose versions are its release's day: `2026.12.23-045d656`. */
+export const isCursorCliVersion = (line: string): boolean => /^20\d\d\.\d{1,2}\.\d{1,2}(-\S+)?$/.test(line);
+
+/** Whether `--version` answered as the Grok CLI before the unified one: `grok 1.0.121 (29e2cd0dffd3)`. */
+export const isEarlierGrokVersion = (line: string): boolean => /^grok [01]\.\d+\.\d+(?![\d.])/.test(line) && !/\[unified\]/.test(line);
+
+/** The version Grok's agents say in `initialize`'s `_meta`, the unified one as `cursor-agent` too; the Cursor CLI says none there. */
+export const grokAgentVersion = (meta: Readonly<Record<string, unknown>> | null | undefined): unknown => meta?.agentVersion;
+
+/** The refusal's words after the start it refused: the build found, or that none could be told, and the tested one with how to install it. */
+export const unifiedGrokRefusal = (runner: RunnerId, command: string, tested: string, install: string, found: 'untested' | 'unclear'): string =>
+  (found === 'untested'
+    ? `\`${command}\` here is the vendor's new unified Grok Build CLI, `
+    : `\`${command} --version\` did not say which CLI this is, so Ordewell takes it for the vendor's new unified Grok Build CLI, `)
+  + `which does not keep the limits a planner and a read-only task need. Tasks that may write can run on it. `
   + `Ordewell is tested with ${tested}. Install that CLI with ${install}, then try again. ${RUNNER_INSTALL_DOCS[runner]}`;
