@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { patient } from '@ordewell/core/testing';
-import { aiTask, Headless, submits } from './headlessKit';
+import { aiTask, Headless, limitInThreeHours, submits } from './headlessKit';
 
 let ordewell: Headless;
 beforeAll(async () => { ordewell = await Headless.start(); }, patient(60_000));
@@ -31,6 +31,18 @@ describe('a planner that asks, with no terminal', () => {
     expect(planned.stdout).toContain('SQLite on 5432 it is.');
     expect(planned.stdout).toContain('Write store');
   }, patient(120_000));
+
+  it('says of a reply that meets the planner\'s usage limit that it was not answered, though there is a plan, and keeps it', async () => {
+    const cwd = ordewell.workspace('held');
+    const goal = ordewell.goal('held', [submits([aiTask('store', 1)]), { limit: limitInThreeHours().says }]);
+    expect(await ordewell.run(cwd, ['plan', '--goal', goal])).toMatchObject({ code: 0 });
+
+    const held = await ordewell.run(cwd, ['plan', '--reply', 'Use SQLite']);
+    expect(held, held.stderr).toMatchObject({ code: 1, stdout: '' });
+    expect(held.stderr).toContain('Claude Code usage limit, resets');
+    expect(held.stderr).toContain('do not send it again');
+    expect(JSON.parse((await ordewell.run(cwd, ['plan', '--json'])).stdout)).toMatchObject({ approved: false, carries: { unsentMessages: 1 } });
+  }, patient(90_000));
 
   it('still takes piped answers, in the first command and in a reply', async () => {
     const cwd = ordewell.workspace('piped');

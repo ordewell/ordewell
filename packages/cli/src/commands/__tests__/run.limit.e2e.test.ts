@@ -18,6 +18,7 @@ describe('ordewell run --unattended --stop-on-limit', () => {
     const goal = ordewell.goal('known', [submits([
       aiTask('half', 1, { prompt: `Write both halves. ${cue({ write: { 'half.txt': 'the first half\n' }, limit: says })}` }),
       aiTask('after', 2, { dependencies: ['half'], prompt: `Write the rest. ${cue({ write: { 'after.txt': 'the rest\n' } })}` }),
+      aiTask('beside', 3, { prompt: `Write beside them. ${cue({ write: { 'beside.txt': 'done beside\n' } })}` }),
     ])]);
     expect(await ordewell.run(cwd, ['plan', '--goal', goal])).toMatchObject({ code: 0 });
 
@@ -31,6 +32,6 @@ describe('ordewell run --unattended --stop-on-limit', () => {
     await ordewell.resumeToTheEnd(cwd);
     const merged = await ordewell.run(cwd, ['merge', '--yes'], SOON);
     expect(merged, merged.stderr).toMatchObject({ code: 0 });
-    expect(['half.txt', 'after.txt'].filter((file) => !existsSync(join(cwd, file)))).toEqual([]);
+    expect(['half.txt', 'after.txt', 'beside.txt'].filter((file) => !existsSync(join(cwd, file)))).toEqual([]);
   }, patient(150_000));
 });
