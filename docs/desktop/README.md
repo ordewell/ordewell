@@ -489,7 +489,8 @@ graph tabs belong to their session and come back when you return to it, on the
 planner or the graph, whichever you left. `⌘1`/`Ctrl+1` goes to the planner,
 `⌘2`/`Ctrl+2` to the graph, 3 to 8 to the tabs after them and 9 to the last.
 `⌘\`/`Ctrl+\` splits the area in two: on the planner or the graph it puts the
-two side by side, and on the graph again it puts it back.
+two side by side, and on the graph again it puts it back. A file in both halves
+is one file: what you type in one shows in the other, and either one saves it.
 
 ### Plan
 

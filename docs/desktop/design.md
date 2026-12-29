@@ -147,6 +147,9 @@ left, where VS Code users look for it.
   - A session comes back on the one of Planner and Graph it was left on, in a
     later window too.
   - *The split* opens a file, task or diff a second time in the other pane.
+    A file in both is one file: what is typed in one pane shows in the other at
+    once, Undo and Save in either are for both, and each keeps its own cursor
+    and scroll place.
     Planner and Graph are there once. Split right on either puts the two side
     by side, Planner on the left; in the right pane the same button reads *Move
     Graph left* and takes the Graph back, and a pane left empty closes. Opened

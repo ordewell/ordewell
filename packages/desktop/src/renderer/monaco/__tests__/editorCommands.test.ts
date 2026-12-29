@@ -16,7 +16,7 @@ function fakeMonaco(): { monaco: MonacoApi; commands: Map<number, () => void> } 
     editor: {
       getModel: () => null,
       createModel: () => model,
-      create: () => ({ addCommand: (chord: number, run: () => void) => { commands.set(chord, run); }, dispose: vi.fn(), updateOptions: vi.fn() }),
+      create: () => ({ addAction: ({ keybindings, run }: { keybindings: number[]; run(): void }) => { for (const chord of keybindings) commands.set(chord, run); return { dispose: vi.fn() }; }, dispose: vi.fn(), updateOptions: vi.fn() }),
     },
   } as unknown as MonacoApi;
   return { monaco, commands };
