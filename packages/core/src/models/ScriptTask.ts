@@ -34,29 +34,32 @@ export function scriptBodyOf(task: BodyFields): ScriptBody | null {
   return task.commands ? { commands: task.commands.map((argv) => [...argv]), timeoutMs } : { script: task.script ?? '', timeoutMs };
 }
 
-/** What a yes to a script consents to: its body and limit, and whether it runs outside the checkout (ADR-0020). */
-type ConsentFields = BodyFields & Pick<Task, 'outsideCheckout'>;
+/** What a yes to a script consents to: its body and limit, whether it runs outside the checkout (ADR-0020), and its seal (ADR-0055 D8). */
+type ConsentFields = BodyFields & Pick<Task, 'outsideCheckout' | 'readOnly'>;
 
 /**
- * Whether two versions of a task run the same body under the same limit, in
- * the same place; a task that is no script task has none. The mark is part of
- * it: a script moved past its gate and beside merges is not what was approved.
+ * Whether a yes to `approved` is one to `now`: the same body under the same
+ * limit, in the same place, and sealed if it was. The mark is part of it: a
+ * script moved past its gate and beside merges is not what was approved. One
+ * an edit seals does less, so the yes holds. A task that is no script task has
+ * no body.
  */
-export function sameScriptBody(a: ConsentFields, b: ConsentFields): boolean {
-  return JSON.stringify(bodyKey(a)) === JSON.stringify(bodyKey(b));
+export function withinScriptConsent(approved: ConsentFields, now: ConsentFields): boolean {
+  return JSON.stringify(bodyKey(approved)) === JSON.stringify(bodyKey(now)) && (approved.readOnly !== true || now.readOnly === true);
 }
 
 /**
  * The tasks an edit gave another script body, limit or outside-the-checkout
- * mark, a script made another type of task among them. Consent is to a body, so each leaves the approved
- * set: a yes to a literal script is no yes to a prompt a model interprets. A
- * task new to the plan was never in it.
+ * mark, or took out of the seal, a script made another type of task among
+ * them. Consent is to a body, so each leaves the approved set: a yes to a
+ * literal script is no yes to a prompt a model interprets. A task new to the
+ * plan was never in it.
  */
 export function rewrittenScripts(before: readonly Task[], after: readonly Task[]): string[] {
   const prior = new Map(flattenTasks(before).map((t) => [t.id, t]));
   return flattenTasks(after).filter((t) => {
     const was = prior.get(t.id);
-    return was !== undefined && (t.type === 'script' || was.type === 'script') && !sameScriptBody(was, t);
+    return was !== undefined && (t.type === 'script' || was.type === 'script') && !withinScriptConsent(was, t);
   }).map((t) => t.id);
 }
 
@@ -121,7 +124,7 @@ const PLAIN_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/;
  * separator. Shown as itself, it could make the text read as something other
  * than what runs.
  */
-const UNSEEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const UNSEEN = /(?![\ufe0e\ufe0f])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 
 /**
  * An argument vector as a reader would type it in a shell: a word is quoted
@@ -167,7 +170,7 @@ export function scriptBodyText(body: ScriptBody): string {
 export function scriptLines(body: ScriptBody): string {
   return 'commands' in body
     ? body.commands.map(commandLine).join('\n')
-    : body.script.replace(/\r\n|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) => (char === '\r\n' || char === '\n' || char === '\t'
+    : body.script.replace(/\r\n|(?![\ufe0e\ufe0f])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, (char) => (char === '\r\n' || char === '\n' || char === '\t'
       ? char
       : `<U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`));
 }

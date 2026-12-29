@@ -91,6 +91,7 @@ import { digestTaskLog, type TaskLogEvent } from '../models/TaskLog';
 import { TaskLogRecorder } from './TaskLogRecorder';
 import { ScriptRunner, type ScriptRunnerDeps } from './ScriptRunner';
 import { rewrittenScripts } from '../models/ScriptTask';
+import { outgrownTasks } from './outgrownTasks';
 import { taskRefOf } from './TaskRefs';
 import type { SpendReading } from './SpendNews';
 import { heldBehindRefusal } from './modeRefusal';
@@ -3589,12 +3590,12 @@ export class Session {
     // Below the root nobody presses Execute on what an edit adds, so it starts as a submitted plan does (ADR-0056 M7).
     if (how === 'edit' && this.position.answersToParent && this.addsTasks(before, coerced)) this.turnEffects.landed('commit', this.orchestrator.admittedNow());
     this.supervision.edited(before, coerced, this.guardedEditor() !== undefined);
-    // Consent is to a body (ADR-0035): a script that will run something else
-    // than what was approved waits for approval again, read before any rule
-    // below approves what this edit wrote.
-    const rewritten = rewrittenScripts(before, coerced);
+    // Consent is to a task as it would have run (ADR-0035): a script that will run
+    // something else, or a task that may now do more, waits for approval again,
+    // read before any rule below approves what this edit wrote.
+    const past = [...rewrittenScripts(before, coerced), ...outgrownTasks(before, coerced, this.catalog.edit().runnerModes)];
     this.orchestrator.adoptEdit(coerced, runners, numbers);
-    this.record.withdraw([...rewritten, ...this.commands.newlyHeld(before, coerced)]);
+    this.record.withdraw([...past, ...this.commands.newlyHeld(before, coerced)]);
     // Once they are in the plan: approval is only ever of a task the plan holds.
     if (bySupervisor) this.record.approve(this.commands.unheld(added));
     // With autorun on the user said they need not approve what the planner writes; read as it lands, so turning it off first holds the task.

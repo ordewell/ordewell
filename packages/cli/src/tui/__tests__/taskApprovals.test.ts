@@ -98,6 +98,17 @@ describe('what the task view shows', () => {
     expect(out).toContain('ctrl-y allow · ctrl-t allow for task · ctrl-g deny');
   });
 
+  it('shows the whole of what a waiting request asks for, control characters included, and wraps what one row cannot hold', () => {
+    const asks = (command: string): TaskLogEvent => ({ type: 'approval_requested', approvalId: 'ap-1', tool: 'Bash', args: JSON.stringify({ command }), allowForTask: false });
+    const wide = plain(opened(log(asks('echo a \x1b]0; make b\x07 \u202ec'))));
+    expect(wide).toContain('? Waiting for you · Use a tool: Bash(echo a <U+001B>]0; make b<U+0007> <U+202E>c)');
+
+    const long = `echo ${Array.from({ length: 30 }, (_, i) => `word${i}`).join(' ')}`;
+    const narrow = plain(opened(log(asks(long)), { cols: 60 })).replace(/[│|\s]+/g, ' ');
+    expect(narrow).toContain('word0 ');
+    expect(narrow).toContain('word29)');
+  });
+
   it('leaves out allow for task when the runner offered none', () => {
     const out = plain(opened(log(asked('ap-1', false)), { tasks: [task({ awaitingApproval: 1 })] }));
     expect(out).toContain('ctrl-y allow · ctrl-g deny');

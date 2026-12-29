@@ -1774,7 +1774,7 @@ export function approvalRecordOf(plan: ApprovalRecord): ApprovalRecord {
 /**
  * A task the scheduler leaves for the user (ADR-0035): an AI or script task
  * not started yet, in a plan they approved, outside their approval record —
- * the planner added it since, or changed a script's body. It starts once they
+ * the planner added it since, changed a script's body, or let it do more. It starts once they
  * start it or execute the plan. In a plan they never approved nothing is
  * theirs yet, so nothing is singled out.
  */
