@@ -34,7 +34,7 @@ function asked(id, issue, login) {
   return (id === 0 ? orderInIssue(issue) : orderInComment(written.body))?.text ?? null;
 }
 
-/** What to do about an order. `now` is this run; everything it goes by was read from GitHub a moment ago. */
+/** What to do about an order. `run` is this run; everything else it goes by was read from GitHub a moment ago. */
 export async function decide({ event, issue, api, run, model, key }) {
   const who = await standing(event, issue, api);
   if (who.no) return silent(who.no);
@@ -70,23 +70,22 @@ export async function decide({ event, issue, api, run, model, key }) {
     if (problem) return answer(problem);
     if (!await own(last.session)) return answer(`The plan is no longer kept, so it was not started. ${again}`);
     const plan = planBelow(last.body);
-    const state = { v: 1, state: 'running', by, job: run.id, session: last.session, base: last.base, branch: last.branch, model, goal: last.goal, tasks: last.tasks };
+    const state = { v: 1, state: 'running', by, job: run.id, session: last.session, asked: last.asked, base: last.base, branch: last.branch, model, goal: last.goal, tasks: last.tasks };
     return { go: 'run', login, session: last.session, base: last.base, goal: last.goal, edit: { id: last.id, body: comment(state, running({ log: run.log, tasks: last.tasks, now: Date.now() }), plan) } };
   }
 
   if (problem) return answer(problem);
   if (said.text.length > LONGEST_ORDER) return answer(`That is too long: at most ${LONGEST_ORDER.toLocaleString('en-US')} characters.`);
-  // Everything before a finished run is one conversation, which the same planner goes on with.
-  const goesOn = !!last && last.state !== 'done' && !!last.session && !last.tampered;
-  if (goesOn && !await own(last.session)) return answer('This conversation is no longer kept. Write the whole goal again in a new issue.');
-  const session = goesOn ? last.session : null;
-  // A goal whose plan never came is asked for again together with what is said now.
-  const first = !session && last?.state === 'noplan' && !last.tampered ? asked(last.asked, issue, login) : null;
-  // What the pull request is called: the issue's own title says it best, for the first goal in it.
-  const title = event.comment && !last && isOwn(issue, login) ? ownWords(issue.title) : '';
-  const goal = session || first ? last.goal : short(title || said.text.split('\n').find((line) => line.trim()) || '', 100);
-  const state = { v: 1, state: 'planning', by, job: run.id, session, asked: session || first ? last.asked : by, base: issue.head.sha, branch: issue.head.branch, model, goal };
+  // Everything before a finished run is one conversation, which the same planner
+  // goes on with. Where it cannot, it starts afresh from the goal as it was asked.
+  const open = !!last && last.state !== 'done';
+  const session = open && !last.tampered && last.model === model && await own(last.session) ? last.session : null;
+  const first = open && !session ? asked(last.asked, issue, login) : null;
   const whole = first ? `${first}\n\n${said.text}` : said.text;
+  // What the pull request is called: the issue's own title says it best, for the first goal in it.
+  const titled = event.comment && (!last || first) && isOwn(issue, login) && !orderInIssue(issue);
+  const goal = session ? last.goal : short((titled && ownWords(issue.title)) || whole.split('\n').find((line) => line.trim()) || '', 100);
+  const state = { v: 1, state: 'planning', by, job: run.id, session, asked: session || first ? last.asked : by, base: issue.head.sha, branch: issue.head.branch, model, goal };
   const text = session || !event.comment || (first && last.asked === 0) ? whole : goalWith(whole, issue, login);
   return { go: 'plan', login, session, base: state.base, goal, text, post: comment(state, planning({ log: run.log })) };
 }

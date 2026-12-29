@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { hostHas, onPath, pinnedShellcheck } from '../host-tools.mjs';
-import { CLI_FIXED_ASSETS, FIXED_ASSETS, INSTALL_SCRIPT, readInstallers, writeReleaseAssets } from '../desktop-release-assets.mjs';
+import { CLI_FIXED_ASSETS, FIXED_ASSETS, INSTALL_SCRIPT, readInstallers, RUN_ON_GITHUB_ASSETS, writeReleaseAssets } from '../desktop-release-assets.mjs';
 
 const SH = resolve('scripts/install/desktop.sh');
 const PS1 = resolve('scripts/install/desktop.ps1');
@@ -44,6 +44,9 @@ const INSTALLERS = [
 /** The CLI's four archives and the installer script, which the release also carries (ADR-0065). */
 const CLI_ARCHIVES = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'].map((target) => `ordewell-${VERSION}-${target}.tar.gz`);
 const CLI_FIXED = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'].map((target) => `ordewell-${target}.tar.gz`);
+
+/** Every fixed name made of a CLI archive: the four, and what run-on-github.yml fetches. */
+const CLI_COPIES = [...CLI_FIXED, ...RUN_ON_GITHUB_ASSETS];
 
 /** Writes the CLI archives and install.sh a release holds next to the desktop installers. */
 function writeCli(dir) {
@@ -146,8 +149,9 @@ describe('the release assets script', () => {
     for (const [i, name] of CLI_FIXED.entries()) {
       assert.equal(readFileSync(join(dir, name), 'utf8'), readFileSync(join(dir, CLI_ARCHIVES[i]), 'utf8'));
     }
+    for (const name of RUN_ON_GITHUB_ASSETS) assert.equal(readFileSync(join(dir, name), 'utf8'), readFileSync(join(dir, `ordewell-${VERSION}-linux-x64.tar.gz`), 'utf8'));
     const names = readFileSync(join(dir, 'SHA256SUMS'), 'utf8').trimEnd().split('\n').map((line) => line.replace(/^[0-9a-f]{64} {2}/, ''));
-    assert.equal(names.length, INSTALLERS.length + FIXED_ASSETS.length + CLI_ARCHIVES.length + CLI_FIXED.length + 1);
+    assert.equal(names.length, INSTALLERS.length + FIXED_ASSETS.length + CLI_ARCHIVES.length + CLI_COPIES.length + 1);
   });
 
   it('refuses a release without a CLI archive, without install.sh, or with a CLI version that differs', async () => {
@@ -169,8 +173,8 @@ describe('the release assets script', () => {
     write(join(dir, `ordewell-${VERSION}-linux-x64.tar.gz`), 'tar');
     write(join(dir, 'install.sh'), 'sh');
     const partial = await writeReleaseAssets(dir, { partial: true });
-    assert.deepEqual(partial.fixed, ['ordewell-linux-x64.tar.gz']);
-    assert.deepEqual(partial.sums, ['install.sh', 'ordewell-9.8.7-linux-x64.tar.gz', 'ordewell-linux-x64.tar.gz']);
+    assert.deepEqual(partial.fixed, ['ordewell-linux-x64.tar.gz', ...RUN_ON_GITHUB_ASSETS]);
+    assert.deepEqual(partial.sums, ['install.sh', 'ordewell-9.8.7-linux-x64.tar.gz', 'ordewell-linux-x64.tar.gz', ...RUN_ON_GITHUB_ASSETS]);
     await assert.rejects(writeReleaseAssets(dir), /the release is missing/);
   });
 
@@ -206,8 +210,8 @@ describe('the release assets script', () => {
   it('without the desktop app, writes the CLI fixed copies and a SHA256SUMS over exactly the CLI files', async () => {
     const dir = cliOnly();
     const written = await writeReleaseAssets(dir, { withoutDesktop: true });
-    assert.deepEqual(written.fixed, [...CLI_FIXED].sort());
-    assert.deepEqual(listed(dir), [...CLI_ARCHIVES, ...CLI_FIXED, 'install.sh'].sort());
+    assert.deepEqual(written.fixed, [...CLI_COPIES].sort());
+    assert.deepEqual(listed(dir), [...CLI_ARCHIVES, ...CLI_COPIES, 'install.sh'].sort());
     for (const [i, name] of CLI_FIXED.entries()) {
       assert.equal(readFileSync(join(dir, name), 'utf8'), readFileSync(join(dir, CLI_ARCHIVES[i]), 'utf8'));
     }
@@ -223,7 +227,7 @@ describe('the release assets script', () => {
     rmSync(join(dir, 'SHA256SUMS'));
     for (const name of FIXED_ASSETS) rmSync(join(dir, name));
     await writeReleaseAssets(dir, { withoutDesktop: true });
-    assert.deepEqual(listed(dir), [...CLI_ARCHIVES, ...CLI_FIXED, 'install.sh'].sort());
+    assert.deepEqual(listed(dir), [...CLI_ARCHIVES, ...CLI_COPIES, 'install.sh'].sort());
     for (const name of FIXED_ASSETS) assert.ok(!existsSync(join(dir, name)), `${name} was written`);
   });
 
@@ -248,7 +252,7 @@ describe('the release assets script', () => {
     assert.match(refused.stderr, /missing Ordewell-mac-arm64\.dmg/);
     const run = spawnSync('node', ['scripts/desktop-release-assets.mjs', dir, '--without-desktop'], { encoding: 'utf8' });
     assert.equal(run.status, 0, run.stderr);
-    assert.deepEqual(listed(dir), [...CLI_ARCHIVES, ...CLI_FIXED, 'install.sh'].sort());
+    assert.deepEqual(listed(dir), [...CLI_ARCHIVES, ...CLI_COPIES, 'install.sh'].sort());
     const unknown = spawnSync('node', ['scripts/desktop-release-assets.mjs', dir, '--without-dekstop'], { encoding: 'utf8' });
     assert.equal(unknown.status, 2);
   });

@@ -94,7 +94,6 @@ describe('a goal', () => {
       assert.deepEqual([what.go, what.session?.fingerprint, what.text], ['plan', 'ow1-x', 'call it --plan'], state);
     }
     assert.equal((await order([shownPlan(4, { state: 'done' }), change])).session, null);
-    assert.equal((await order([shownPlan(4, {}, { editor: ME }), change])).session, null, 'an edited comment names no session');
   });
 
   it('is asked for again with what is said now, when its first plan never came', async () => {
@@ -102,7 +101,7 @@ describe('a goal', () => {
     const first = said(3, 'Ordewell: add a flag');
     const again = said(6, 'Ordewell: try again');
     const what = await order([first, failed(), again], {}, { author: OTHER });
-    assert.deepEqual([what.text, stateIn(what.post).goal, stateIn(what.post).asked], ['add a flag\n\ntry again', 'Add a flag', 3]);
+    assert.deepEqual([what.text, stateIn(what.post).goal, stateIn(what.post).asked], ['add a flag\n\ntry again', 'add a flag', 3]);
     const named = issueWith([failed({ asked: 0 }), again], { title: 'Ordewell: add a flag', body: 'Call it --dry.' });
     assert.equal((await ask(commented(again), named)).text, 'add a flag\n\nCall it --dry.\n\ntry again');
     for (const gone of [[failed(), again], [{ ...first, lastEditedAt: later() }, failed(), again], [{ ...first, author: OTHER }, failed(), again]]) {
@@ -110,9 +109,17 @@ describe('a goal', () => {
     }
   });
 
-  it('is refused in words when it is too long or the conversation is gone', async () => {
+  it('starts afresh from the first words where the conversation cannot go on', async () => {
+    const first = said(3, 'Ordewell: add a flag');
+    const again = said(6, 'Ordewell: plan again');
+    for (const [what, state, comment, more] of [['edited by somebody', {}, { editor: ME }], ['another model', { model: 'opencode/other' }], ['no longer kept', {}, {}, { artifacts: false }]]) {
+      const { session, text } = await order([first, shownPlan(4, state, comment), again], more, { author: OTHER });
+      assert.deepEqual([session, text], [null, 'add a flag\n\nplan again'], what);
+    }
+  });
+
+  it('is refused in words when it is too long', async () => {
     assert.match((await order([said(5, `Ordewell: ${'x'.repeat(20_001)}`)])).say, /too long/);
-    assert.match((await order([shownPlan(4), said(6, 'Ordewell: more')], { artifacts: false })).say, /no longer kept/);
   });
 });
 

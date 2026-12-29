@@ -38,7 +38,7 @@ export async function ended({ result, back, state, login, issue, server, reposit
   const say = (name, headline, next, log = '') => ({ state: name, page: resultPage({ login, headline, tasks, decided, next, log }) });
   const retry = 'Answer `run` to try again, or `Ordewell: what to change`.';
   if (result === 'cancelled') return say('stopped', '**Stopped.** Nothing was published.', 'Answer `run` to start over, or `Ordewell: what to change`.');
-  if (code === 'changed') return say('noplan', '**Nothing was run.** The plan that came to the machine is not the one shown here.', 'Write the goal again in a new issue.');
+  if (code === 'changed') return { ...say('noplan', '**Nothing was run.** The plan that came to the machine is not the one shown here.', 'To start afresh, answer `Ordewell: try again`.'), session: null };
   if (code === 'time') return say('failed', '**It took longer than a run may, and was ended.** Nothing was published.', 'Answer `Ordewell: fewer or smaller tasks`, or `run` to try again.');
   const end = back.json('run.json');
   if (code === '4' && end) return say('limit', `${limitWords(state, words(end.limit?.resetsAt) || null)} Nothing was published.`, 'Answer `run` after that.');
@@ -73,7 +73,7 @@ async function main(env) {
   const { id, body, shownAt, tampered, ...state } = last;
   const branch = `ordewell/${number}-${env.GITHUB_RUN_ID}`;
   const server = env.GITHUB_SERVER_URL;
-  const tell = (what) => api.edit(id, comment({ ...state, state: what.state }, what.page, planBelow(body)));
+  const tell = ({ page, ...now }) => api.edit(id, comment({ ...state, ...now }, page, planBelow(body)));
   try {
     await tell(await ended({
       result: env.RESULT, back: returned(env.BACK), state, login: env.LOGIN, issue: number, server, repository: env.GITHUB_REPOSITORY,

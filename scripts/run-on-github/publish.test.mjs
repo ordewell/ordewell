@@ -46,7 +46,7 @@ function world(files = { 'README.md': 'hello\n', '.github/workflows/ci.yml': 'on
   return { git, write, commit, hand, plant, base, bundle, remote: gitIn(remote) };
 }
 
-describe('publishing what a run made', () => {
+describe('publishing what a run made', { skip: process.platform === 'win32' ? 'finish.mjs runs on GitHub\'s Linux machines alone' : false }, () => {
   it('pushes one new branch of one commit on the approved one, and counts what it changes', () => {
     const { write, commit, hand, base, remote } = world();
     write('README.md', 'hello\nmore\n');

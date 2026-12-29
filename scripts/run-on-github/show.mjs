@@ -48,7 +48,7 @@ export function shown({ result, back, state, said, login, read }) {
   const none = (why, session = state.session) => comment({ ...state, state: 'noplan', session }, `@${login} ${why}`);
   const again = 'Answer `Ordewell: try again`, or say it differently.';
   if (result === 'cancelled') return none('**Stopped.** No plan was made. To go on, answer `Ordewell: what to do`.');
-  if (code === 'changed') return none('**No plan was made.** What was kept of this conversation is not what was shown here. Write the whole goal again in a new issue.', null);
+  if (code === 'changed') return none('**No plan was made.** What was kept of this conversation is not what was shown here. To start afresh, answer `Ordewell: try again`.', null);
   if (code === 'time') return none(`**No plan was made** in the time a plan may take. ${again}`);
   if (code !== '0' && code !== '3') {
     const log = back.text('log.txt');
@@ -67,7 +67,7 @@ export function shown({ result, back, state, said, login, read }) {
   }
   const { fingerprint, plan, full } = opened;
   const why = planted(plan, session, said, state.model);
-  if (why) return none(`**The plan was refused.** It came back with ${why}. Write the goal again in a new issue.`, null);
+  if (why) return none(`**The plan was refused.** It came back with ${why}. To start afresh, answer \`Ordewell: try again\`.`, null);
   const kept = { run: state.job, fingerprint, said };
   if (code === '3' || plan.awaitsAnswer) return comment({ ...state, state: 'asks', session: kept }, questionPage({ login, message: plan.message }));
   const cannot = impossible(plan.tasks, state.model);
