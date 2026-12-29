@@ -13,6 +13,11 @@
 
 ### Changed
 
+- **Subplanners are on by default.** Your planner may hand a large part of the work
+  to a planner of its own. That can use many tokens, so each one stops and asks
+  you at 200M tokens, and Ordewell tells you once if you use an agent that may be
+  billed per token. If you had turned them off, they stay off. To turn
+  them off, use Settings (#968).
 - **Ordewell asks before opening another session stops the run you are in**, or
   loses the answer its planner is writing (#926).
 - **The limit for subplanners is now one for each**, not one for all of them

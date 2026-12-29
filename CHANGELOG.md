@@ -27,6 +27,11 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ### Changed
 
+- **Subplanners are on by default.** Your planner may hand a large part of the work
+  to a planner of its own. That can use many tokens, so each one stops and asks
+  you at 200M tokens, and Ordewell tells you once if you use an agent that may be
+  billed per token. If you had turned them off, they stay off. To turn
+  them off, use Settings or `ordewell delegation off` (#968).
 - **The limit for subplanners is now one for each**, not one for all of them
   together. When a subplanner reaches it, its work is saved and Ordewell asks
   you: **Continue** gives it the same amount again, **Stop here** lets it report
