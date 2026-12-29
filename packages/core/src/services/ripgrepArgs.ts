@@ -19,6 +19,13 @@ import { GrepOptions, SEARCH_EXCLUSIONS, type ToolOutcome } from '../interfaces/
 /** Ordering is part of the result quality: with a hard cap, what you drop matters. */
 const SORT_BY_RECENCY = ['--sortr', 'modified'];
 
+/**
+ * The user's own ripgrep settings (`RIPGREP_CONFIG_PATH`) are for their
+ * terminal: `--max-columns` drops the text of a long match, `--smart-case` and
+ * `--glob` change what is found, and the model reads the answer as whole.
+ */
+const NO_USER_CONFIG = '--no-config';
+
 function exclusionArgs(): string[] {
   return SEARCH_EXCLUSIONS.flatMap((dir) => ['--glob', `!**/${dir}/**`]);
 }
@@ -50,7 +57,7 @@ export function buildGrepArgs(pattern: string, opts: GrepOptions, root: string):
   // ripgrep applies `--glob` in order with last-wins, so the include must come
   // before the exclusions — otherwise `--glob '*.ts'` would override the
   // `!**/node_modules/**` negations and search build output.
-  const args = ['--no-heading', '--color', 'never', ...SORT_BY_RECENCY];
+  const args = [NO_USER_CONFIG, '--no-heading', '--color', 'never', ...SORT_BY_RECENCY];
   if (opts.include) args.push('--glob', rgGlob(opts.include));
   args.push(...exclusionArgs());
 
@@ -79,7 +86,7 @@ export function buildGrepArgs(pattern: string, opts: GrepOptions, root: string):
 export function buildGlobArgs(pattern: string, root: string): string[] {
   // Include before exclusions: ripgrep's `--glob` is last-wins, so the include
   // must precede the negations or it would override them.
-  return ['--files', ...SORT_BY_RECENCY, '--glob', rgGlob(pattern), ...exclusionArgs(), '--', root];
+  return [NO_USER_CONFIG, '--files', ...SORT_BY_RECENCY, '--glob', rgGlob(pattern), ...exclusionArgs(), '--', root];
 }
 
 /**

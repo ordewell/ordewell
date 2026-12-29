@@ -1,4 +1,4 @@
-import { DISCONNECT_NOTE, describeHolder } from '@ordewell/core';
+import { DISCONNECT_NOTE } from '@ordewell/core';
 import { endpointUrlProblem, isApiProvider, noModelListMessage, overrideNeedsConfirmation, runnerHasNoModelList } from '@ordewell/core';
 import { bodyRows, explainScrollMax, helpScrollMax, recordScrollMax } from '../layout';
 import { findTask, refFor, visibleItems, type PickerItem, type PickerState, type TuiState } from '../state';
@@ -17,6 +17,7 @@ import { stopAnswered } from './children';
 import { chooseAnswer, chooseEscalation, confirmedAnswer, noteEntered } from './inbox';
 import { handleStepperKey } from './stepper';
 import { accountHomePrompt, addAccount, chooseAccountAction, chooseAccountRow } from './accounts';
+import { deleteSessionQuestion } from '../../utils/sessionDelete';
 
 export function handleOverlayKey(state: TuiState, overlay: NonNullable<TuiState['overlay']>, key: Key): Step {
   if (overlay.kind === 'help' || overlay.kind === 'record') return handleSheetKey(state, overlay, key);
@@ -397,25 +398,15 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
 
 /** The question before a saved session is deleted, for a row picked off the list and for a short id typed. */
 export function askDeleteSession(state: TuiState, sessionId: string, quote: string, discardUnmerged?: true): Step {
-  const session = state.sessions.find((s) => s.id === sessionId);
-  // The daemon refuses to delete a run another process has at work (ADR-0049 L8), so there is nothing to ask.
-  const elsewhere = session?.run !== undefined ? session.heldBy : undefined;
-  if (elsewhere) return step(say(state, 'error', `Session ${sessionId.slice(-8)} is running in ${describeHolder(elsewhere)}. Stop it there first, then delete it.`));
-  // Two sessions can share a goal, so the question names the short id that
-  // `ordewell status` prints; a running one or an answering planner says
-  // deleting stops it.
-  const running = session?.run !== undefined;
-  const planning = session?.planner !== undefined;
+  const question = deleteSessionQuestion(sessionId, state.sessions.find((s) => s.id === sessionId));
+  if ('refusal' in question) return step(say(state, 'error', question.refusal));
+  // Two sessions can share a goal, so the question names the short id that `ordewell status` prints.
   return step({
     ...state,
     overlay: {
       kind: 'confirm',
       title: `Delete session ${sessionId.slice(-8)}?`,
-      message: running
-        ? 'It is running now. Deleting stops the run and removes its plan and conversation for good.'
-        : planning
-          ? 'The planner is answering now. Deleting stops it and removes its plan and conversation for good.'
-          : 'Its plan and conversation are removed for good.',
+      message: question.message,
       quote,
       action: { kind: 'delete-session', sessionId, ...(discardUnmerged ? { discardUnmerged } : {}) },
     },

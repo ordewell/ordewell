@@ -723,6 +723,7 @@ export interface TuiState {
   pickedRunners: PickedRunners | null;
   /** How many tasks run at once in a run, as the daemon reports it. */
   maxParallel: number;
+  traces?: import('@ordewell/core').TraceSettings;
   configuredProviders: AiProvider[];
   /**
    * Custom's endpoint as this terminal last set or loaded it, empty while none:
@@ -1100,6 +1101,7 @@ export const STATE_SCOPE = {
   pickedPlanner: 'session',
   pickedRunners: 'session',
   maxParallel: 'workspace',
+  traces: 'workspace',
   configuredProviders: 'workspace',
   customEndpoint: 'workspace',
   allowlist: 'workspace',

@@ -1,4 +1,4 @@
-import { DaemonRefusal, REMOTE_ACCESS_REFUSAL, REMOTE_ACCESS_WORDS, RUNNER_MARKER_VARIABLE, globalEnvFile, groupTypedCode, lastSeenWords, remoteAccessWords, type PairPhoneResponse, type PairedPhoneEntry, type PhonesResponse } from '@ordewell/core';
+import { DaemonRefusal, IPHONE_APP_URL, REMOTE_ACCESS_REFUSAL, REMOTE_ACCESS_WORDS, RUNNER_MARKER_VARIABLE, globalEnvFile, groupTypedCode, lastSeenWords, remoteAccessWords, type PairPhoneResponse, type PairedPhoneEntry, type PhonesResponse } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { DEFAULT_PORT, resolvePort } from '../daemon';
 import { terminalQr, terminalQrColumns } from '../terminalQr';
@@ -253,6 +253,7 @@ async function typedLines(api: ApiClient, id: string): Promise<string[]> {
 /** The code to scan, or its text alone. Answers how many lines of the screen it takes, if it was drawn. */
 function showScan(uri: string, terminal: { columns: number; rows: number } | undefined): number | undefined {
   const code = terminal && terminalQr(uri, terminal.columns);
+  console.log(`\nGet the iPhone app: ${IPHONE_APP_URL}`);
   console.log(`\nIn Ordewell on your iPhone, choose Pair a computer. ${code ? 'Scan the code or paste this' : 'Paste this'}:\n`);
   // On a line of its own and unbroken, however the terminal wraps it: that is how it is copied whole.
   console.log(`${uri}\n`);

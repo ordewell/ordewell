@@ -135,6 +135,14 @@ describe('ordewell pair', () => {
     expect(seconds()).toBe(5);
   });
 
+  it('says where to get the app, once, before it asks for it', async () => {
+    await world({ 1: { phones: [NEW] } }).run();
+    const lines = text().split('\n');
+    const get = 'Get the iPhone app: https://apps.apple.com/app/id6852482132';
+    expect(lines.filter((line) => line.includes(get))).toEqual([get]);
+    expect(lines.indexOf(get)).toBeLessThan(lines.findIndex((line) => line.startsWith('In Ordewell on your iPhone')));
+  });
+
   it('shows the code to type under the one to scan, in plain ASCII, with the relay the app has to be told', async () => {
     const { run, api } = world({ 1: { phones: [NEW] } });
     await run();

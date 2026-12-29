@@ -1,0 +1,6 @@
+- If the connection drops while you send a message, your words are kept. If they did not reach your computer, they are back in the message box when you open the session again.
+- Running sessions still show as running while the app reconnects, and the list no longer gets stuck on "Connecting".
+- While the connection to your computer is down, a notification now shows even if you have its session open.
+- If the app never asked you about notifications, it now offers them once.
+- The Face ID and Touch ID lock is more reliable.
+- The Plan is tidier: the total cost moved to the usage details in the chat.

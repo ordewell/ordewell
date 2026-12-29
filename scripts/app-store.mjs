@@ -3,9 +3,13 @@
 //
 //   node scripts/app-store.mjs --check     only looks at ios/store: limits, words and pictures. No key, no network
 //   node scripts/app-store.mjs             shows how App Store Connect differs from ios/store. Changes nothing
+//   node scripts/app-store.mjs --new-version
+//                                          opens the next version, numbered as package.json is. Submits nothing
 //   node scripts/app-store.mjs --upload    makes App Store Connect the same as ios/store. Submits nothing
 //   node scripts/app-store.mjs --submit-for-review --build <number>
 //                                          sends that build with the page to App Review, to be released by hand
+//
+// --release-after-approval, beside any of the last three, has Apple release the version once it is approved.
 //
 // It signs in with a team key of the role App Manager, never the Admin key that
 // signs builds: ORDEWELL_APP_STORE_KEY_FILE is the path of its .p8 file, kept
@@ -30,6 +34,7 @@ const TEXTS = [
   { file: 'subtitle.txt', on: 'appInfoLocalization', field: 'subtitle', most: 30 },
   { file: 'privacy-url.txt', on: 'appInfoLocalization', field: 'privacyPolicyUrl', url: true },
   { file: 'promotional-text.txt', on: 'versionLocalization', field: 'promotionalText', most: 170 },
+  { file: 'whats-new.txt', on: 'versionLocalization', field: 'whatsNew', most: 4000 },
   { file: 'description.txt', on: 'versionLocalization', field: 'description', most: 4000 },
   { file: 'keywords.txt', on: 'versionLocalization', field: 'keywords', most: 100, bytes: true },
   { file: 'support-url.txt', on: 'versionLocalization', field: 'supportUrl', url: true },
@@ -177,20 +182,57 @@ function related(relationships) {
 // READY_FOR_REVIEW is in a submission that was begun and not sent.
 const EDITABLE = ['PREPARE_FOR_SUBMISSION', 'READY_FOR_REVIEW', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY'];
 const UNDER_REVIEW = ['WAITING_FOR_REVIEW', 'IN_REVIEW'];
+const RELEASED = ['READY_FOR_DISTRIBUTION', 'REPLACED_WITH_NEW_VERSION'];
 
-/** What App Store Connect holds of the page now. */
-async function readStore(api) {
+/** The app's versions: the one that can be edited, if any, and those people have had. */
+async function readVersions(api) {
   // The filter also finds ids that only begin so.
   const app = (await api.all(`/v1/apps?filter[bundleId]=${BUNDLE}`)).data.find(({ attributes }) => attributes.bundleId === BUNDLE);
   if (!app) throw new Stop(`App Store Connect has no app ${BUNDLE} that this key may see. The owner makes the app record on the website first.`);
   const versions = (await api.all(`/v1/apps/${app.id}/appStoreVersions?filter[platform]=IOS`)).data;
   const version = versions.find(({ attributes }) => EDITABLE.includes(attributes.appVersionState));
-  if (!version) {
-    const waits = versions.find(({ attributes }) => UNDER_REVIEW.includes(attributes.appVersionState));
-    throw new Stop(waits
-      ? `Version ${waits.attributes.versionString} is with App Review (${waits.attributes.appVersionState}), so its page cannot be changed now.`
-      : 'App Store Connect has no iOS version that can be edited. Add one on the website first.');
+  const released = versions.filter(({ attributes }) => RELEASED.includes(attributes.appVersionState));
+  const waits = versions.find((one) => !released.includes(one) && one !== version);
+  if (!version && waits) {
+    const { versionString, appVersionState } = waits.attributes;
+    throw new Stop(UNDER_REVIEW.includes(appVersionState)
+      ? `Version ${versionString} is with App Review (${appVersionState}), so its page cannot be changed now.`
+      : `Version ${versionString} is not released yet (${appVersionState}). The next one can be opened after that.`);
   }
+  return { app, version, released };
+}
+
+/** Below zero when `one` is the lower version. By number: 0.9.0 is before 0.10.0, and 1.0 is 1.0.0. */
+function compareVersions(one, other) {
+  const [a, b] = [one, other].map((version) => version.split('.').map(Number));
+  for (let at = 0; at < Math.max(a.length, b.length); at++) if ((a[at] ?? 0) !== (b[at] ?? 0)) return (a[at] ?? 0) - (b[at] ?? 0);
+  return 0;
+}
+
+function refuseUnlessHigher(versionString, released) {
+  const last = released.map(({ attributes }) => attributes.versionString).sort(compareVersions).at(-1);
+  if (last !== undefined && compareVersions(versionString, last) <= 0) throw new Stop(`Version ${versionString} is not higher than ${last}, which is in the App Store.`);
+}
+
+/** Opens the next version. Apple fills it with the last one's page. */
+async function openVersion(api, root, releaseType, say) {
+  const { version: versionString } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  if (!/^\d+\.\d+\.\d+$/.test(versionString)) throw new Stop(`package.json's version, ${versionString}, is not one Apple takes: X.Y.Z.`);
+  const { app, version, released } = await readVersions(api);
+  refuseUnlessHigher(versionString, released);
+  if (version && version.attributes.versionString !== versionString) throw new Stop(`Version ${version.attributes.versionString} is open already, and Apple takes one at a time. Go on with --upload: the submission gives it the number of its build.`);
+  if (version) {
+    say(`Version ${versionString} is open already. Nothing was changed.`);
+    return;
+  }
+  await api.post('appStoreVersions', { platform: 'IOS', versionString, releaseType }, { app: ['apps', app.id] });
+  say(`Version ${versionString} is open. Nothing was submitted: --upload fills in its page.`);
+}
+
+/** What App Store Connect holds of the page now. */
+async function readStore(api) {
+  const { app, version, released } = await readVersions(api);
+  if (!version) throw new Stop('App Store Connect has no iOS version that can be edited. --new-version opens the next one.');
   const infos = (await api.all(`/v1/apps/${app.id}/appInfos?include=primaryCategory,secondaryCategory,ageRatingDeclaration`));
   const info = infos.data.find(({ attributes }) => EDITABLE.includes(attributes.state ?? attributes.appStoreState));
   if (!info) throw new Stop('App Store Connect lets no app information be edited now.');
@@ -208,7 +250,7 @@ async function readStore(api) {
   const placements = await api.all(`/v1/appStoreVersionLocalizations/${versionLocalization.id}/placements?filter[placementType]=APP_SCREENSHOT&sort=placementGroupPosition&include=image&limit=200`);
   const images = new Map(placements.included.map(({ id, attributes }) => [id, attributes]));
   const pictures = placements.data.map(({ id, attributes, relationships }) => ({ id, group: attributes.placementGroup, fileName: images.get(relationships?.image?.data?.id)?.fileName }));
-  return { app, version, info, appInfoLocalization, versionLocalization, review, ageRating, pictures };
+  return { app, version, released, info, appInfoLocalization, versionLocalization, review, ageRating, pictures };
 }
 
 /** The places on the page that take a picture of each set's size, from Apple's own catalogue. */
@@ -230,7 +272,7 @@ async function placesFor(api, sets) {
 }
 
 /** Each thing that differs: what it is, both sides of it, and how it is made the same. */
-async function differences(api, page, store) {
+async function differences(api, page, store, releaseType) {
   const found = [];
   const put = {
     app: { now: store.app.attributes, set: (fields) => api.patch('apps', store.app.id, fields) },
@@ -249,7 +291,7 @@ async function differences(api, page, store) {
   };
   const wanted = [
     ...page.texts.map(({ on, field, value, file }) => ({ on, field, value, what: file })),
-    { on: 'version', field: 'releaseType', value: 'MANUAL', what: 'released by hand' },
+    { on: 'version', field: 'releaseType', value: releaseType, what: releaseType === 'MANUAL' ? 'released by hand' : 'released after approval' },
     { on: 'review', field: 'demoAccountRequired', value: false, what: 'a sign-in for App Review' },
     ...Object.entries(page.ageRating).map(([field, value]) => ({ on: 'ageRating', field, value, what: `age-rating.json ${field}` })),
   ];
@@ -328,7 +370,7 @@ async function library(api, app) {
 }
 
 /** Sends the version to App Review with `number`'s build. Everything that can refuse does so before the first change. */
-async function submit(api, store, number, say) {
+async function submit(api, page, store, number, say) {
   const missing = ['contactFirstName', 'contactLastName', 'contactPhone', 'contactEmail'].filter((field) => !store.review?.attributes[field]);
   if (missing.length > 0) throw new Stop(`App Review has no one to ask: fill in ${missing.join(', ')} under App Review Information on the website.`);
   const open = (await api.all(`/v1/reviewSubmissions?filter[app]=${store.app.id}&filter[platform]=IOS`)).data.filter(({ attributes }) => !['COMPLETE', 'CANCELING', 'COMPLETING'].includes(attributes.state));
@@ -340,6 +382,11 @@ async function submit(api, store, number, say) {
   if (build.attributes.processingState !== 'VALID' || build.attributes.expired) throw new Stop(`Build ${number} cannot be submitted: it is ${build.attributes.expired ? 'expired' : build.attributes.processingState}.`);
   const versionString = builds.included.find(({ type, id }) => type === 'preReleaseVersions' && id === build.relationships.preReleaseVersion?.data?.id)?.attributes.version;
   if (!versionString) throw new Stop(`App Store Connect does not say which version build ${number} is of.`);
+  refuseUnlessHigher(versionString, store.released);
+  const live = store.released.find(({ attributes }) => attributes.appVersionState === 'READY_FOR_DISTRIBUTION');
+  const told = live && (await api.all(`/v1/appStoreVersions/${live.id}/appStoreVersionLocalizations`)).data.find(({ attributes }) => attributes.locale === LOCALE)?.attributes.whatsNew;
+  // Easily forgotten, and Apple would take it.
+  if (told && told.trimEnd() === page.texts.find(({ field }) => field === 'whatsNew').value) throw new Stop(`whats-new.txt still says what version ${live.attributes.versionString} said. Write what is new since then, and --upload it.`);
 
   if (store.version.attributes.versionString !== versionString) await api.patch('appStoreVersions', store.version.id, { versionString });
   await api.link(`/v1/appStoreVersions/${store.version.id}/relationships/build`, 'builds', build.id);
@@ -349,24 +396,26 @@ async function submit(api, store, number, say) {
   if (items.some(({ relationships }) => relationships?.appStoreVersion?.data?.id !== store.version.id)) throw new Stop('An unsent submission holds something else than this version. Look at it on the website first.');
   if (items.length === 0) await api.post('reviewSubmissionItems', undefined, { reviewSubmission: ['reviewSubmissions', submission.id], appStoreVersion: ['appStoreVersions', store.version.id] });
   await api.patch('reviewSubmissions', submission.id, { submitted: true });
-  say(`Version ${versionString}, build ${number}, is with App Review. When it is approved it waits for you: release it on the website.`);
+  say(`Version ${versionString}, build ${number}, is with App Review. ${store.version.attributes.releaseType === 'AFTER_APPROVAL' ? 'When it is approved, Apple releases it.' : 'When it is approved it waits for you: release it on the website.'}`);
 }
 
 function readArguments(args) {
-  const does = args.filter((arg) => ['--check', '--upload', '--submit-for-review'].includes(arg));
+  const does = args.filter((arg) => ['--check', '--new-version', '--upload', '--submit-for-review'].includes(arg));
+  const itself = args.includes('--release-after-approval');
   const at = args.indexOf('--build');
   const build = at < 0 ? undefined : args[at + 1];
-  const rest = args.filter((arg, index) => !does.includes(arg) && index !== at && (at < 0 || index !== at + 1));
-  if (rest.length > 0) throw new Stop(`I do not know ${rest.join(' ')}. There is --check, --upload, and --submit-for-review --build <number>.`);
+  const rest = args.filter((arg, index) => !does.includes(arg) && arg !== '--release-after-approval' && index !== at && (at < 0 || index !== at + 1));
+  if (rest.length > 0) throw new Stop(`I do not know ${rest.join(' ')}. There is --check, --new-version, --upload, --submit-for-review --build <number>, and --release-after-approval beside them.`);
   if (does.length > 1) throw new Stop(`One at a time: ${does.join(' or ')}.`);
   if ((does[0] === '--submit-for-review') !== (at >= 0) || (at >= 0 && !/^\d+(\.\d+){0,2}$/.test(build ?? ''))) throw new Stop('A submission names its build: --submit-for-review --build 20261225.173015');
-  return { does: does[0], build };
+  if (itself && does[0] === '--check') throw new Stop('--check looks at ios/store alone, which does not say how a version is released.');
+  return { does: does[0], build, releaseType: itself ? 'AFTER_APPROVAL' : 'MANUAL' };
 }
 
 /** Answers the exit code: 0, or 1 when it stopped or, with no flag, when the two differ. */
 export async function main({ args, env, root, fetch = globalThis.fetch, say = console.log, wait = (ms) => new Promise((done) => { setTimeout(done, ms); }) }) {
   try {
-    const { does, build } = readArguments(args);
+    const { does, build, releaseType } = readArguments(args);
     const page = readPage(root);
     if (page.problems.length > 0) throw new Stop(`ios/store is not ready:\n${page.problems.map((problem) => `  ${problem}`).join('\n')}`);
     if (does === '--check') {
@@ -374,12 +423,16 @@ export async function main({ args, env, root, fetch = globalThis.fetch, say = co
       return 0;
     }
     const api = client(readKey(env, root), fetch);
+    if (does === '--new-version') {
+      await openVersion(api, root, releaseType, say);
+      return 0;
+    }
     const store = await readStore(api);
-    const found = await differences(api, page, store);
+    const found = await differences(api, page, store, releaseType);
     for (const { lines } of found) say(lines.join('\n'));
     if (does === '--submit-for-review') {
-      if (found.length > 0) throw new Stop('Nothing was submitted: App Store Connect does not hold the page of ios/store. Run --upload first.');
-      await submit(api, store, build, say);
+      if (found.length > 0) throw new Stop('Nothing was submitted: App Store Connect does not hold the page of ios/store. Run --upload first, with --release-after-approval on both or on neither.');
+      await submit(api, page, store, build, say);
       return 0;
     }
     if (found.length === 0) {
@@ -393,7 +446,7 @@ export async function main({ args, env, root, fetch = globalThis.fetch, say = co
     const uploaded = await library(api, store.app);
     for (const { make } of found) await make({ fetch, wait, uploaded });
     // Read again, so what is said here is what Apple has.
-    const left = await differences(api, page, await readStore(api));
+    const left = await differences(api, page, await readStore(api), releaseType);
     if (left.length > 0) throw new Stop(`Uploaded, but App Store Connect still differs in:\n${left.flatMap(({ lines }) => lines).join('\n')}`);
     say('Uploaded. App Store Connect holds the same page as ios/store. Nothing was submitted.');
     return 0;

@@ -41,6 +41,7 @@
 | 데스크톱 앱 | [macOS, Windows, Linux용 다운로드](https://ordewell.ai/download) |
 | 터미널 | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS 및 Linux. Windows에서는 [npm 사용](#터미널-앱-설치)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| iPhone | [App Store](https://apps.apple.com/app/id6852482132): 내 컴퓨터의 에이전트를 확인하고 지시합니다 |
 
 **필요한 것:** 이미 쓰고 있는 코딩 에이전트(Claude Code나 Codex 등)를 설치하고 로그인한 상태, 또는 제공업체 API 키. Ordewell 계정이나 키는 필요 없습니다.
 

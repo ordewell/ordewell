@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert, KeyRound, LogIn, RotateCw } from 'lucide-react';
 import {
-  AUTONOMY, AUTORUN_HINT, Button, EmptyState, Icon, LoadingState, MERGE_AT_GATES_LABEL, PLANNER_HINT, retriesHint, RUNNERS_HINT, SUPERVISOR_LEVELS,
+  AUTONOMY, AUTORUN_HINT, Button, EmptyState, Icon, LoadingState, MERGE_AT_GATES_LABEL, PLANNER_HINT, retriesHint, RUNNERS_HINT, SUPERVISOR_LEVELS, TracePath,
 } from '@ordewell/ui/design';
 import type { DiscoveredModel, SettingsResponse, SupervisorLevel } from '@ordewell/core';
 import type { PlannerBackend } from '@ordewell/ui/protocol';
 import {
-  AGENT_DEFAULT_MODEL, describeSignInWays, isProviderRunner, runnerEntryReadiness, setsUpKey, signInAction, signInOfVerdict,
+  TRACE_DEFAULTS, TRACE_LABEL, traceEnv, AGENT_DEFAULT_MODEL, describeSignInWays, isProviderRunner, runnerEntryReadiness, setsUpKey, signInAction, signInOfVerdict,
   MAX_LOG_CLEANUP_DAYS, MIN_LOG_CLEANUP_DAYS, parallelHint, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TRIM_AFTER_DAYS,
   SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, TERMINAL_UI_SIGN_IN, type RunnerSignIn,
   describeRefusedPlannerModel, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, plannerModels, typedPlannerModelId,
@@ -431,7 +431,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
           <h3 id="settings-run">Run</h3>
           <RestoreRunDefaults
             disabled={busy || atRunDefaults(settings)}
-            onRestore={() => update(runDefaultsChange())}
+            onRestore={() => update(runDefaultsChange(settings.traces))}
           />
         </div>
         <Pills
@@ -480,6 +480,15 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
           hint={(n) => parallelHint(n, settings.delegationOffered === true)}
           onCommit={(maxParallel) => { void update({ env: { ORDEWELL_MAX_PARALLEL: String(maxParallel) } }); }}
         />
+        {settings.traces && <Toggle label={TRACE_LABEL} checked={settings.traces.enabled} disabled={busy}
+          onChange={(enabled) => { void update({ env: traceEnv({ enabled }) }); }} />}
+        {settings.traces?.enabled && <>
+          <NumberField label="Port" value={settings.traces.port} min={1} max={65535} emptyDefault={TRACE_DEFAULTS.port}
+            busy={busy} hint={() => 'Receiver on 127.0.0.1'} onCommit={(port) => { void update({ env: traceEnv({ port }) }); }} />
+          <div className="settings-field">
+            <TracePath value={settings.traces.path} disabled={busy} onChange={(path) => { void update({ env: traceEnv({ path }) }); }} />
+          </div>
+        </>}
       </section>
 
       <Phones host={machine} />
