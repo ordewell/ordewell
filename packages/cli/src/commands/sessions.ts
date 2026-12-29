@@ -4,6 +4,7 @@ import { ApiClient } from '../apiClient';
 import { sessionAgeWords, sessionGoalPreview, sessionStatusWord } from '../utils/output';
 import { deleteSessionQuestion, resolveDeleteId, SESSION_PREFIX } from '../utils/sessionDelete';
 import { handleSessionsRestore, RESTORE_USAGE } from './sessionRestore';
+import { handleSessionsFingerprint, handleSessionsTakeOver, TAKE_OVER_USAGE } from './sessionTakeOver';
 import { askYesNo, fail, listedStatusWord } from './shared';
 
 /** Where a test stands in for the person: whether one is at the keyboard, and their answer. */
@@ -12,7 +13,7 @@ export interface SessionsIo {
   confirm?: (question: string) => Promise<boolean>;
 }
 
-const USAGE = `Usage: ordewell sessions list|load <id>|delete <id> [--discard-unmerged] [--workspace /path] [--json]\n       ${RESTORE_USAGE.replace(/^Usage: /, '')}`;
+const USAGE = `Usage: ordewell sessions list|load <id>|delete <id> [--discard-unmerged] [--workspace /path] [--json]\n       ${RESTORE_USAGE.replace(/^Usage: /, '')}\n       ${TAKE_OVER_USAGE}`;
 
 /**
  * Named sessions come straight from core's sessionStore (via `/api/sessions`);
@@ -23,6 +24,8 @@ export async function handleSessions(subArgs: string[], injectedApi?: ApiClient,
   const [action, identifier] = positionals(subArgs);
   // On the files themselves, with this machine's key: no daemon to start, and none may hold the session.
   if (action === 'restore') return handleSessionsRestore(subArgs);
+  if (action === 'fingerprint') return handleSessionsFingerprint(subArgs);
+  if (action === 'take-over') return handleSessionsTakeOver(subArgs);
   const workspace = workspaceOf(subArgs);
   const asJson = hasFlag(subArgs, '--json');
 

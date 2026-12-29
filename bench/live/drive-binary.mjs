@@ -34,7 +34,10 @@
  *      - mock/goal-build commits a 3-task plan without asking anything
  *      and `status --json` shows the daemon holds both sessions with those tasks
  *   4. `<bin> stop --server --port N` stops it and the port is free again
- *   5. `<bin> demo`, in a pseudo-terminal from `script` (not on Windows, which
+ *   5. the session planned in step 3a is taken over in a second home and workspace,
+ *      as on another machine: a changed file is refused, naming what changed, and the
+ *      approved one opens in that home's own daemon with its conversation
+ *   6. `<bin> demo`, in a pseudo-terminal from `script` (not on Windows, which
  *      has no binary), plays the scripted run to the end and leaves nothing
  *
  * The daemon, the mock and the temp folder are cleaned up on every path.
@@ -277,6 +280,43 @@ async function main() {
     pass(s.summary);
   }
 
+  async function takeOver() {
+    const other = { home: path.join(root, 'home-2'), workspace: path.join(root, 'workspace-2') };
+    for (const dir of Object.values(other)) fs.mkdirSync(dir);
+    const otherPort = String(await freePortApart([mockPort, daemonPort]));
+    const there = (args, opts = {}) => run(bin, args, {
+      ...opts, cwd: other.workspace, env: { ...env, HOME: other.home, ...(WIN ? { USERPROFILE: other.home, APPDATA: path.join(other.home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(other.home, 'AppData', 'Local') } : {}) },
+    });
+    const sessions = path.join(workspace, '.ordewell', 'sessions');
+    const planned = fs.readdirSync(sessions).filter((name) => name.endsWith('.json')).map((name) => path.join(sessions, name))
+      .find((file) => JSON.parse(fs.readFileSync(file, 'utf8')).meta.goal === scenarios[0].goal);
+    if (!planned) fail('no saved session of step 3a to take over');
+    const saved = JSON.parse(fs.readFileSync(planned, 'utf8'));
+    const { id } = saved.meta;
+
+    const printed = await ordewell(['sessions', 'fingerprint', id, '--json', '--workspace', workspace], { timeoutMs: 30_000 });
+    if (printed.code !== 0) fail(describe('`sessions fingerprint`', printed));
+    const { fingerprint } = JSON.parse(printed.stdout);
+    const parts = path.join(root, 'approved-parts.json');
+    fs.writeFileSync(parts, printed.stdout);
+
+    const changed = path.join(root, 'changed.json');
+    fs.writeFileSync(changed, JSON.stringify({ ...saved, plan: { ...saved.plan, tasks: saved.plan.tasks.map((task, i) => (i === 1 ? { ...task, description: `${task.description}\u200b` } : task)) } }));
+    const refused = await there(['sessions', 'take-over', changed, '--approved', fingerprint, '--parts', parts, '--workspace', other.workspace], { timeoutMs: 30_000 });
+    if (refused.code !== 1 || !/not the plan that was approved/.test(refused.stderr) || !/#2 \S+: description changed/.test(refused.stderr)) fail(describe('`sessions take-over` of a changed file', refused));
+    if (fs.existsSync(path.join(other.workspace, '.ordewell', 'sessions'))) fail('a refused take-over wrote into the workspace');
+
+    const taken = await there(['sessions', 'take-over', planned, '--approved', fingerprint, '--workspace', other.workspace], { timeoutMs: 30_000 });
+    if (taken.code !== 0) fail(describe('`sessions take-over`', taken));
+    cleanups.push(() => there(['stop', '--server', '--port', otherPort], { timeoutMs: 30_000 }));
+    const opened = await there(['status', '--session-id', id, '--json', '--workspace', other.workspace, '--port', otherPort], { timeoutMs: 60_000 });
+    if (opened.code !== 0) fail(describe('`status` on the other machine', opened));
+    for (const { content } of saved.plan.conversationHistory) {
+      if (!opened.stdout.includes(JSON.stringify(content))) fail(`the session opened without ${JSON.stringify(content)}\n${describe('`status --json`', opened)}`);
+    }
+    pass('a second home refuses a changed plan and names what changed, and opens the approved one with its conversation');
+  }
+
   // 4. stop
   where = '4';
   const stopped = await ordewell(['stop', '--server', '--port', String(daemonPort)], { timeoutMs: 30_000 });
@@ -285,9 +325,13 @@ async function main() {
   await until(`port ${daemonPort} to be free`, 15_000, () => portFree(daemonPort));
   pass(`daemon stopped, port ${daemonPort} is free`);
 
-  // 5. demo: it plays only to a terminal, so `script` gives it one (ADR-0079).
-  // Its check runs the tests in the binary's own process, with no node to spawn.
+  // 5. the plan goes to another machine: a home of its own, so another seal key, and an empty workspace.
   where = '5';
+  await takeOver();
+
+  // 6. demo: it plays only to a terminal, so `script` gives it one (ADR-0079).
+  // Its check runs the tests in the binary's own process, with no node to spawn.
+  where = '6';
   if (WIN) return; // no Windows binary is built
   const script = findOnPath('script', originalDirs);
   if (!script) fail('`script` is not on PATH to give `demo` a terminal');
