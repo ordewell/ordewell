@@ -1,6 +1,6 @@
 import { useCallback, useId, type ReactNode } from 'react';
 import type { Escalation, EscalationOption } from '@ordewell/core';
-import { onPerson, waitWords } from '@ordewell/core/plan-utils';
+import { EMPTY_RUN, onPerson, waitWords } from '@ordewell/core/plan-utils';
 import { Advice, escalationOrigin, GuideDetails, isRecommended, taskLabel, useAnswersInFlight, useRefusalTold, useWaitAnswers, WITH_PLANNER, type Refusal, type RefusalPlace, type RefusalsTold } from '@ordewell/ui';
 import type { EscalationAnswer } from '@ordewell/ui/protocol';
 import type { FrameApi, Unregister } from '../../frame/api';
@@ -8,8 +8,10 @@ import { PLANNER_TAB } from '../../frame/layout';
 import { useFrameState, useFrameStore } from '../../frame/store';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { useSession } from '../../session/useSession';
+import { waitingToMerge, type SessionRow } from '../../sessions';
 import { StashAndMerge } from '../changes/StashAndMerge';
-import { useStashMerging } from '../changes/mergeAll';
+import { mergeAll, useStashMerging } from '../changes/mergeAll';
+import { useSessionList } from '../plan/useSessionList';
 import { all } from '../Stub';
 import { startAttention } from './attention';
 import { showEscalation } from './escalationView';
@@ -60,6 +62,26 @@ export function kindTone(kind: Escalation['kind']): KindTone {
   }
 }
 
+/** How long an opened session's run may take to arrive before nothing more is asked: its own Merge all is on screen by then. */
+const RUN_SHOWN_MS = 10_000;
+
+/** Whether the session opened and its run is drawn, which follows on the socket: the merge's question names the branch from it. */
+function runShown(host: DaemonHost, id: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    let off: () => void = () => undefined;
+    const done = (shown: boolean): void => { clearTimeout(timer); off(); resolve(shown); };
+    const look = (): boolean => {
+      const { sessionId, held, state } = host.getSnapshot();
+      if (sessionId !== id || held) done(false);
+      else if (state.run !== EMPTY_RUN) done(true);
+      else return false;
+      return true;
+    };
+    const timer = setTimeout(() => done(false), RUN_SHOWN_MS);
+    if (!look()) off = host.subscribe(look);
+  });
+}
+
 function Refused({ refusal, place, told, onDismiss, children }: { refusal: Refusal; place: RefusalPlace; told: RefusalsTold; onDismiss: () => void; children?: ReactNode }): JSX.Element {
   const { ref, first } = useRefusalTold(refusal.key, place, told);
   return (
@@ -72,16 +94,19 @@ function Refused({ refusal, place, told, onDismiss, children }: { refusal: Refus
 }
 
 /**
- * What waits on the user (W7), from core's one derived list (ADR-0053). The
+ * What waits on the user (W7), from core's one derived list (ADR-0053), and the
+ * earlier sessions whose work is still to be merged. The
  * same component is the title bar's popover and the head of the Plan sidebar;
  * each answers inline with the same options a task's own card offers.
  */
 function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.Element {
-  const { sessionId, state, held, readOnly: heldElsewhere } = useSession(host);
+  const { sessionId, state, held, readOnly: heldElsewhere, sessionsRevision } = useSession(host);
   // The popover is drawn by the title bar, outside the body that goes inert while the daemon is away (W15), so it stops itself.
   const away = useFrameState().readOnly;
   const frame = useFrameStore();
   const readOnly = heldElsewhere || away;
+  const sessions = useSessionList(host.workspace, !away, heldElsewhere ? undefined : sessionId, JSON.stringify([sessionId, sessionsRevision]));
+  const unmerged = Array.isArray(sessions) ? waitingToMerge(sessions, sessionId) : [];
   // A Merge all beside a running Stash and merge would merge what it is merging: it waits.
   const merging = useStashMerging(host);
   const waits = (option: EscalationOption): boolean => merging && option.id === 'merge-all';
@@ -107,11 +132,18 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
     );
   };
 
-  if (escalations.length === 0 && refusals.length === 0) {
+  /** The session first, then the question any Merge all asks (ADR-0062 G8): it is asked over the run it is about. */
+  const openEarlier = async (id: string, merge: boolean): Promise<void> => {
+    frame.setOverlay(undefined);
+    await host.handle({ type: 'openSession', sessionId: id });
+    if (merge && await runShown(host, id)) await mergeAll(api, host);
+  };
+
+  if (escalations.length === 0 && refusals.length === 0 && unmerged.length === 0) {
     return <p className="frame-empty needs-empty">{heldElsewhere ? 'Another host holds this session, so its waits are not shown here.' : held ? 'Another host holds this session.' : 'Nothing needs you.'}</p>;
   }
 
-  const waiting = onPerson(escalations).length;
+  const waiting = onPerson(escalations).length + unmerged.length;
   return (
     <div className="needs-list" aria-label="Waiting on you">
       {waiting > 0 && <p className="needs-count" role="status">{waiting} {waiting === 1 ? 'item' : 'items'} waiting</p>}
@@ -202,6 +234,21 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
             </li>
           );
         })}
+        {unmerged.map((row) => {
+          const goal = row.goal || row.id;
+          return (
+            <li key={`session:${row.id}`} className="needs-item">
+              <div className="needs-item-head">
+                <span className="needs-item-title" title={goal}>{goal}</span>
+                <button type="button" className="needs-open" aria-label={`Open ${goal}`} disabled={away} onClick={() => { void openEarlier(row.id, false); }}>Open</button>
+              </div>
+              <p className="needs-reason"><span className="needs-kind" data-tone={kindTone('merge-all')}>{KIND_WORDS['merge-all']}</span>Its work is not in your branch yet.</p>
+              <span className="needs-actions">
+                <button type="button" className="needs-primary" aria-label={`Merge all: ${goal}`} disabled={away || merging} onClick={() => { void openEarlier(row.id, true); }}>Merge all</button>
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -209,6 +256,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
 
 export function register(api: FrameApi): Unregister {
   const host = daemonHost(api.workspace);
+  let listed: SessionRow[] = [];
   return all(
     api.registerSidebar({
       activity: 'sessions',
@@ -219,10 +267,10 @@ export function register(api: FrameApi): Unregister {
       // No number with only the planner's to show: a 0 would fold the section over it, and over an answer being written.
       count: () => {
         const waits = host.getSnapshot().state.run.escalations ?? [];
-        return onPerson(waits).length || (waits.length > 0 ? undefined : 0);
+        return onPerson(waits).length + waitingToMerge(listed, host.sessionId).length || (waits.length > 0 ? undefined : 0);
       },
       render: () => <NeedsYouList api={api} host={host} /> }),
     api.registerSlot({ slot: 'popover.needsYou', id: 'needs-you', render: () => <NeedsYouList api={api} host={host} /> }),
-    startAttention(api, host),
+    startAttention(api, host, { onList: (rows) => { listed = rows; } }),
   );
 }

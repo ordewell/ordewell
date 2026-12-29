@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SurfaceTask } from '@ordewell/core';
 import type { DaemonCallResult, DaemonStatus } from '../../../../shared/bridge';
 import { registerFrameCommands } from '../../../frame/commands';
 import { Frame } from '../../../frame/Frame';
@@ -389,7 +390,7 @@ describe('the restored-session banner', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'This run is not finished' })).not.toBeInTheDocument());
   });
 
-  it.each<[string, Parameters<typeof surfaceTask>[0][], boolean]>([
+  it.each<[string, Array<Partial<SurfaceTask> & { id: string }>, boolean]>([
     ['every task passed', [{ id: 't1', status: 'completed' }, { id: 't2', status: 'skipped' }], false],
     ['one failed for a reason of its own, with nothing behind it', [{ id: 't1', status: 'completed' }, { id: 't2', status: 'failed' }], false],
     ['one was cut off', [{ id: 't1', status: 'completed' }, { id: 't2', status: 'failed', verdict: { outcome: 'fail', reason: 'It was interrupted when Ordewell stopped, and nothing is running it now.', checks: [], decidedAt: '2026-11-03T09:00:00.000Z' } }], true],

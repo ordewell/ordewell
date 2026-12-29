@@ -77,7 +77,7 @@ export function sessionsRoute(pool: OrchestratorPool) {
       const sessions: SessionListResponse = await Promise.all(getSessionList(ws).map(async (meta) => {
         const connected = here ? pool.connectedTo(meta.id, ws) : [];
         // Read in the tick the saved record was, not after the disk walk: a turn that ends meanwhile saves its plan first, and the record would then lag the activity.
-        const activity = pool.listedActivity(meta.id, ws);
+        const activity = pool.listedActivity(meta.id, ws, meta);
         // Walked with the event loop free between reads, so a list of long sessions holds no other request up.
         const dataBytes = await sessionDataBytes(meta.id, ws);
         return { ...meta, ...activity, ...(connected.length > 0 ? { connected } : {}), dataBytes };

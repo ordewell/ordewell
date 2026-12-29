@@ -641,3 +641,59 @@ describe('Stash and merge in Needs you', () => {
     expect(daemon.calls('plans.isolationMerge')).toHaveLength(1);
   });
 });
+
+describe('work an earlier session left unmerged', () => {
+  const PREFLIGHT: MergePreflightResponse = { runId: 'r0', stashMessage: 'ordewell: before Merge all of r0', repos: [{ repo: '.', branch: 'main', overlap: [], otherDirty: false }] };
+  const LANDED = {
+    tasks: PLAN.tasks, runMerge: null, mergeResult: null, escalations: [],
+    handoff: { repos: [{ path: '.', integrationBranch: 'ordewell/r0/integration', baseRef: '4f2a91c0', baseBranch: 'main', landed: [] }], landed: [{ taskId: 't1', order: 1, title: 'Read the auth module' }] },
+  } as unknown as RunView;
+  const row = (id: string, goal: string, more = {}) => ({ id, goal, status: 'completed', taskCount: 1, runners: [], createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z', ...more });
+  const answers = (more: Parameters<typeof fakeDaemon>[0] = {}): Parameters<typeof fakeDaemon>[0] => ({
+    'sessions.list': ok([row('s1', 'Add SSO login'), row('s0', 'Add discount codes', { unmerged: true, needsYou: { count: 1 } })]),
+    'sessions.load': (params) => ok({ ok: true, plan: { ...PLAN, status: 'completed' }, goal: params?.id === 's0' ? 'Add discount codes' : 'Add SSO login' }),
+    'plans.mergePreflight': ok(PREFLIGHT),
+    'plans.isolationMerge': ok({ ok: true }),
+    ...more,
+  });
+  const quiet = { ...RUN, escalations: [] };
+  const sidebar = () => within(screen.getByRole('navigation', { name: 'Sessions' }));
+
+  it('is counted and listed under Needs you, and its session says so', async () => {
+    await mount(answers(), quiet);
+    expect(await sidebar().findByRole('button', { name: 'Merge all: Add discount codes' })).toBeInTheDocument();
+    expect(sidebar().getByRole('button', { name: /^Needs you \(1\)/ })).toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).getByRole('button', { name: 'Needs you, 1' })).toBeInTheDocument();
+    expect(sidebar().getByRole('button', { name: /Add discount codes.*Needs you/ })).toBeInTheDocument();
+    expect(sidebar().queryByText('Nothing needs you.')).not.toBeInTheDocument();
+  });
+
+  it('is merged only past the question every Merge all asks, in its own session', async () => {
+    const { host, daemon } = await mount(answers(), quiet);
+    { const button = await sidebar().findByRole('button', { name: 'Merge all: Add discount codes' }); await act(async () => { fireEvent.click(button); }); }
+    expect(host.sessionId).toBe('s0');
+    // Its branch is not known before its run is: nothing is asked yet.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await act(async () => { daemon.push('s0', { type: 'connected', sessionId: 's0' }, { type: 'run_snapshot', sessionId: 's0', view: LANDED, stream: 'd1', seq: 0 }); });
+    const dialog = await screen.findByRole('dialog', { name: /^Merge the isolated run into main/ });
+    expect(daemon.calls('plans.isolationMerge')).toEqual([]);
+
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Merge' })); });
+    expect(daemon.calls('plans.isolationMerge')).toEqual([[{ sessionId: 's0' }, {}]]);
+    expect(daemon.calls('workspaces.leftoverMerge')).toEqual([]);
+  });
+
+  it('opens its session, where its changes and Discard are', async () => {
+    const { host } = await mount(answers(), quiet);
+    { const button = await sidebar().findByRole('button', { name: 'Open Add discount codes' }); await act(async () => { fireEvent.click(button); }); }
+    await waitFor(() => expect(host.sessionId).toBe('s0'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('merges nothing where the session does not open', async () => {
+    const { daemon } = await mount(answers({ 'sessions.load': (params) => (params?.id === 's0' ? { ok: false, status: 500, error: 'It could not be read.' } : ok({ ok: true, plan: PLAN, goal: 'Add SSO login' })) }), quiet);
+    { const button = await sidebar().findByRole('button', { name: 'Merge all: Add discount codes' }); await act(async () => { fireEvent.click(button); }); }
+    expect(daemon.calls('plans.mergePreflight')).toEqual([]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});

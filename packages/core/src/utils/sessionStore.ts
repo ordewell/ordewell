@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import type { IsolationRun } from '../interfaces/IWorktreeIsolation';
 import type { LegacyPlanState, PlanState, ResearchLogEntry } from '../models/Task';
 import { dropInvalidPlannerSession, dropRetiredPlanFields, failInterruptedTasks, migratePlanState, migrateLoadedTasks, releaseMadeManual, settleOwedRepairs } from '../models/Task';
 import { migratePlanStateIsolation } from '../services/isolationRecord';
@@ -308,7 +309,7 @@ export function listSessions(baseDir?: string, logger: ILogger = defaultLogger):
       }
       const session = parsed as SessionData;
       if (!isSessionMeta(session.meta)) return moveAside(sessionsDir, f, 'is not a session: no usable id and creation time', logger);
-      return session.meta;
+      return holdsUnmerged(session) ? { ...session.meta, unmerged: true as const } : session.meta;
     })
     .filter((m): m is SessionMeta => m !== null)
     .reduce(newestPerId, new Map<string, SessionMeta>());
@@ -317,6 +318,14 @@ export function listSessions(baseDir?: string, logger: ILogger = defaultLogger):
     .map((meta) => (Object.hasOwn(opened, meta.id) ? { ...meta, lastOpenedAt: opened[meta.id] } : meta))
     .map((meta) => withTrimmedAt(meta, baseDir))
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+/** Whether the session's own run landed work that is not in the user's branch, read from its record alone: a list asks no git. */
+function holdsUnmerged({ meta, plan }: SessionData): boolean {
+  const run = runOf(plan) as Partial<IsolationRun> | undefined;
+  // Another session's run is that one's, and a child plan's its root's (ADR-0055 D11).
+  if (!run || run.session !== meta.id || run.stateRoot !== undefined) return false;
+  return Object.values(run.tasks ?? {}).some((record) => record.status === 'merged' && !record.inHead && Object.values(record.repos ?? {}).some((repo) => repo.changed === true));
 }
 
 function withTrimmedAt(meta: SessionMeta, baseDir: string | undefined): SessionMeta {

@@ -1095,7 +1095,8 @@ export type SessionHolder = Pick<SessionHeld['holder'], 'pid' | 'host'>;
 /**
  * A listed session: its saved record, and `run` while it is at work. No `run` means none, or a daemon that predates it.
  * `planner` is set while its planner is at work, apart from `run`, which means a live run.
- * `needsYou` is set while something in it waits on the user, live run or not.
+ * `needsYou` is set while something in it waits on the user, live run or not:
+ * for one no host holds, its run's work that is `unmerged`.
  * `connected` is the other machines on it, told only to a caller on the machine doing the work.
  * `heldBy` is the live host that has it open, when that is not this daemon.
  * `dataBytes` is what its data dir holds on disk, its logs and its children's:

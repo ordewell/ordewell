@@ -1404,6 +1404,8 @@ export class DaemonSessionHost {
   /** A blank session: nothing is created on the daemon until the first message starts the planner. */
   newSession(): void {
     this.blank();
+    // Its screen names the commit the next run starts from, which a merge in the session before it moved.
+    void this.readIsolationPreview();
   }
 
   /** `offer`: text for the composer, ahead of a kept message the session gives back: the composer takes one unsent prompt, so they go as one. */
@@ -2939,12 +2941,13 @@ export class DaemonSessionHost {
       if (isSettingsChanged(event.frame)) { this.requestSettingsReread(event.frame); return; }
       // The workspace's list or pins, changed on some surface: the Sessions list reads them again.
       if (isSessionsChanged(event.frame)) { this.update({ sessionsRevision: this.snapshot.sessionsRevision + 1 }); return; }
-      // What earlier runs left, swept or acted on from any surface: the Left over list reads it again.
+      // What earlier runs left, swept or acted on from any surface: the lists read it again, and so does the empty screen, which names the last run and the branch.
       const workspaceFrame: { type: string } = event.frame;
       if (isLeftoversSwept(workspaceFrame)) {
         const { freed, deleted } = workspaceFrame;
         const { revision, freed: before, deleted: deletedBefore } = this.snapshot.leftovers;
         this.update({ leftovers: { revision: revision + 1, freed: freed?.runs > 0 || (freed?.worktrees ?? 0) > 0 ? freed : before, deleted: deleted ?? deletedBefore } });
+        if (this.lastGoalRetry && this.fresh) { void this.readLastGoal(); void this.readIsolationPreview(); }
         return;
       }
       // Widened first: narrowing a session frame to one it never is leaves nothing to read.

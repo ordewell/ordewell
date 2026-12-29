@@ -16,6 +16,8 @@ import { showEscalatedTask } from './escalationView';
 export interface AttentionOptions {
   /** Poll interval override for tests; defaults to the shared session-list poller cadence. */
   pollMs?: number;
+  /** Hears each list read, before the count it changes is shown. */
+  onList?(rows: SessionRow[]): void;
 }
 
 /** What a task's run is doing, as the attention monitor reads it: work is at work or on its way. */
@@ -109,6 +111,7 @@ export function startAttention(api: FrameApi, host: DaemonHost, options?: Attent
     const escalationsCount = onPerson(snapshot.state.run.escalations).length;
     const rows = listSnapshot.rows;
     listed = rows;
+    options?.onList?.(rows);
 
     const nextSeen = new Map<string, number>();
     for (const row of rows) {
@@ -145,6 +148,7 @@ export function startAttention(api: FrameApi, host: DaemonHost, options?: Attent
     listSub = undefined;
     if (clearRows) {
       listed = [];
+      options?.onList?.([]);
       const snapshot = host.getSnapshot();
       syncCount(snapshot.sessionId, onPerson(snapshot.state.run.escalations).length);
     }
