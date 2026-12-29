@@ -116,6 +116,8 @@ export function containersOffered(place: DelegationPlace = placeHere(CONTAINERS_
 }
 
 export const ACT_RISK = 'Tasks it adds run too, ops tasks included, which can act on real systems unattended.';
+/** Said on a first screen while the level is Full: what a goal typed there leads to asks for no permission. */
+export const FULL_AUTONOMY = 'Autonomy is Full. Agents work without permission prompts.';
 export const AUTORUN_RISK = 'Plans start without review, ops tasks included, which can act on real systems unattended. In Full the planner may start anything, script tasks included, and nobody is asked.';
 /** Who approves and reads a subplanner's plan. {@link DELEGATION_RISK} opens with it, so a surface shows one or the other. */
 export const SUBPLANNER_CHILD = 'A subplanner plans in Act with autorun: it approves and runs its own plan, and no person reads it.';

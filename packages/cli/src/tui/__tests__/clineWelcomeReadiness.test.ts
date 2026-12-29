@@ -14,11 +14,9 @@ it('shows the same missing Cline provider key and recovery on welcome and in the
   };
   const base = initialState({ rows: 40, cols: 160, workspace: '/w', plannerKnown: true, runnersKnown: true, providersKnown: true, plannerProvider: 'cline', runners: [cline] });
   const welcome = render(base).map(stripAnsi);
-  const runners = welcome.find((line) => line.trimStart().startsWith('Runners'));
   const text = '/runners';
   const opened = reduce({ ...base, editor: { ...base.editor, text, cursor: text.length } }, { type: 'key', key: { name: 'enter' } }).state;
   if (opened.overlay?.kind !== 'picker') throw new Error('expected picker');
   expect(opened.overlay.picker.items.find((item) => item.id === 'cline')?.detail).toBe('API key needed · /login cline');
-  expect(runners).toContain('Cline (API key needed · /login cline)');
   expect(welcome.join('\n')).toContain('Cline has no provider API key Ordewell can hand it.');
 });

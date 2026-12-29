@@ -167,6 +167,17 @@ describe('GET /api/sessions: whether each session is at work now', () => {
     expect((await list())[asks.id].needsYou).toBeUndefined();
   });
 
+  it('says a session nobody holds needs the user while its run\'s work waits to be merged, and leaves one held to its host', async () => {
+    const run = { id: 'r1', session: 'session-tttt', repos: [], tasks: { t1: { taskId: 't1', order: 1, title: 'One', branch: 'b', workspace: '/w', status: 'merged', repos: { '.': { linked: [], changed: true } } } } };
+    const left = saveSession({ ...savedPlan('approved', [task('t1', 1, 'completed')]), isolation: { run, resolvers: {} } } as unknown as LegacyPlanState, 'Ship the parser', workspace, 'session-tttt');
+    expect((await list())[left.id].needsYou).toEqual({ count: 1 });
+
+    writeLease(left.id, workspace, { pid: process.ppid });
+    const elsewhere = (await list())[left.id];
+    expect(elsewhere.heldBy).toMatchObject({ pid: process.ppid });
+    expect(elsewhere.needsYou).toBeUndefined();
+  });
+
   it('says Failed for a held session whose loop check ran out of rounds', async () => {
     const check = {
       ...task('check', 1, 'failed'), loop: { body: ['fix'], maxRounds: 2 }, loopRound: 2,

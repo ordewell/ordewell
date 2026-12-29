@@ -252,12 +252,12 @@ by-hand route is no news to someone who may be signed in already.
 
 | Surface | The flag | Signing in |
 |---|---|---|
-| TUI | a red welcome line per signed-out agent, the active planner first, and the red name of every signed-out runner its Runners row shows; the selected planner's value in the Setup block is red, and so is the confirmation notice of a pick, while its agent is signed out; the planner, `/runners` and task-runner pickers list it below the choosable rows as `Signed out · /login <runner>`, choosable only where it is already the user's choice (*Picking a runner*) | `/login` for the active planner, `/login <runner>` by id or display label, `/key-set` for a key-based agent |
-| VS Code | a red dot, the status and a **Sign in** segment on every signed-out pill, planner or runner, titled with the hint (*Picking a runner*); the empty state lists one row per signed-out agent, the active planner first, each with the hint and its own action; a task that failed on a signed-out agent has **Log in** beside Retry | that pill's, row's or card's button: the agent's login, or the key entry for a key-based agent |
+| TUI | a red welcome line for the signed-out planner, or one per signed-out agent while none is ready to plan; the planner's name there is red, and so is the confirmation notice of a pick, while its agent is signed out; the planner, `/runners` and task-runner pickers list it below the choosable rows as `Signed out · /login <runner>`, choosable only where it is already the user's choice (*Picking a runner*) | `/login` for the active planner, `/login <runner>` by id or display label, `/key-set` for a key-based agent |
+| VS Code | a red dot, the status and a **Sign in** segment on every signed-out pill, planner or runner, titled with the hint (*Picking a runner*); the empty state has a row for the signed-out planner, or one per signed-out agent while none is ready to plan, each with the hint and its own action; a task that failed on a signed-out agent has **Log in** beside Retry | that pill's, row's or card's button: the agent's login, or the key entry for a key-based agent |
 | Headless CLI | `ordewell runners` prints the hint under a signed-out row, and the login under an unknown one | the agent's own command, or `ordewell key set` |
 
-The welcome's line is the hint, the planner's first, then one for every other
-signed-out agent in the runner list's order, each naming its own `/login
+The welcome's line is the hint, the planner's first, then, while none is ready,
+one for every other signed-out agent in the runner list's order, each naming its own `/login
 <runner>`. VS Code renders the login as the last segment of the pill's own
 capsule, after the name and its status, and as a button on the empty-state row, so one agent's
 fix never reads as a second control. Its Log in runs the agent's login when
@@ -266,16 +266,13 @@ agent; one whose only way in is by hand gets the hint and no button. An agent
 with no way in at all gets no line and no button, since there is nothing to
 name.
 
-Both surfaces flag every agent whose own status says signed out, not only the
-one planning, because any of them can be signed in without moving the planner.
-The TUI keeps the row in the picker, below the choosable ones and refused as a
-new pick, and flags the agent in the welcome: a red line per signed-out agent, that agent's name in
-red in the Runners row whenever the row lists it, and the Setup block's planner
-value red while it is the planner in hand. VS
-Code keeps the pill beside the others and marks it: the same action sits in the
-Settings panel's Planner and Runners blocks and as a row in the empty state, and
-none of those depends on the empty state being gone or on the pill being the
-active planner.
+Both surfaces flag every agent whose own status says signed out where agents are
+chosen, because any of them can be signed in without moving the planner. The
+first screen speaks only of one the next goal needs: an agent found on the
+machine and never asked for is no alarm there. The TUI keeps the row in the
+picker, below the choosable ones and refused as a new pick. VS Code keeps the
+pill beside the others and marks it, with the same action in the Settings
+panel's Planner and Runners blocks.
 
 ### The refusal
 
@@ -654,3 +651,4 @@ and the refresh trigger.
 - 2026-12-02 — Gemini CLI's hint asks for a paid key and a sign-in Google still serves.
 - 2026-12-02 — the ask before a turn of a planner recorded signed out moved from each host into the turn gate, so every host's turns pass it.
 - 2026-12-03 — one sign-in wait in core for every host: VS Code no longer gives up at the first failed status check, a login that ends without exiting 0 gets one last look at the status command on every host, and the outcome's words are one set (`describeSignInOutcome`).
+- 2026-12-29 — the first screen names a signed-out agent only when it is the planner, or when none is ready; the pickers and Settings still flag every one.

@@ -445,6 +445,11 @@ export interface SubplannerNoteResponse {
   show: boolean;
 }
 
+/** The line that names the `Planned-with` trailer, for the surface about to ask for a merge; absent where this computer has seen it, or the trailer is off (ADR-0030). */
+export interface TrailerNoteResponse {
+  line?: string;
+}
+
 /**
  * One runner account (ADR-0082) as the daemon lists it: a sign-in of its own
  * for one coding agent, run as the runner `runnerId` (`claude-code:work`).
@@ -1095,7 +1100,8 @@ export type SessionHolder = Pick<SessionHeld['holder'], 'pid' | 'host'>;
 /**
  * A listed session: its saved record, and `run` while it is at work. No `run` means none, or a daemon that predates it.
  * `planner` is set while its planner is at work, apart from `run`, which means a live run.
- * `needsYou` is set while something in it waits on the user, live run or not.
+ * `needsYou` is set while something in it waits on the user, live run or not:
+ * for one no host holds, its run's work that is `unmerged`.
  * `connected` is the other machines on it, told only to a caller on the machine doing the work.
  * `heldBy` is the live host that has it open, when that is not this daemon.
  * `dataBytes` is what its data dir holds on disk, its logs and its children's:
@@ -1656,6 +1662,8 @@ export interface MergePreflightRepo {
   overlap: string[];
   /** Whether other uncommitted files exist beside the overlap. */
   otherDirty: boolean;
+  /** What is checked out where that is not `branch`, null for no branch: Merge all is refused until `branch` is back. Absent where nothing is wrong, or from an older daemon. */
+  checkedOut?: string | null;
 }
 
 /** `GET /api/plans/:sessionId/isolation/merge-preflight`. */

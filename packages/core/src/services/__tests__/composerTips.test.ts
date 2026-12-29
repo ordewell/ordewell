@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { COMPOSER_TIPS, composerTip, keyTipContext, tipCycle, type ComposerTip } from '../composerTips';
+import { COMPOSER_TIPS, composerPrompt, composerTip, tipCycle, type ComposerTip } from '../composerTips';
 
-// The tips every surface may show whatever it knows; the key tip waits on a fact.
-const ALWAYS = COMPOSER_TIPS.filter((tip) => !tip.when);
+const ALWAYS = COMPOSER_TIPS;
 
 const TUI = new Set(['allowlist', 'planner', 'runners', 'settings', 'help']);
 const WEBVIEW = new Set(['allowlist', 'planner', 'settings', 'help']);
@@ -99,58 +98,26 @@ describe('composerTip', () => {
   });
 });
 
-describe('the /key-set tip', () => {
-  const KEYED = new Set([...TUI, 'key-set']);
-  const KEY_TIP = 'Tip: Add an API key with /key-set to run tasks on the built-in runner.';
-  const tipsOver = (context: Parameters<typeof composerTip>[2]): Set<string | null> =>
-    new Set(Array.from({ length: 20 }, (_, seq) => composerTip(seq, KEYED, context)));
+describe('what the empty composer says', () => {
+  const INVITATION = 'Describe what you want to build, or type / for commands';
+  const TIP = 'Tip: Use /allowlist to limit which models the planner assigns per runner.';
 
-  it('names the command and the built-in runner, as heavily as /allowlist', () => {
-    const tip = COMPOSER_TIPS.find((t) => t.command === 'key-set');
-    expect(tip?.text).toBe(KEY_TIP);
-    expect(tip?.weight).toBe(3);
+  it('invites a goal until a first run has been merged', () => {
+    for (let seq = 0; seq < 9; seq++) expect(composerPrompt(seq, TUI, {})).toBe(INVITATION);
   });
 
-  it('shows only where the surface says no provider is configured', () => {
-    expect(tipsOver({ providerKeySet: false }).has(KEY_TIP)).toBe(true);
-    expect(tipsOver({ providerKeySet: true }).has(KEY_TIP)).toBe(false);
-    // A surface that does not say is not told about something it may have.
-    expect(tipsOver({}).has(KEY_TIP)).toBe(false);
-    expect(new Set(Array.from({ length: 20 }, (_, seq) => composerTip(seq, KEYED))).has(KEY_TIP)).toBe(false);
+  it('gives tips once one has, and says to reply while the planner waits for an answer', () => {
+    expect(composerPrompt(0, TUI, { merged: true })).toBe(TIP);
+    expect(composerPrompt(0, TUI, { merged: true, waiting: true })).toBe('Reply to the planner');
+    expect(composerPrompt(0, TUI, { waiting: true })).toBe('Reply to the planner');
+    expect(composerPrompt(0, new Set(['quit']), { merged: true })).toBe(INVITATION);
   });
 
-  it('shows only where the surface answers /key-set', () => {
-    expect(new Set(Array.from({ length: 20 }, (_, seq) => composerTip(seq, TUI, { providerKeySet: false }))).has(KEY_TIP)).toBe(false);
+  it('asks what is next right after a merge, instead of a tip', () => {
+    expect(composerPrompt(0, TUI, { merged: true, whatNext: true })).toBe('What next?');
   });
 
-  it('leaves the cycle as it was once a key is set', () => {
-    for (let seq = 0; seq < 14; seq++) expect(composerTip(seq, KEYED, { providerKeySet: true })).toBe(composerTip(seq, TUI));
-  });
-
-  it('comes round three times a cycle beside /allowlist, neither following itself', () => {
-    const cycle = tipCycle(COMPOSER_TIPS.filter((tip) => KEYED.has(tip.command)));
-    expect(cycle.filter((tip) => tip.command === 'key-set')).toHaveLength(3);
-    expect(cycle.filter((tip) => tip.command === 'allowlist')).toHaveLength(3);
-    expect(followsItself(cycle)).toBe(false);
-  });
-});
-
-describe('the key tip\'s fact, one rule for every surface (ADR-0070)', () => {
-  const known = (ids: string[]) => ({ ids, known: true });
-  const unknown = { ids: [], known: false };
-
-  it('is set by a configured provider with a runner, or a provider runner listed, whichever answers first', () => {
-    expect(keyTipContext(known(['openrouter']), unknown)).toEqual({ providerKeySet: true });
-    expect(keyTipContext(unknown, known(['claude-code', 'anthropic']))).toEqual({ providerKeySet: true });
-  });
-
-  it('is not set by a key that serves the planner alone, once both lists have answered', () => {
-    expect(keyTipContext(known(['perplexity']), known(['claude-code']))).toEqual({ providerKeySet: false });
-  });
-
-  it('is unknown until both lists have answered', () => {
-    expect(keyTipContext(known([]), unknown)).toEqual({});
-    expect(keyTipContext(unknown, known([]))).toEqual({});
-    expect(keyTipContext(known(['perplexity']), unknown)).toEqual({});
+  it('never tells anyone to add an API key', () => {
+    expect(COMPOSER_TIPS.map((tip) => tip.command)).not.toContain('key-set');
   });
 });

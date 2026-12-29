@@ -154,10 +154,12 @@ describe('/planner', () => {
     expect(stepperOf(state).items.find((i) => i.id === 'codex')?.disabled).toBeUndefined();
   });
 
-  it('names the agents to install when nothing can plan', () => {
-    const { state } = run('/planner', { ...ready, runners: [], configuredProviders: [] });
+  it('offers every agent to install when nothing can plan, and asks again which are here', () => {
+    const { state, effects } = run('/planner', { ...ready, runnersKnown: true, providersKnown: true, runners: [], configuredProviders: [] });
 
-    expect(stepperOf(state).items[0]?.detail).toContain('Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, DeepSeek Harness, Grok Build or Kimi Code');
+    if (state.overlay?.kind !== 'picker') throw new Error('expected a picker');
+    expect(state.overlay.picker.items.map((item) => item.label)).toEqual(['Claude Code', 'Codex', 'OpenCode', 'Pi', 'GitHub Copilot CLI', 'Qwen Code', 'Cline', 'Gemini CLI', 'Cursor', 'goose', 'Antigravity CLI', 'DeepSeek Harness', 'Grok Build', 'Kimi Code']);
+    expect(effects).toEqual([{ type: 'loadModels' }, { type: 'loadRunners' }]);
   });
 
   const saved = (provider: string, modelId: string, effort: string, notice: string, noticeLevel?: 'error') =>

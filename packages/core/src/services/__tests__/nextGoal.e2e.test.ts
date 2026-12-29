@@ -23,7 +23,7 @@ const git = (cwd: string, ...args: string[]): string => execFileSync('git', args
 const GOAL = 'Take care of #1/F1: “The Windows installer was not tested”';
 
 /** A run of one task that landed a file and left a finding, merged into `main` by Merge all, and its plan as saved. */
-async function mergedRun() {
+async function mergedRun(findings: { severity: 'minor'; title: string }[] = [{ severity: 'minor', title: 'The Windows installer was not tested' }]) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ordewell-next-goal-')));
   roots.push(root);
   git(root, 'init', '-q', '-b', 'main');
@@ -37,7 +37,7 @@ async function mergedRun() {
       const agent = new FakeRunnerSession(`s-${taskId}`, taskId);
       setTimeout(() => {
         writeFileSync(join(cwd!, 'a.txt'), 'a\n');
-        agent.reportComplete({ status: 'done', summary: 'Done.', findings: [{ severity: 'minor', title: 'The Windows installer was not tested' }] });
+        agent.reportComplete({ status: 'done', summary: 'Done.', findings });
       }, 5);
       return agent;
     }),
@@ -56,8 +56,9 @@ async function mergedRun() {
   await vi.waitFor(() => expect(session.runMergeView()).not.toBeNull(), { timeout: 20_000 });
   expect(await session.execute({ command: 'merge_all' }, { kind: 'user' })).toMatchObject({ ok: true });
   const offered = () => session.runSnapshot().nextGoal;
-  await vi.waitFor(() => expect(offered()).toBe(GOAL));
-  return { root, base, offered, reopen: () => session.loadPlan(structuredClone(session.planState!), 'goal', root) };
+  await vi.waitFor(() => expect(session.runSnapshot().whatNext).toBe(true));
+  if (findings.length > 0) expect(offered()).toBe(GOAL);
+  return { root, base, session, offered, reopen: () => session.loadPlan(structuredClone(session.planState!), 'goal', root) };
 }
 
 it('is gone once a session is opened again after its merge was taken back out of the branch', async () => {
@@ -69,6 +70,15 @@ it('is gone once a session is opened again after its merge was taken back out of
   reopen();
 
   await vi.waitFor(() => expect(offered()).toBeUndefined());
+});
+
+it('says a clean merge is where the person goes on, though it offers no goal, and still does when the session is opened again', async () => {
+  const { session, offered, reopen } = await mergedRun([]);
+  expect(offered()).toBeUndefined();
+
+  reopen();
+
+  await vi.waitFor(() => expect(session.runSnapshot().whatNext).toBe(true));
 });
 
 it('hands git nothing a plan file names that is no commit, or lies outside the workspace', async () => {

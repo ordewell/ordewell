@@ -64,7 +64,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 900, height: 700 }]) 
     await viewport(win, size);
     await expect(editor.locator('.chat-input')).toBeVisible();
 
-    for (const text of [/What would you like to build\?/, /Describe your goal/]) {
+    for (const text of [/What would you like to build\?/, /^Planner: /]) {
       const line = editor.getByText(text);
       await expect(line).toBeInViewport({ ratio: 1 });
       const box = (await line.boundingBox())!;

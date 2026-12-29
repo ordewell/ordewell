@@ -6,17 +6,15 @@ import { cursorInLines, type CursorPosition } from './editor';
 import { assignmentFlagText, checkpointCardLines, conversationLength, conversationTail, subplannerCardLines, tokenLine } from './blocks';
 import { bodyMode, chatEditorRoomFor, chatPaneWidth, planPaneWidth, stackRows, type BodyMode, type PaneRect } from './geometry';
 import { listedNow, listingContext, slashCommandTable, type ListingContext, type SlashCategory } from './slash';
-import { continuesTask, taskUnderWay, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type RunnerView, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples, leftToPersonBelow } from './state';
+import { continuesTask, taskUnderWay, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, signedOutWithWayIn, someoneReady, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples, leftToPersonBelow, nothingCanPlan } from './state';
 import { filterLabel, filterOf, planView, PLAN_VIEW_INPUTS, selectedPlanRow, type Fold, type PlanRow, type TaskPlanRow } from './planView';
 import { inRow, listRowWords, planRowWords, subRowWords, type RowWords } from './planRowWords';
-import { runnerRowChoice } from './runnerChoice';
-import { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_COMMANDS, describeUnusedPlanningKey, isCliProvider, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
+import { AGENT_DEFAULT_MODEL, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, FULL_AUTONOMY, isCliProvider, NEEDS_AGENT_OR_KEY, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
 import { closedTag, RECORD_EMPTY, recordView } from '../decisionRecordView';
 import { modesForTask } from './taskAssignment';
 import { DEFAULT_EFFORT, plannerEffortItems } from './reducers/pickers';
 import { cliVersion } from '../version';
 import { pulseActivity } from './plannerPulse';
-import { plannerNamesOr } from '../runnerNames';
 import { PLAN_KEYS, TASK_EDITOR_KEYS, planFooterHints, planKeysByGroup } from './planKeys';
 import { plannerRefusalOf } from '../plannerModelSwitch';
 import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, tokensUsed, tokensUsedText, type TokensUsed, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, waitWords, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, PLAN_FILTER_EMPTY, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type TaskRowView, type LoopCheckState, type TaskStatusKind, lastGoalFacts } from '@ordewell/core';
@@ -1041,54 +1039,11 @@ function plannerSetup(state: TuiState): { label: string; ready: boolean } {
   return { label: registration.label, ready };
 }
 
-const SETUP_KEY_COLS = 10;
-const SETUP_VALUE_COLS = 32;
-
-/** The run settings (ADR-0030), the settings that let Ordewell act unasked drawn as a warning. */
-function runSettingsValue(state: TuiState): string {
-  // After a switch the previous session's values are not this one's; say
-  // nothing rather than paint a guess until its own read lands.
-  if (!state.runSettingsKnown) return style.grey('…');
-  const { supervisorLevel, mergeAtGatesAutomatically, autorun, delegationTokens } = state.runSettings;
-  const level = `supervisor ${SUPERVISOR_LEVEL_LABEL[supervisorLevel]}`;
-  return [
-    supervisorLevel === 'act' ? style.yellow(level) : level,
-    `auto-merge ${mergeAtGatesAutomatically ? 'on' : 'off'}`,
-    autorun ? style.yellow('autorun on') : 'autorun off',
-    ...(state.delegationOffered && delegationTokens > 0 ? ['subplanners on'] : []),
-  ].join(' · ');
-}
-
 /** The planner's effort as its picker labels it; empty when none is chosen or the model has no levels. */
 function plannerEffortLabel(state: TuiState): string {
   const chosen = plannerEffortItems(state, state.plannerProvider, state.orchestratorModel, state.plannerEffort)
     .find((item) => item.selected && !item.disabled && item.id !== DEFAULT_EFFORT);
   return chosen?.label ?? '';
-}
-
-function setupRow(label: string, value: string, command: string, cols: number): string {
-  const head = `  ${style.grey(pad(label, SETUP_KEY_COLS))}${value}`;
-  if (!command) return truncate(head, cols - 1);
-  // Padded rather than truncated to the value column: a long model id keeps its
-  // name and pushes the command right, instead of being cut to fit a grid.
-  const gap = ' '.repeat(Math.max(2, SETUP_VALUE_COLS - width(value)));
-  return truncate(`${head}${gap}${style.grey(command)}`, cols - 1);
-}
-
-/**
- * The welcome's Runners row. A line too long for the pane wraps under its own
- * value rather than cutting a sign-in hint off, and an installed agent Ordewell
- * cannot use gets a grey line of its own with the reason.
- */
-function runnersRows(value: string, unusable: readonly RunnerView[], cols: number): string[] {
-  const room = Math.max(1, cols - 1 - 2 - SETUP_KEY_COLS);
-  const [first = '', ...more] = wrap(value, room);
-  const indent = ' '.repeat(2 + SETUP_KEY_COLS);
-  return [
-    setupRow('Runners', first, '/runners', cols),
-    ...more.map((line) => `${indent}${line}`),
-    ...unusable.flatMap((row) => wrap(style.grey(`${row.name}: ${row.reason ?? 'not usable'}`), room).map((line) => `${indent}${line}`)),
-  ];
 }
 
 interface MarkCell { glyph: string; dot: boolean }
@@ -1194,55 +1149,41 @@ function welcomeLogo(restRows: number, rows: number, cols: number): string[] {
     .find((lines) => lines.every((line) => width(line) <= cols - 1) && lines.length + restRows <= rows) ?? [];
 }
 
-const CHECKING_REPOSITORIES = 'Checking repositories…';
-
 /**
- * What the welcome says about the repositories a run would isolate. The words
- * are core's shared notice, so the terminal and the editor cannot drift. A
- * ready group's note is dropped to keep the welcome compact; a dirty tree's
- * decision and a failure's reason are the parts a run is waiting on.
+ * What the welcome says about the repositories a run would isolate, in core's
+ * shared words: only where something is uncommitted, since a run asks about it.
  */
-function isolationPreviewLines(state: TuiState, cols: number): string[] {
-  const room = Math.max(1, cols - 1);
-  const head = style.bold('Repositories');
+function uncommittedLines(state: TuiState, cols: number): string[] {
   const preview = state.isolationPreview;
-  if (!preview) {
-    // `undefined` is before the first read, `null` while one is in flight:
-    // neither knows a repository, so neither may claim there is none.
-    return [head, ...wrap(style.grey(CHECKING_REPOSITORIES), room), ''];
-  }
+  if (preview?.status !== 'dirty') return [];
+  const room = Math.max(1, cols - 1);
   const notice = describeIsolationPreview(preview);
-  const important = preview.status === 'dirty' || preview.status === 'failed';
-  const summary = important ? style.yellow(notice.summary) : notice.summary;
   return [
-    head,
-    ...wrap(summary, room),
+    ...wrap(style.yellow(notice.summary), room),
     ...notice.repos.flatMap((repo) => wrap(`  ${repo.name} · ${style.grey(repo.detail)}`, room)),
     ...(notice.shared ? wrap(style.grey(notice.shared), room) : []),
-    ...(notice.note && important ? wrap(style.grey(notice.note), room) : []),
     '',
   ];
 }
 
 /**
- * One red alarm per signed-out agent, the active planner first so the row under
- * the workspace names what fixes the plan at hand. Each names its runner's
+ * The sign-in the next step needs, in red: the planner's in effect, or every
+ * signed-out agent's while nothing is ready to plan. Each names its runner's
  * `/login <id>` or `/key-set`, since a named login leaves the planner alone.
  */
-function signedOutPlannerLines(state: TuiState, cols: number): string[] {
+function signInLines(state: TuiState, cols: number): string[] {
   if (!state.plannerKnown || !state.runnersKnown) return [];
   const planned = runnerForProvider(state.plannerProvider);
   const flagged = state.runners.filter(signedOutWithWayIn);
   const active = flagged.find((row) => row.id === planned);
-  const room = Math.max(1, cols - 1);
-  return (active ? [active, ...flagged.filter((row) => row !== active)] : flagged)
-    .flatMap((row) => wrap(style.red(runnerSignInLine(row) ?? ''), room));
+  const shown = [...(active ? [active] : []), ...(someoneReady(state) ? [] : flagged.filter((row) => row !== active))];
+  return shown.flatMap((row) => wrap(style.red(runnerSignInLine(row) ?? ''), Math.max(1, cols - 1)));
 }
 
 /**
- * The planner's value in the Setup block: harness, model and effort. A planner
+ * The planner's name on the welcome: harness, model and effort. A planner
  * whose own agent says the user is signed out is painted red whole, the same
- * alarm its Runners row carries (ADR-0052); signed in, unknown or vendor stays
+ * alarm its sign-in line carries (ADR-0052); signed in, unknown or vendor stays
  * as it was.
  */
 function plannerRowValue(state: TuiState, label: string): string {
@@ -1261,30 +1202,17 @@ function plannerRowValue(state: TuiState, label: string): string {
   return [paint(label), model, ...(effort ? [paint(effort)] : [])].join(style.grey(' · '));
 }
 
-/**
- * The welcome's way on when nothing can plan: an agent's exact install command
- * and page, that it signs in on its own, `/refresh` to look again, and the key
- * route second, which `/key-set` carries on to the planner model.
- */
-function noPlannerNotice(cols: number): string[] {
+/** The welcome while nothing can plan: what is missing, the two ways to it, and a run to watch meanwhile. */
+function getStartedLines(state: TuiState, cols: number): string[] {
   const room = Math.max(1, cols - 1);
-  const routes = agentInstallRoutes(process.platform === 'win32' ? 'windows' : 'posix');
-  const labelCols = Math.max(...routes.map((route) => width(route.label))) + 2;
-  // Wrapped under the label, never cut: a command shown with an ellipsis is
-  // one nobody can run, and Codex's Windows installer is past 80 columns.
-  const indent = ' '.repeat(2 + labelCols);
-  const hanging = (text: string, lead: string): string[] =>
-    wrap(text, Math.max(1, room - indent.length)).map((line, i) => `${i === 0 ? lead : indent}${line}`);
   return [
-    ...wrap(style.yellow('No planner yet. Install a coding agent (no API key needed), then run /refresh:'), room),
-    ...routes.flatMap((route) => [
-      ...hanging(route.command, `  ${pad(route.label, labelCols)}`),
-      ...hanging(style.grey(route.docs), indent),
-    ]),
-    ...wrap(style.grey(AGENT_SIGN_IN_NOTE), room),
-    ...wrap(style.grey(`Can plan once installed: ${plannerNamesOr()}.`), room),
-    ...wrap(style.yellow('Or add an API key with /key-set.'), room),
-    ...wrap(style.grey('Just looking? Watch a scripted run: `npx ordewell demo` in another terminal.'), room),
+    '',
+    ...wrap(style.bold(NEEDS_AGENT_OR_KEY), room),
+    '',
+    ...wrap('  /planner   Choose a coding agent', room),
+    ...wrap('  /key-set   Add an API key', room),
+    '',
+    ...wrap(style.grey(`Just looking? Run \`${state.demoCommand}\` in another terminal.`), room),
     '',
   ];
 }
@@ -1347,85 +1275,42 @@ function exampleLines(state: TuiState, rows: number, cols: number): string[] {
 
 /** `rows` is the pane the welcome is painted into. */
 function welcomeLines(state: TuiState, rows: number, cols: number): string[] {
-  const planner = plannerSetup(state);
-  const enabledRunners = state.runners.filter((r) => r.enabled && r.usable !== false);
-  const unusableRunners = state.runners.filter((r) => r.usable === false);
-  const canPlan = planner.ready
-    || state.runners.length > 0
-    || state.configuredProviders.length > 0;
-
-  // Both rows wait on the daemon's probe for coding agents, as its answers do.
+  const room = Math.max(1, cols - 1);
+  // The planner waits on the daemon's probe for coding agents, as its answer does.
   const detecting = !state.plannerKnown || !state.runnersKnown;
-  // With nothing that can plan, the provider named is only the fallback, never
-  // the user's choice: name none rather than one to set up.
-  const plannerValue = detecting
-    ? style.grey(DETECTING_AGENTS)
-    : planner.ready
-      ? plannerRowValue(state, planner.label)
-      : !canPlan
-        ? style.yellow('none yet')
-        : style.yellow(planner.label === 'not set' ? 'not set' : `${planner.label} (unavailable)`);
-
-  const prompt = wrap(style.bold('Describe a goal to start planning.'), Math.max(1, cols - 1));
-  // Only true while autorun is off (ADR-0030); with it on, the same spot warns
-  // instead, and until the saved setting is known it says nothing rather than guess.
-  const approvalText = !state.runSettingsKnown
-    ? ''
-    : state.runSettings.autorun
-      ? style.yellow('Autorun is on. A plan starts as soon as the planner submits it. Change it in /settings.')
-      : style.grey('Nothing runs until you run the plan.');
-  const approval = approvalText ? wrap(approvalText, Math.max(1, cols - 1)) : [];
-  const setup = [
-    style.bold('Setup'),
-    setupRow('Planner', plannerValue, '/planner', cols),
-    ...runnersRows(
-      detecting
-        ? style.grey(DETECTING_AGENTS)
-        : enabledRunners.length > 0
-          // In words too, so it survives colour being off: colour alone says nothing there.
-          ? enabledRunners.map((row) => {
-            const { choice, status } = runnerRowChoice(row, true);
-            if (choice.group !== 'blocked' || !status) return row.name;
-            const label = choice.status === 'signed-out' ? status.replace(/^Signed out/, 'signed out') : status;
-            return style.red(`${row.name} (${label})`);
-          }).join(', ')
-          : style.yellow('none enabled'),
-      detecting ? [] : unusableRunners,
-      cols,
-    ),
-    setupRow('Autonomy', state.autonomous ? style.yellow('Full') : 'Guarded', '', cols),
-    setupRow('Run', runSettingsValue(state), '/settings', cols),
-    '',
-  ];
-  // Only once nothing usable was found: a key reaches the welcome with the catalog, after the probe.
-  // While the probe runs, the same spot says what it is doing: a cold first probe is slow.
-  const notice = detecting
-    ? [...wrap(style.grey(DETECTING_AGENTS_DETAIL), Math.max(1, cols - 1)), '']
-    : canPlan || !state.providersKnown ? [] : noPlannerNotice(cols);
-  // Once, here, and grey like the version notice: it explains a working state.
-  const keyPassedOver = !detecting && planner.ready && state.unusedPlanningKey && isApiProvider(state.unusedPlanningKey)
-    ? [...wrap(style.grey(describeUnusedPlanningKey(state.plannerProvider, state.unusedPlanningKey, TERMINAL_UI_COMMANDS.pickPlanner)), Math.max(1, cols - 1)), '']
+  const planner = plannerSetup(state);
+  const asks = nothingCanPlan(state)
+    ? getStartedLines(state, cols)
+    : [
+      '',
+      ...wrap(style.bold('What would you like to build?'), room),
+      ...(detecting
+        // A cold first probe is slow, so the wait is named.
+        ? wrap(style.grey(`${DETECTING_AGENTS} ${DETECTING_AGENTS_DETAIL}`), room)
+        : wrap(planner.ready
+          ? `${style.grey('Planner: ')}${plannerRowValue(state, planner.label)}`
+          : `${style.yellow(planner.label === 'not set' ? 'No planner set.' : `${planner.label} cannot plan here.`)} ${style.grey('Pick one with /planner.')}`, room)),
+      '',
+    ];
+  // Said only once the saved setting is known: with it on, the next step runs unasked (ADR-0030).
+  const autorun = state.runSettingsKnown && state.runSettings.autorun
+    ? [...wrap(style.yellow('Autorun is on. A plan starts as soon as the planner submits it. Change it in /settings.'), room), '']
     : [];
-  const versionCheck = state.versionCheckNotice
-    ? [...wrap(style.grey(state.versionCheckNotice), Math.max(1, cols - 1)), '']
-    : [];
-  const update = state.knownUpdate
-    ? [...wrap(style.brand(`↑ ${state.knownUpdate.line}`), Math.max(1, cols - 1)), '']
-    : [];
-  const tail = [
-    ...notice,
-    ...keyPassedOver,
-    ...versionCheck,
-    ...update,
+  const full = state.autonomous ? [...wrap(style.yellow(`${FULL_AUTONOMY} Change it in /settings.`), room), ''] : [];
+  const body = [
+    ...autorun,
+    ...full,
+    ...uncommittedLines(state, cols),
+    ...(state.versionCheckNotice ? [...wrap(style.grey(state.versionCheckNotice), room), ''] : []),
+    ...(state.knownUpdate ? [...wrap(style.brand(`↑ ${state.knownUpdate.line}`), room), ''] : []),
     workspaceLine(state.workspace, cols),
-    ...signedOutPlannerLines(state, cols),
+    ...signInLines(state, cols),
   ];
 
   const last = lastGoalLines(state, cols);
-  const body = [...setup, ...isolationPreviewLines(state, cols), ...tail];
-  const whole = ['', ...prompt, ...approval, '', ...last, ...body];
+  const whole = [...asks, ...last, ...body];
   // A pane too short for it all shows its end, so the last goal goes there, by the composer whose Enter opens it.
-  const said = whole.length - 1 > rows && last.length > 0 ? ['', ...prompt, ...approval, '', ...body, ...last.slice(0, -1)] : whole;
+  const said = whole.length - 1 > rows && last.length > 0 ? [...asks, ...body, '', ...last.slice(0, -1)] : whole;
   // The leading blank goes with a logo that does not fit.
   const logo = welcomeLogo(said.length, rows, cols);
   const top = logo.length > 0 ? [...logo, ...said] : said.slice(1);

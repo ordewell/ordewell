@@ -8,7 +8,7 @@ type Bridged = { ordewell: OrdewellBridge };
 
 // Playwright reads fixtures from a destructured first parameter, including when only TestInfo is needed.
 // eslint-disable-next-line no-empty-pattern
-test('an Explorer restored before the daemon is up fills in by itself, and again after the daemon crashes', async ({}, info) => {
+test('an Explorer opened before the daemon is up fills in by itself, and again after the daemon crashes', async ({}, info) => {
   test.skip(process.platform === 'win32', 'The slow start is a slow login shell, which Windows does not resolve PATH through.');
   const sandbox = makeSandbox();
   const port = await freePort();
@@ -30,11 +30,9 @@ test('an Explorer restored before the daemon is up fills in by itself, and again
     });
     const welcome = await app.firstWindow();
     const page = await openFolder(app, welcome, sandbox.repo);
-    // The window was last left on the Explorer: its layout is saved, then the window opens again with the daemon still away.
+    // A window opens on Sessions, so the Explorer is turned to while the daemon is still away.
     // The frame is inert meanwhile, so nothing in it has a role yet.
     await page.locator('button[aria-label^="Explorer"]').first().dispatchEvent('click');
-    await expect.poll(() => page.evaluate(async (repo) => JSON.stringify((await (window as unknown as Bridged).ordewell.prefs.get()).layouts[repo] ?? null), sandbox.repo)).toContain('explorer');
-    await page.reload();
     await expect(page.locator('.ex')).toBeVisible();
     const failed = page.getByText('The files could not be read', { exact: true });
     // Time for a read that is not held to have failed.

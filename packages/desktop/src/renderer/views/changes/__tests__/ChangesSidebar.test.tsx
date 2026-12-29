@@ -374,7 +374,7 @@ describe('the Changes sidebar', () => {
     expect(sidebar().queryByRole('region', { name: /^Task #/ })).not.toBeInTheDocument();
     expect(sidebar().getByRole('button', { name: 'Resolve' })).toBeInTheDocument();
     expect(sidebar().getByRole('button', { name: 'Start anyway…' })).toBeInTheDocument();
-    expect(sidebar().getByRole('button', { name: 'Merge all…' })).toBeInTheDocument();
+    expect(sidebar().getByRole('button', { name: 'Merge all' })).toBeInTheDocument();
     const run = within(sidebar().getByRole('region', { name: 'Whole run vs base' }));
     fireEvent.click(run.getByRole('button', { name: /login\.tsx/ }));
     expect(openTab).toHaveBeenLastCalledWith(

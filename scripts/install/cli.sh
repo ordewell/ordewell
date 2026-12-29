@@ -55,18 +55,9 @@ trap 'printf "ordewell: this installer ended before its last line (a cut-off dow
 REPO=ordewell/ordewell
 BIN_NAME=ordewell
 DESKTOP_SCRIPT_URL=https://raw.githubusercontent.com/$REPO/main/scripts/install/desktop.sh
-# The runners Ordewell drives, as `command:name`. These are the commands in
-# packages/core/src/plugins/builtin/*.manifest.ts (runner.command), with the
-# manifest's displayName.
-AGENTS='claude:Claude Code
-codex:Codex
-opencode:OpenCode
-pi:Pi
-copilot:GitHub Copilot CLI
-qwen:Qwen Code
-cline:Cline
-gemini:Gemini CLI
-cursor-agent:Cursor'
+# The coding agents Ordewell plans with: the commands in
+# packages/core/src/plugins/builtin/*.manifest.ts (runner.command).
+AGENTS='claude codex opencode pi copilot qwen cline gemini cursor-agent goose agy dsh grok kimi'
 
 say() { printf '%s\n' "$*"; }
 note() { printf '%s\n' "$*" >&2; }
@@ -307,6 +298,29 @@ path_hint() {
     bash) say "  ${bold}echo 'export PATH=\"$install_dir:\$PATH\"' >> ~/.bashrc${off}" ;;
     *) say "  ${bold}export PATH=\"$install_dir:\$PATH\"${off}    # add this line to your shell's startup file" ;;
   esac
+}
+
+# Git is optional, so it is named only where something would work better with another.
+say_git() {
+  if ! command -v git >/dev/null 2>&1; then
+    say ""
+    say "git was not found. Without it, tasks run directly in your folder. git 2.38 or newer is recommended."
+    return 0
+  fi
+  git_version=$(git --version 2>/dev/null | sed -n 's/^git version \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1.\2/p' | head -n 1)
+  [ -n "$git_version" ] || return 0
+  git_major=${git_version%%.*}
+  if [ "$git_major" -lt 2 ] || { [ "$git_major" = 2 ] && [ "${git_version#*.}" -lt 38 ]; }; then
+    say ""
+    say "git $git_version works, but some features need 2.38 or newer."
+  fi
+}
+
+has_agent() {
+  for agent in $AGENTS; do
+    if command -v "$agent" >/dev/null 2>&1; then return 0; fi
+  done
+  return 1
 }
 
 # What the user must act on, last on screen so it does not scroll past: any
@@ -578,59 +592,18 @@ main() {
 
   # ---- what Ordewell works with: reported, never installed -----------------------
 
-  say ""
-  if command -v git >/dev/null 2>&1; then
-    git_version=$(git --version 2>/dev/null | sed -n 's/^git version \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1.\2/p' | head -n 1)
-    git_major=${git_version%%.*}
-    git_minor=${git_version#*.}
-    if [ -z "$git_version" ]; then
-      say "git: found, but its version could not be read. git 2.38 or newer is recommended."
-    elif [ "$git_major" -lt 2 ] || { [ "$git_major" = 2 ] && [ "$git_minor" -lt 38 ]; }; then
-      say "git: $git_version is older than the recommended 2.38. Ordewell still works; isolated worktrees, delegated tasks and Merge all need 2.38 or newer."
-    else
-      say "git: $git_version found."
-    fi
-  else
-    say "git: not found. It is optional: without git, or outside a git repository, tasks run directly in the folder without worktrees."
-    say "     git 2.38 or newer is recommended: it gives isolated worktrees, delegated tasks and Merge all."
-  fi
-
-  found_agents=
-  all_agents=
-  while IFS=: read -r cmd label; do
-    all_agents="${all_agents:+$all_agents, }$label ($cmd)"
-    if command -v "$cmd" >/dev/null 2>&1; then
-      found_agents="${found_agents:+$found_agents, }$label ($cmd)"
-    fi
-  done <<EOF
-$AGENTS
-EOF
-  # Either route plans (ADR-0009): an agent on its own subscription, or a
-  # provider's key, whose /key-set goes on to the planner model.
-  if [ -n "$found_agents" ]; then
-    say "Coding agents found: $found_agents."
-    say "Ordewell plans with one of them, signed in (run it once to sign in), or with an API key (/key-set inside ordewell)."
-  else
-    say "No coding agent was found on PATH. Ordewell plans with a coding agent or with an API key."
-    say "A coding agent, installed and signed in: $all_agents. The two most used install with:"
-    say "  Claude Code:  ${bold}curl -fsSL https://claude.ai/install.sh | bash${off}"
-    say "  Codex:        ${bold}curl -fsSL https://chatgpt.com/codex/install.sh | sh${off}"
-    say "Signing in happens in the agent itself: run claude or codex once and follow its sign-in prompt."
-    say "Or an API key: run /key-set inside ordewell, then pick the planner model."
-  fi
-  case "${found_agents:-$all_agents}" in
-    *'(gemini)'*) say "Gemini CLI needs a paid Gemini API key, Vertex AI or a Gemini Code Assist Standard or Enterprise licence; Google stopped serving free, AI Pro and AI Ultra accounts on 2026-06-18." ;;
-  esac
-
+  say_git
   path_hint
   say ""
-  if on_path; then
-    say "Next: change to your project and run ordewell:"
-    say "  ${bold}cd /path/to/your-project && ordewell${off}"
+  if on_path; then ordewell=$BIN_NAME; else ordewell=$bin_path; fi
+  if has_agent; then
+    say "Start it in your project:"
   else
-    say "Next: change to your project and run ordewell by its full path (until $install_dir is on your PATH in a new terminal):"
-    say "  ${bold}cd /path/to/your-project && $bin_path${off}"
+    say "Ordewell needs a coding agent or an API key to start."
+    say "Start it in your project, then type /planner to choose an agent or /key-set to add a key:"
   fi
+  say "  ${bold}cd /path/to/your-project && $ordewell${off}"
+  has_agent || say "Just looking? ${bold}$ordewell demo${off}"
 
   exit_status=0
   if [ "$want_desktop" = 1 ]; then

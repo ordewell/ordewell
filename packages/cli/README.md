@@ -71,8 +71,8 @@ agent you already use.
 By default, submitted build plans wait for you to run them (`/run`). Autorun can start them
 automatically; research tasks and consented script tasks can start during planning.
 Automatic merging is optional, and an Act supervisor can also merge.
-The welcome screen lists the repositories and branches code tasks will use, and
-whether they get isolated worktrees.
+The welcome screen names the planner and its model, and any uncommitted changes a run
+would ask about.
 
 `/settings` walks autonomy, supervisor, merge automatically, autorun and parallel
 in one panel and saves only what you changed. Parallel is how many tasks run at once in a run:

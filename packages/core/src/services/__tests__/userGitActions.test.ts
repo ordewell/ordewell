@@ -1077,6 +1077,15 @@ describe.skipIf(!hasGit)('Merge all preflight (ADR-0062 G8)', () => {
     expect((await reader.mergePreflight(workspace, session)).repos).toEqual([{ repo: '.', branch: 'main', overlap: [], otherDirty: false }]);
   });
 
+  it('names what is checked out in place of the branch the run lands on', async () => {
+    git(workspace, 'checkout', '-q', '-b', 'other');
+    expect((await reader.mergePreflight(workspace, session)).repos[0]).toMatchObject({ branch: 'main', checkedOut: 'other' });
+    git(workspace, 'checkout', '-q', '--detach');
+    expect((await reader.mergePreflight(workspace, session)).repos[0]).toMatchObject({ branch: 'main', checkedOut: null });
+    git(workspace, 'checkout', '-q', 'main');
+    expect((await reader.mergePreflight(workspace, session)).repos[0]).not.toHaveProperty('checkedOut');
+  });
+
   it('answers gone for a session with no run', async () => {
     saveSession({ tasks: [task], runners: ['claude-code'], status: 'approved' } as unknown as LegacyPlanState, 'goal', workspace, 'sess-none');
     await expect(reader.mergePreflight(workspace, 'sess-none')).rejects.toMatchObject({ code: 'gone' });

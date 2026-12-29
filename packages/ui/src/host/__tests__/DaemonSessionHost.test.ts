@@ -291,6 +291,15 @@ describe('DaemonSessionHost', () => {
       return daemon;
     };
 
+    it('names the line Ordewell ends its commits with in the merge\'s confirmation, once the daemon says this computer owes it (ADR-0030)', async () => {
+      const daemon = fakeTransport({ 'settings.trailerNote': ok({ line: 'This commit will end with Planned-with: Ordewell. `ordewell trailer off` removes it.' }) });
+      const { env, asked } = fakeEnv(() => null);
+      const host = hostOn(daemon.transport, env);
+      await host.handle({ type: 'isolationAction', action: 'merge' });
+      expect(asked.at(-1)!.message).toContain('This commit will end with Planned-with: Ordewell. `ordewell trailer off` removes it.');
+      expect(daemon.calls('plans.isolationMerge')).toEqual([]);
+    });
+
     it('asks the daemon whether this computer still owes the note on them, and shows none for a daemon that does not know it', async () => {
       const claimed = async (answer: DaemonCallResult) => {
         const daemon = fakeTransport({ 'settings.subplannerNote': () => answer });

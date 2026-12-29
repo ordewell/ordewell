@@ -1,5 +1,6 @@
 import React from 'react';
 import type { GlobalRunSettings } from '@ordewell/core';
+import { FULL_AUTONOMY } from '@ordewell/core/plan-utils';
 
 /** The user's autonomy level and run settings (ADR-0030), as the host sends them. */
 export interface HostRunSettings {
@@ -7,8 +8,29 @@ export interface HostRunSettings {
   run: GlobalRunSettings;
 }
 
+/** Said wherever a goal or a plan is about to be handed over, since the next step then runs unasked. */
+export function AutorunWarning() {
+  return (
+    <div className="plan-approval-note warn" data-autorun="on">
+      <p className="plan-approval-text">
+        Autorun is on. A plan starts as soon as the planner submits it. Change it in{' '}
+        <code className="command-token">/settings</code>.
+      </p>
+    </div>
+  );
+}
+
+/** Said before a goal is typed, while its tasks would run without asking. */
+export function FullAutonomyWarning() {
+  return (
+    <div className="plan-approval-note warn" data-autonomy="full">
+      <p className="plan-approval-text">{FULL_AUTONOMY} Change it in <code className="command-token">/settings</code>.</p>
+    </div>
+  );
+}
+
 /**
- * What the first screen promises about starting a plan. Autorun is the user's
+ * What a plan's card promises about starting it. Autorun is the user's
  * setting, not a constant, so the note says nothing until the host has sent it:
  * a promise made before then could be false.
  *
@@ -18,23 +40,14 @@ export interface HostRunSettings {
  */
 export default function PlanApprovalNote({ runSettings, startsWith }: {
   runSettings?: HostRunSettings | null;
-  /** The button beside the note that starts the plan, where there is one. */
-  startsWith?: string;
+  /** The button beside the note that starts the plan. */
+  startsWith: string;
 }) {
   if (!runSettings) return null;
-  if (!runSettings.run.autorun) {
-    return (
-      <div className="plan-approval-note" data-autorun="off">
-        <p className="plan-approval-text">Nothing runs until {startsWith ?? 'you run the plan'}.</p>
-      </div>
-    );
-  }
+  if (runSettings.run.autorun) return <AutorunWarning />;
   return (
-    <div className="plan-approval-note warn" data-autorun="on">
-      <p className="plan-approval-text">
-        Autorun is on. A plan starts as soon as the planner submits it. Change it in{' '}
-        <code className="command-token">/settings</code>.
-      </p>
+    <div className="plan-approval-note" data-autorun="off">
+      <p className="plan-approval-text">Nothing runs until {startsWith}.</p>
     </div>
   );
 }

@@ -251,27 +251,24 @@ The line is disclosed once per machine, at the moment it matters: the first
 merge that would write it adds one sentence to its confirmation (the terminal
 UI's, and `mergeAllConfirmation` on the hosts that share it) saying the commit
 will end with `Planned-with: Ordewell` and that `ordewell trailer off` removes
-it. With automatic merging there is no confirmation, so the sentence is posted
-once as a notice beside the merge. With the setting off nothing is said. Core's
+it. A merge no confirmation named it for, an automatic one or one asked
+for outside those hosts, posts the sentence once as a notice beside it. A host with no
+file access asks its daemon to claim it (`settings.trailerNote`). With the setting off nothing is said. Core's
 `claimTrailerDisclosure` is the record, an exclusively created file in the
 global data directory shared by every surface, claimed only where the line is
 shown, as the first-run feedback notice is (ADR-0075).
 
 ### Seeing them
 
-The welcome screen's Setup block, in the TUI and in VS Code's empty chat, gains
-two rows: **Autonomy** (Full/Guarded) and **Run** (supervisor level, auto-merge,
-autorun), both pointing at `/settings`. Act and autorun on are drawn as a
-warning, as the autonomous mode's `⚡` is. Delegation, on by default, is named
-plainly, and only while it is on. A status badge shows the same values
-at all times, not only during a run, and during a run shows the run's level
+They are in `/settings` and the chat's Settings. The first screen says two of
+them, and only while they are on: autorun, since a plan then starts unasked, and
+Full, since agents then ask for no permission. A
+status badge shows the values from the first message on, Act and autorun as a
+warning, and during a run shows the run's level
 where it differs from the session's one: `Act → Watch` once the wake-up-rate
 guard has lowered it, with the reason in the supervisor's note. In the TUI the
 badge sits at the right end of the status row and is left off the bare welcome
-screen, whose Setup block already shows the same values.
-
-While a session is open both rows show that session's own copy. The bare welcome
-shows the file's values, which the session a user starts next will open with.
+screen. It shows the open session's own copy.
 Full/Guarded and Parallel are machine-wide in either case.
 
 The status row it shares with the badge speaks for the chat on screen and for
@@ -725,3 +722,5 @@ the daemon reads it from there at generation.
 - 2026-12-28: `delegationTokens` is the limit of each main subplanner, where it was one budget for all of a session's, and `delegationUnlimited` says there is none (ADR-0056 M5). A saved number stays as it is. Its row says only the limit, Change and No limit, the same on every surface: turning on fills in 200,000,000 rather than ask for a number, the refusal under 3,000,000 holds everywhere and not on the phone alone, and the texts on what a budget buys, with the button that filled in the suggestion, are gone.
 - 2026-12-28: a pause of the wake-up rate guard outlasts a restart, and `pausedUntil` with it ([ADR-0029](0029-the-supervisor.md)).
 - 2026-12-29: delegation is on by default at 200 million tokens for each main subplanner; a saved 0 stays off, and its row no longer warns (ADR-0055 D21, D22).
+- 2026-12-29: the first screen no longer lists the run settings; it warns while autorun or Full is on.
+- 2026-12-29: Desktop, VS Code and the phone page name the Planned-with line in the first merge's confirmation too; the shared hook was there and no host filled it. A merge asked for with no confirmation names it beside the merge.

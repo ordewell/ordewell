@@ -1,6 +1,6 @@
 import React, { useState, useRef, useContext, useEffect, useId, useMemo } from 'react';
 import type { Attachment } from '@ordewell/core';
-import { aheadOfDraft, composerTip, MAX_ATTACHMENTS_PER_MESSAGE, type ComposerTipContext } from '@ordewell/core/plan-utils';
+import { aheadOfDraft, composerPrompt, MAX_ATTACHMENTS_PER_MESSAGE, REPLY_TO_PLANNER, type ComposerMoment } from '@ordewell/core/plan-utils';
 import type { SentFile } from '../../shared/protocol';
 import { FileRefused, prepareFile, type ImageResize } from '../composerFiles';
 import { ALL_SLASH_COMMANDS, SLASH_COMMAND_NAMES, isBuiltinSlashCommand, resolveSlashAlias } from '../../shared/slashCommands';
@@ -52,12 +52,10 @@ interface ChatInputProps {
   prefill?: string;
   /** A goal the user chose from the first screen, put in place of the draft; `seq` tells a second choice of the same one. */
   chosen?: { text: string; seq: number } | null;
-  /** A state cue of the host's, drawn under the composer while it is empty (#137). */
-  hint?: string;
   /** What the merged run left open, as a message ready to edit: offered while the composer is empty, in the tip's stead. */
   nextGoal?: string;
-  /** What the host has said that decides whether a tip is news, such as whether any provider key is set. */
-  tipContext?: ComposerTipContext;
+  /** Where the person stands, which decides between an invitation and a tip. */
+  moment?: ComposerMoment;
   /** Queued text taken back from the host, with the files it was sent with; it lands above the current draft. */
   unsent?: { text: string; seq: number; attachments?: readonly Attachment[] } | null;
   /** Discovered skills (global ~/.ordewell/skills/ + workspace .ordewell/skills/) merged into the / suggestion dropdown. */
@@ -166,9 +164,8 @@ export default function ChatInput({
   chosen,
   unsent,
   skills = [],
-  hint,
   nextGoal,
-  tipContext,
+  moment = {},
   readsImages,
   resizeImage,
 }: ChatInputProps) {
@@ -212,22 +209,19 @@ export default function ChatInput({
   const descriptionId = useId();
 
   // What the empty composer says: a live status or disabled reason when there
-  // is one, the command tip otherwise (#137). The placeholder draws it, and a
+  // is one, else an invitation or a command tip (#137). The placeholder draws it, and a
   // visually hidden description exposes the same words to assistive technology.
-  const messageHere = useFittingPlaceholder(textareaRef, touch ? MESSAGE_OR_COMMANDS : undefined, 'Message');
+  const messageHere = useFittingPlaceholder(textareaRef, touch ? (moment.waiting ? REPLY_TO_PLANNER : MESSAGE_OR_COMMANDS) : undefined, 'Message');
   const placeholderText = disabled && disabledReason
     ? disabledReason
-    : placeholder || (touch ? messageHere : undefined) || (nextGoal === undefined && composerTip(tipSeq, SLASH_COMMAND_NAMES, tipContext)) || 'Type / for commands or describe what you want to build...';
-  // A hint belongs where the tip does: an empty composer. Typing is its own
-  // answer, and the cue would only compete with the draft.
-  const shownHint = text === '' ? hint : undefined;
+    : placeholder || (touch ? messageHere : undefined) || composerPrompt(tipSeq, SLASH_COMMAND_NAMES, moment);
   // Only the reason outlives a draft: the tip describes an empty composer, and
   // with text in it that description would be about something not shown.
   const descriptionText = disabled && disabledReason
     ? disabledReason
     : text !== ''
       ? ''
-      : shownHint ? `${placeholderText} ${shownHint}` : placeholderText;
+      : placeholderText;
 
   // The `/word` the caret is actively composing when it is *not* at the very
   // start of the message — e.g. "explain this bug /gri" with the caret right
@@ -699,7 +693,6 @@ export default function ChatInput({
           </div>
           {queues && <SendKeyHint />}
           {sendsHeld && <SendKeyHint held />}
-          {shownHint && <div className="chat-input-hint">{shownHint}</div>}
           {nextGoal !== undefined && text === '' && <button type="button" className="chat-input-next" title={nextGoal} onClick={takeNextGoal}>Next: {nextGoal}</button>}
         </div>
         {/* Once aria-label names the field, its placeholder is drawn only; this keeps what it says in the accessible description (#137). */}

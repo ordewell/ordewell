@@ -12,7 +12,7 @@ const rows = () => [...document.querySelectorAll('.isolation-repo')].map((r) => 
   return [part('.isolation-repo-name'), part('.isolation-repo-head'), part('.isolation-repo-commit')].filter(Boolean).join(' ');
 });
 const preview = (branch: string): IsolationPreview => ({
-  status: 'ready', shared: [], repos: [{ path: '.', head: { kind: 'branch', branch, commit: 'a1b2c3d' }, dirty: false }],
+  status: 'dirty', shared: [], repos: [{ path: '.', head: { kind: 'branch', branch, commit: 'a1b2c3d' }, dirty: true }],
 });
 
 /** The startup view as the host drives it, on a window that can plan. */
@@ -29,7 +29,7 @@ describe('the startup view\'s repositories and branches', () => {
     expect(document.querySelector('textarea')).not.toBeNull();
   });
 
-  it('shows what the host found, and the current branch replaces an old one', () => {
+  it('shows uncommitted changes the host found, and the current branch replaces an old one', () => {
     post({ type: 'isolationPreview', preview: preview('main') });
     expect(rows()).toEqual(['This workspace on main a1b2c3d']);
 
@@ -37,20 +37,20 @@ describe('the startup view\'s repositories and branches', () => {
     expect(rows()).toEqual(['This workspace on feature/x a1b2c3d']);
   });
 
-  it('withdraws the old branch while the host re-reads, claiming neither a repository nor none', () => {
+  it('withdraws the card while the host re-reads', () => {
     post({ type: 'isolationPreview', preview: preview('main') });
 
     post({ type: 'isolationPreview', preview: null });
 
-    expect(notice()?.textContent).toBe('Checking repositories…');
+    expect(notice()).toBeNull();
     expect(document.body.textContent).not.toContain('main');
-    expect(document.body.textContent).not.toContain('No Git repository');
   });
 
-  it('says no repository only when the host found none', () => {
+  it('says nothing of a folder with nothing uncommitted', () => {
+    post({ type: 'isolationPreview', preview: { ...preview('main'), status: 'ready' } });
+    expect(notice()).toBeNull();
     post({ type: 'isolationPreview', preview: { status: 'no-repo', repos: [], shared: [] } });
-
-    expect(notice()?.textContent).toContain('No Git repository detected. Tasks run in the workspace without isolated worktrees.');
+    expect(notice()).toBeNull();
   });
 
   it('survives a new session: the repositories belong to the workspace', () => {

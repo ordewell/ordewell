@@ -22,13 +22,13 @@ describe('run settings in the chat', () => {
     render(<App />);
   });
 
-  it('lists them on the empty chat, with the commands that change them', () => {
+  it('leaves them to Settings on the empty chat, and warns there while agents ask nothing', () => {
     send({ type: 'setConfiguredProviders', providers: ['openrouter'] });
-    send({ type: 'setRunSettings', autonomous: true, run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act' } });
+    send({ type: 'setRunSettings', autonomous: false, run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act' } });
+    expect(document.querySelector('.empty-state')?.textContent).not.toMatch(/Autonomy|supervisor|auto-merge/);
 
-    const setup = document.querySelector('.empty-state-setup')!.textContent!;
-    expect(setup).toMatch(/Autonomy\s*Full\s*\/settings/);
-    expect(setup).toMatch(/Run\s*supervisor Act · auto-merge off · autorun off\s*\/settings/);
+    send({ type: 'setRunSettings', autonomous: true, run: RUN_SETTINGS_DEFAULTS });
+    expect(document.querySelector('.empty-state')?.textContent).toContain('Autonomy is Full. Agents work without permission prompts. Change it in /settings.');
   });
 
   it('shows them on the plan bar, and the run\'s own level where it differs', () => {
@@ -52,22 +52,16 @@ describe('run settings in the chat', () => {
     expect(screen.queryByRole('button', { name: 'Drop to Watch' })).toBeNull();
   });
 
-  for (const autorun of [false, true]) {
-    it(`leaves autorun=${autorun} unsaid while nothing can plan, and says it once something can`, () => {
-      send({ type: 'setConfiguredProviders', providers: [] });
-      // Detection found no coding agent.
-      send({ type: 'setPlannerBackends', backends: [{ id: 'claude-code', label: 'Claude Code', kind: 'harness', runner: 'claude-code', usable: false }], provider: 'openrouter' });
-      expect(document.querySelector('.get-started')).not.toBeNull();
-      expect(document.body.textContent).not.toContain('Nothing runs until');
-      expect(document.body.textContent).not.toContain('Autorun is on');
-
-      send({ type: 'setRunSettings', autonomous: false, run: { ...RUN_SETTINGS_DEFAULTS, autorun } });
-      const note = autorun ? 'Autorun is on' : 'Nothing runs until you run the plan.';
-      expect(document.querySelector('.get-started')?.textContent).not.toContain(note);
-      send({ type: 'setConfiguredProviders', providers: ['openrouter'] });
-      expect(document.querySelector('.get-started')).toBeNull();
-      expect(document.querySelector('.empty-state')?.textContent).toContain(note);
-      if (autorun) expect(document.body.textContent).not.toContain('Nothing runs until');
-    });
-  }
+  it('leaves autorun unsaid while nothing can plan, and warns once something can', () => {
+    send({ type: 'setConfiguredProviders', providers: [] });
+    // Detection found no coding agent.
+    send({ type: 'setPlannerBackends', backends: [{ id: 'claude-code', label: 'Claude Code', kind: 'harness', runner: 'claude-code', usable: false }], provider: 'openrouter' });
+    send({ type: 'setRunSettings', autonomous: false, run: { ...RUN_SETTINGS_DEFAULTS, autorun: true } });
+    expect(document.querySelector('.get-started')?.textContent).not.toContain('Autorun is on');
+    send({ type: 'setConfiguredProviders', providers: ['openrouter'] });
+    expect(document.querySelector('.get-started')).toBeNull();
+    expect(document.querySelector('.empty-state')?.textContent).toContain('Autorun is on');
+    send({ type: 'setRunSettings', autonomous: false, run: { ...RUN_SETTINGS_DEFAULTS, autorun: false } });
+    expect(document.querySelector('.empty-state')?.textContent).not.toMatch(/Autorun|Nothing runs until/);
+  });
 });

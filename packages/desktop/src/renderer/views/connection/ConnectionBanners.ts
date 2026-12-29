@@ -75,10 +75,10 @@ function resumedWords(result: ResumeRunResult): { title: string; tone: 'info' | 
 /**
  * The connection and the session's two quiet states as banners above the
  * window (W15, W16, W17): Reconnecting with the last time the daemon
- * answered, a session another host holds, and a session restored from disk.
- * While the daemon is away the frame is read-only; a held session keeps its
- * reads and its host refuses every write (ADR-0049). Coming back resyncs from
- * a fresh `run_snapshot` rather than inferring what happened.
+ * answered, a session another host holds, and a session restored from disk with
+ * its run unfinished. While the daemon is away the frame is read-only; a held
+ * session keeps its reads and its host refuses every write (ADR-0049). Coming
+ * back resyncs from a fresh `run_snapshot` rather than inferring what happened.
  */
 export function register(api: FrameApi): Unregister {
   const host = daemonHost(api.workspace);
@@ -86,6 +86,7 @@ export function register(api: FrameApi): Unregister {
   const dismissedRestored = new Set<string>();
   let status: DaemonStatus | undefined;
   let lastSeenAt = Date.now();
+  let connectedBefore = false;
   let readOnly = false;
   const checkedAt = new Map<string, number>();
   let shownFor: string | undefined;
@@ -255,12 +256,14 @@ export function register(api: FrameApi): Unregister {
       shownFor = snapshot.sessionId;
     }
 
+    // Going again, by whatever button: there is nothing left to resume.
+    if (snapshot.state.isExecuting || snapshot.state.activity.advancesOnItsOwn) dismissedRestored.add(snapshot.sessionId);
     if (snapshot.restored && !snapshot.readOnly && !dismissedRestored.has(snapshot.sessionId)) {
       show('restored', {
         id: 'restored',
         tone: 'info',
-        title: 'Restored from disk',
-        body: 'The run was not running when this daemon opened the session. A task that was running was interrupted and is not verified; nothing here is shown as completed unless its verdict says so.',
+        title: 'This run is not finished',
+        body: 'Resume run goes on with what was cut off and what has not started.',
         actions: [
           {
             label: 'Resume run',
@@ -292,7 +295,8 @@ export function register(api: FrameApi): Unregister {
     if (next.state !== 'connected' && wasConnected) lastSeenAt = Date.now();
     status = next;
     if (reconnected) {
-      api.announce('Reconnected to the daemon.');
+      if (connectedBefore) api.announce('Reconnected to the daemon.');
+      connectedBefore = true;
       host.resync();
     }
     sync();

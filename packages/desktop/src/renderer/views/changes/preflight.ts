@@ -1,4 +1,4 @@
-import { checkoutRule, handoffBranchName, mergeTarget } from '@ordewell/core/plan-utils';
+import { checkoutRule, handoffBranchName, mergeTarget, reposWithWork } from '@ordewell/core/plan-utils';
 import type { IsolationHandoff, IsolationMergeBlock, MergePreflightResponse } from '@ordewell/core';
 import { mergeAllConfirmation, type ConfirmationRequest } from '@ordewell/ui/host';
 
@@ -9,12 +9,14 @@ import { mergeAllConfirmation, type ConfirmationRequest } from '@ordewell/ui/hos
  * mergeAll.ts.
  */
 
-export type PreflightChoice = 'merge' | 'stash' | 'commit';
+export type PreflightChoice = 'merge' | 'stash' | 'commit' | 'review';
 
 export interface PreflightRow {
   repo: string;
   /** The branch it lands on, worded for a run that started detached too. */
   branch: string;
+  /** What is checked out in place of that branch, so that a merge now would be refused. */
+  elsewhere?: string;
   overlap: string[];
   otherDirty: boolean;
 }
@@ -37,7 +39,7 @@ export function parsePreflight(data: unknown): MergePreflightResponse | undefine
   for (const raw of data.repos) {
     if (!isRecord(raw) || typeof raw.repo !== 'string' || !Array.isArray(raw.overlap)) return undefined;
     if (!raw.overlap.every((p): p is string => typeof p === 'string')) return undefined;
-    repos.push({ repo: raw.repo, branch: typeof raw.branch === 'string' ? raw.branch : null, overlap: raw.overlap, otherDirty: raw.otherDirty === true });
+    repos.push({ repo: raw.repo, branch: typeof raw.branch === 'string' ? raw.branch : null, overlap: raw.overlap, otherDirty: raw.otherDirty === true, ...(typeof raw.checkedOut === 'string' || raw.checkedOut === null ? { checkedOut: raw.checkedOut } : {}) });
   }
   return { runId: data.runId, repos, stashMessage: data.stashMessage };
 }
@@ -58,9 +60,12 @@ type Handoff = Pick<IsolationHandoff, 'repos' | 'landed'>;
  * the task acts from, and puts them back after, under its feet.
  */
 export function preflightModel(response: MergePreflightResponse, handoff: Handoff | null, midRun: boolean, opsRunning: readonly string[] = []): PreflightModel {
-  const rows = response.repos.map((r) => ({
+  // A repository the run left as it was gets no merge, so it is not said to.
+  const landing = handoff ? response.repos.filter((r) => reposWithWork(handoff).includes(r.repo) || !handoff.repos.some(({ path }) => path === r.repo)) : response.repos;
+  const rows = landing.map((r) => ({
     repo: r.repo,
     branch: r.branch ?? 'the detached HEAD it started on',
+    ...(r.checkedOut === undefined ? {} : { elsewhere: r.checkedOut ?? 'no branch (a detached HEAD)' }),
     overlap: r.overlap,
     otherDirty: r.otherDirty,
   }));

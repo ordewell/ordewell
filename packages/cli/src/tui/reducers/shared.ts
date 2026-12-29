@@ -307,7 +307,7 @@ export type Action =
   | { type: 'revertPreviewed'; sessionId: string; taskId: string; preview: TaskRevertPreview }
   | { type: 'rewindTargetsLoaded'; targets: RewindTargetView[]; sessionId?: string; pick?: number }
   /** `sessionId` is whose list `enabled` is, null for the default: an answer about a session since left is dropped (ADR-0086). */
-  | { type: 'runnersLoaded'; runners: RunnerView[]; orchestratorModel?: string; sessionId?: string | null }
+  | { type: 'runnersLoaded'; runners: RunnerView[]; platform?: string; orchestratorModel?: string; sessionId?: string | null }
   /** The daemon opened `sessionId` with the runners toggled before it, so they are held no longer. */
   | { type: 'runnerPickTaken'; sessionId: string }
   | { type: 'runnerPickRefused'; changes: { runner: string; enabled: boolean }[] }

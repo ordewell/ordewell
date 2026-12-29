@@ -61,7 +61,7 @@ describe('App — worktree isolation (ADR-0013)', () => {
     sendRun(run({ handoff }));
 
     expect(screen.getByText('ordewell/run-1/integration')).toBeTruthy();
-    fireEvent.click(screen.getByText('Merge'));
+    fireEvent.click(screen.getByText('Merge all'));
     expect(api.post).toHaveBeenCalledWith({ type: 'isolationAction', action: 'merge', taskId: undefined });
   });
 

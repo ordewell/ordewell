@@ -32,8 +32,7 @@ const SAYS_FIXED = [
 /** The goal as a message ready to edit and send, or undefined where the run left nothing open, or the person has moved on. */
 export function nextGoal(plan: readonly Task[], history: readonly ConversationMessage[]): string | undefined {
   const tasks = flattenTasks([...plan]);
-  if (!tasks.every(({ status }) => status === 'completed' || status === 'skipped')) return undefined;
-  const since = offeredSince(history);
+  const since = ended(tasks) ? offeredSince(history) : undefined;
   if (since === undefined) return undefined;
   const refs = taskRefsOf(plan);
   const left = tasks.filter((task) => endedAt(task) > since && !takenUp(task, tasks)).flatMap(({ id, handoff }) => [
@@ -47,6 +46,13 @@ export function nextGoal(plan: readonly Task[], history: readonly ConversationMe
   }
   return undefined;
 }
+
+/** Whether the merge is the last word: every task over, and nothing the person wrote since. True beside a next goal, and where the run left none. */
+export function asksWhatNext(plan: readonly Task[], history: readonly ConversationMessage[]): boolean {
+  return ended(flattenTasks([...plan])) && offeredSince(history) !== undefined;
+}
+
+const ended = (tasks: readonly Task[]): boolean => tasks.every(({ status }) => status === 'completed' || status === 'skipped');
 
 /**
  * The time after which what a task left counts as new, once the last merge

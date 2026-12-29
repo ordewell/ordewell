@@ -39,8 +39,11 @@ afterEach(() => {
 });
 
 /** A stopped run with #1 done and #2 still to do, and whatever has landed from it. */
-async function mount(handoff: IsolationHandoff | null) {
-  const daemon = fakeDaemon({ 'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Greet and say goodbye' }) });
+async function mount(handoff: IsolationHandoff | null, second: 'pending' | 'completed' = 'pending') {
+  const daemon = fakeDaemon({
+    'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Greet and say goodbye' }),
+    'plans.mergePreflight': ok({ runId: 'r1', stashMessage: 'ordewell: before Merge all of r1', repos: [{ repo: '.', branch: 'main', overlap: [], otherDirty: false }] }),
+  });
   const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
   offs.push(registerFrameCommands(store), registerViews(store.api));
   const host = daemonHost(WORKSPACE);
@@ -48,7 +51,7 @@ async function mount(handoff: IsolationHandoff | null) {
   await act(() => host.open('s1'));
   const tasks = [
     runTask({ id: 't1', order: 1, title: 'Add a greeting module', status: 'completed' }),
-    runTask({ id: 't2', order: 2, title: 'Add a farewell module', status: 'pending' }),
+    runTask({ id: 't2', order: 2, title: 'Add a farewell module', status: second }),
   ];
   await act(async () => {
     daemon.push('s1', { type: 'connected', sessionId: 's1' }, { type: 'run_snapshot', sessionId: 's1', view: { tasks, runMerge: null, handoff, mergeResult: null }, stream: 'd1', seq: 0 });
@@ -69,7 +72,7 @@ describe('the title bar while the daemon is away (W15)', () => {
   it('keeps the primary in its place but disabled, and offers none of the session\'s actions', async () => {
     const { daemon, store } = await mount(LANDED);
     expect(title().getByRole('button', { name: 'Run' })).toBeEnabled();
-    expect(moreActions()).toEqual(expect.arrayContaining(['Review & Merge all', 'Discard run', 'Reset layout']));
+    expect(moreActions()).toEqual(expect.arrayContaining(['Merge all', 'Discard run', 'Reset layout']));
 
     act(() => daemon.setStatus({ state: 'reconnecting', port: 3700, attempt: 1, canStart: false }));
     expect(store.getSnapshot().readOnly).toBe(true);
@@ -78,7 +81,7 @@ describe('the title bar while the daemon is away (W15)', () => {
     expect(daemon.calls('plans.execute')).toEqual([]);
     const items = moreActions();
     expect(items).toContain('Reset layout');
-    expect(items).not.toContain('Review & Merge all');
+    expect(items).not.toContain('Merge all');
     expect(items).not.toContain('Discard run');
     const sessions = ['primary.run', 'plan.run', 'plan.mergeAll', 'plan.discardRun', 'changes.mergeAll'];
     expect(enabled(store).filter((id) => sessions.includes(id))).toEqual([]);
@@ -94,12 +97,29 @@ describe('Merge all (design.md, W13)', () => {
     const { store } = await mount(null);
     expect(moreActions().some((item) => /Merge all/.test(item))).toBe(false);
     expect(enabled(store)).not.toContain('changes.mergeAll');
+    expect(screen.queryByRole('button', { name: 'Merge all' })).not.toBeInTheDocument();
   });
 
   it('is offered once a task has landed, by the plan in the ⋯ menu and by the palette', async () => {
     const { store } = await mount(LANDED);
     const items = moreActions();
-    expect(items.filter((item) => /Merge all/.test(item))).toEqual(['Review & Merge all']);
-    expect(enabled(store)).toContain('changes.mergeAll');
+    expect(items.filter((item) => /Merge all/.test(item))).toEqual(['Merge all']);
+    // The palette names it once: the ⋯ menu's own.
+    expect(store.enabledCommands().filter((command) => command.title === 'Merge all')).toHaveLength(1);
+  });
+
+  it('is the title bar\'s button once the run is over, and opens the confirmation, with the changes one click away', async () => {
+    const { store } = await mount(LANDED, 'completed');
+    expect(store.enabledCommands().filter((command) => command.title === 'Merge all')).toHaveLength(1);
+    const showActivity = vi.spyOn(store.api, 'showActivity');
+
+    fireEvent.click(title().getByRole('button', { name: 'Merge all' }));
+    const dialog = await screen.findByRole('dialog', { name: /^Merge the isolated run into main/ });
+    expect(showActivity).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole('button', { name: 'Merge' })).toBeInTheDocument();
+
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'See the changes' })); });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(showActivity).toHaveBeenCalledWith('changes');
   });
 });

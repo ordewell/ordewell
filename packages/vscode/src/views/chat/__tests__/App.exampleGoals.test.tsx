@@ -5,7 +5,7 @@ import type { IsolationPreview } from '@ordewell/core';
 import App from '../App';
 import { api, hostBridge, post } from './hostBridge';
 
-const READY: IsolationPreview = { status: 'ready', shared: [], repos: [{ path: '.', head: { kind: 'branch', branch: 'main', commit: 'a1b2c3d' }, dirty: false }] };
+const READY: IsolationPreview = { status: 'ready', code: true, shared: [], repos: [{ path: '.', head: { kind: 'branch', branch: 'main', commit: 'a1b2c3d' }, dirty: false }] };
 const REVIEW = 'Review this project and list the five riskiest places. Change no files.';
 const composer = (): HTMLTextAreaElement => document.querySelector('textarea')!;
 const examples = (): Element | null => document.querySelector('.empty-state-examples');
@@ -54,6 +54,6 @@ describe('the empty conversation\'s example goals', () => {
   it('offers an empty folder goals that need nothing in it', () => {
     post({ type: 'isolationPreview', preview: { status: 'no-repo', shared: [], repos: [], emptyFolder: true } });
     expect(screen.queryByText(REVIEW)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Build a command-line to-do list, with tests' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Build a command-line to-do list' })).toBeTruthy();
   });
 });

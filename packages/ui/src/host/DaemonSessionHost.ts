@@ -6,7 +6,7 @@ import type {
   SurfacePlanState, Task, RunnerSignIn, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
 } from '@ordewell/core';
 import {
-  DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
+  DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree, resumeOwed,
   glued, type HeldPrompt, runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan, withRunStatus,
 } from '@ordewell/core/plan-utils';
 import type { DaemonFrame } from '@ordewell/core/plan-utils';
@@ -58,7 +58,7 @@ export interface SessionSnapshotView {
   behind?: true;
   /** Set when the daemon refused the lease: another host holds the session (#16 draws the banner). */
   held: SessionHeld | null;
-  /** A saved session adopted from disk whose run was not live when this daemon opened it (W17). */
+  /** A saved session adopted from disk whose run stopped unfinished, with nothing at work on it when this daemon opened it (W17). */
   restored: boolean;
   /** The saved state of a session another host holds: drawn, and nothing writes (W16). */
   readOnly: boolean;
@@ -280,6 +280,16 @@ function heldOf(error: unknown): SessionHeld | null {
 /** The daemon's word that it holds no such session, as against no word from it at all. */
 function isNotFound(error: unknown): boolean {
   return error instanceof DaemonRefusal && error.code === 'session_not_found';
+}
+
+/** Nothing starts a task that ended this way unless the person asks. */
+const OVER: ReadonlySet<string> = new Set(['completed', 'skipped', 'failed']);
+
+/** Whether a run of this plan stopped with something cut off or still to do: a run that came to its end has nothing to resume. */
+function leftUnfinished(plan: SurfacePlan): boolean {
+  if (!hasRunHistory(plan)) return false;
+  // A surface plan's tasks are the plan's tasks as sent: the cast names them so.
+  return resumeOwed(plan.tasks as Task[]) || [...walkPlan(plan.tasks)].some(({ task }) => !OVER.has(task.status));
 }
 
 /** Whether anything has happened in this plan: a run, or a task that left `pending`. */
@@ -668,6 +678,7 @@ export class DaemonSessionHost {
       handoff: () => this.view.run.current.handoff ?? this.view.run.current.runMerge,
       isExecuting: () => this.snapshot.state.isExecuting,
       mergeCall: () => this.mergeCall(this.sessionId),
+      trailerDisclosure: () => this.trailerDisclosure(),
     }, this.chatHostPort());
     this.chat = this.router.chat;
     this.agents = new AgentDetection(transport, workspace, (msg) => this.emit(msg), options.detectionTimeoutMs, () => this.sessionId, undefined, () => (this.fresh ? this.heldPlanner : null), () => (this.fresh ? this.heldRunners : null));
@@ -975,11 +986,6 @@ export class DaemonSessionHost {
     }
   }
 
-  /** Whether a review of the run can be shown, so Review & Merge all has a review step to take. */
-  get reviewing(): boolean {
-    return this.reviewer !== null;
-  }
-
   /**
    * Put text in the planner's composer ahead of the draft, unsent, as a
    * queued prompt taken back is: the person reads it and sends it. A planner
@@ -1168,7 +1174,7 @@ export class DaemonSessionHost {
   private adopt(sessionId: string, adopted: AdoptSessionResponse, wasLive: boolean): void {
     this.switchTo(sessionId, false, adopted.goal);
     this.showLoaded(adopted);
-    this.update({ restored: !wasLive && hasRunHistory(adopted.plan) });
+    this.update({ restored: !wasLive && leftUnfinished(adopted.plan) });
   }
 
   /**
@@ -1399,6 +1405,8 @@ export class DaemonSessionHost {
   /** A blank session: nothing is created on the daemon until the first message starts the planner. */
   newSession(): void {
     this.blank();
+    // Its screen names the commit the next run starts from, which a merge in the session before it moved.
+    void this.readIsolationPreview();
   }
 
   /** `offer`: text for the composer, ahead of a kept message the session gives back: the composer takes one unsent prompt, so they go as one. */
@@ -2330,6 +2338,11 @@ export class DaemonSessionHost {
     if (!heldRunners.released && this.sentRunners.get(sessionId) === heldRunners) this.sentRunners.delete(sessionId);
   }
 
+  /** The line on the commit trailer, for the merge confirmation about to be shown (ADR-0030); none from a daemon that does not know it. */
+  async trailerDisclosure(): Promise<string | undefined> {
+    return this.call('settings.trailerNote').then(({ line }) => line, () => undefined);
+  }
+
   /** Whether to show the note on subplanners for `runners` now (ADR-0055 D22); a daemon older than it never says so. */
   async claimSubplannerNote(runners: string[]): Promise<boolean> {
     return this.call('settings.subplannerNote', undefined, { runners }).then(({ show }) => show, () => false);
@@ -2933,12 +2946,13 @@ export class DaemonSessionHost {
       if (isSettingsChanged(event.frame)) { this.requestSettingsReread(event.frame); return; }
       // The workspace's list or pins, changed on some surface: the Sessions list reads them again.
       if (isSessionsChanged(event.frame)) { this.update({ sessionsRevision: this.snapshot.sessionsRevision + 1 }); return; }
-      // What earlier runs left, swept or acted on from any surface: the Left over list reads it again.
+      // What earlier runs left, swept or acted on from any surface: the lists read it again, and so does the empty screen, which names the last run and the branch.
       const workspaceFrame: { type: string } = event.frame;
       if (isLeftoversSwept(workspaceFrame)) {
         const { freed, deleted } = workspaceFrame;
         const { revision, freed: before, deleted: deletedBefore } = this.snapshot.leftovers;
         this.update({ leftovers: { revision: revision + 1, freed: freed?.runs > 0 || (freed?.worktrees ?? 0) > 0 ? freed : before, deleted: deleted ?? deletedBefore } });
+        if (this.lastGoalRetry && this.fresh) { void this.readLastGoal(); void this.readIsolationPreview(); }
         return;
       }
       // Widened first: narrowing a session frame to one it never is leaves nothing to read.

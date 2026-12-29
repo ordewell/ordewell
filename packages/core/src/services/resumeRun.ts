@@ -1,8 +1,7 @@
 import { flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, runsAsOps, waitsOnFailedTurn, type Task } from '../models/Task';
-import { UNCHECKED_REASON } from '../models/settleFromLog';
+import { INTERRUPTED_REASON, UNCHECKED_REASON } from '../models/cutReasons';
 import { afterAllReader } from './AfterAll';
 import { continuability } from './continuation';
-import { INTERRUPTED_REASON } from './VerdictEngine';
 
 /** A task as Resume run names it: its id, how the plan numbers it ("#4", "#4.1") and its title. */
 export interface ResumedTask {

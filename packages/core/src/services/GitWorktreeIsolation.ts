@@ -2,6 +2,7 @@ import { changeNames, landedFiles, placedLandings, readLandedDiff, readTaskDiff,
 import { randomBytes } from 'crypto';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import type { IConfig } from '../interfaces/IConfig';
 import type {
@@ -663,8 +664,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    */
   async preview(workspaceRoot: string): Promise<IsolationPreview> {
     try {
-      const [group, empty] = await Promise.all([this.previewGroup(workspaceRoot), isEmptyFolder(workspaceRoot)]);
-      return empty ? { ...group, emptyFolder: true } : group;
+      const [group, empty, code] = await Promise.all([this.previewGroup(workspaceRoot), isEmptyFolder(workspaceRoot), holdsCode(workspaceRoot)]);
+      return { ...group, ...(empty ? { emptyFolder: true } : {}), ...(code ? { code: true } : {}) };
     } catch (err) {
       return { status: 'failed', repos: [], shared: [], error: err instanceof Error ? err.message : String(err) };
     }
@@ -4183,6 +4184,33 @@ async function isEmptyFolder(dir: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html?|s?css|py|ipynb|rb|php|go|rs|java|kts?|scala|clj|swift|mm?|cc?|cpp|cxx|hh?|hpp|cs|fs|vb|dart|exs?|erl|hs|ml|lua|r|jl|pl|sh|bash|zsh|ps1|sql|tf|sol|zig|nim)$/i;
+const FETCHED = new Set(['node_modules', 'vendor', 'venv', 'target', 'dist', 'build', '__pycache__']);
+const CODE_LOOK_ENTRIES = 3000;
+
+/**
+ * Whether a source file lies in `root`: the top first, then folder by folder,
+ * up to a number of entries that keeps the first screen quick. The home folder,
+ * or one that holds it, is read at its top alone: macOS asks the person about
+ * Documents, Photos and other apps' data as each is opened.
+ */
+async function holdsCode(root: string): Promise<boolean> {
+  const fromHome = path.relative(realDir(root), realDir(os.homedir()));
+  const holdsHome = fromHome.split(path.sep)[0] !== '..' && !path.isAbsolute(fromHome);
+  const folders = [root];
+  let left = CODE_LOOK_ENTRIES;
+  for (let dir = folders.shift(); dir !== undefined; dir = folders.shift()) {
+    try {
+      for await (const entry of await fs.promises.opendir(dir)) {
+        if (left-- <= 0) return false;
+        if (entry.isFile() && SOURCE_FILE.test(entry.name)) return true;
+        if (!holdsHome && entry.isDirectory() && !entry.name.startsWith('.') && !FETCHED.has(entry.name)) folders.push(path.join(dir, entry.name));
+      }
+    } catch { /* A folder that cannot be read shows no code. */ }
+  }
+  return false;
 }
 
 /** The preview alone, for a surface that shows isolation without ever running it. */

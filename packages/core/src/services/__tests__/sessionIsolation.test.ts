@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { makeSession, FakeRunnerSession, taskOf, saves, testWorkspace } from './sessionTestKit';
-import { fakeConfig, FakeWorktreeIsolation, flushMicrotasks } from '../../testing';
+import { fakeConfig, FakeWorktreeIsolation, flushMicrotasks, homeEnv, setEnv } from '../../testing';
 import * as sessionStore from '../../utils/sessionStore';
 import { createTask, type LegacyPlanState, type Task } from '../../models/Task';
 import type { IRunner } from '../../interfaces/IRunner';
@@ -941,6 +941,23 @@ describe('Session isolation actions on a landed run', () => {
     vi.spyOn(isolation, 'reviewDiff').mockResolvedValue('diff --git a/x b/x\n');
 
     expect(await session.reviewRunDiff()).toBe('diff --git a/x b/x\n');
+  });
+
+  it('names the line it writes into the commit beside a merge no surface named it for, once on this machine (ADR-0030)', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-trailer-home-'));
+    const restore = setEnv(homeEnv(home));
+    try {
+      const told = async () => {
+        const { session, notices } = await landed();
+        await session.execute({ command: 'merge_all' }, { kind: 'user' });
+        return notices.map((notice) => notice.message).filter((message) => message.includes('Planned-with'));
+      };
+      expect(await told()).toEqual(['This commit will end with Planned-with: Ordewell. `ordewell trailer off` removes it.']);
+      expect(await told()).toEqual([]);
+    } finally {
+      restore();
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it('starts the run afresh after a discard', async () => {

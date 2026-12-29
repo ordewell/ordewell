@@ -1832,6 +1832,7 @@ async function loadRunners(deps: EffectDeps, sessionId?: string, options?: { rec
     // The daemon's own rows, auth included: re-typing the bag here is how the
     // login verdict used to get dropped before any surface could flag it.
     runners: state.runners ?? [],
+    ...(state.platform ? { platform: state.platform } : {}),
     orchestratorModel: state.orchestratorModel,
   });
   return state;

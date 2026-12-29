@@ -8,8 +8,21 @@ import { api, post } from './webview';
 
 const GOAL = 'Take care of #1/F1: The Windows installer was not tested';
 const composer = (): HTMLTextAreaElement => document.querySelector<HTMLTextAreaElement>('.chat-input-wrapper textarea')!;
-const offer = (nextGoal?: string): void => post({ type: 'runView', view: { tasks: [], runMerge: null, handoff: null, mergeResult: null, nextGoal } });
+const offer = (nextGoal?: string): void => post({ type: 'runView', view: { tasks: [], runMerge: null, handoff: null, mergeResult: null, nextGoal, whatNext: nextGoal ? true : undefined } });
+const merged = (whatNext?: true): void => post({ type: 'runView', view: { tasks: [], runMerge: null, handoff: null, mergeResult: null, whatNext } });
 const row = (): HTMLElement | null => screen.queryByRole('button', { name: `Next: ${GOAL}` });
+
+describe('the empty composer after a merge that left nothing open', () => {
+  it('asks what is next, and has tips only from then on', () => {
+    render(<App />);
+    expect(composer().placeholder).toBe('Describe what you want to build, or type / for commands');
+    merged(true);
+    expect(composer().placeholder).toBe('What next?');
+    expect(composer()).toHaveAccessibleDescription('What next?');
+    merged(undefined);
+    expect(composer().placeholder).toMatch(/^Tip: Use \//);
+  });
+});
 
 describe('the next goal under the empty composer', () => {
   beforeEach(() => {

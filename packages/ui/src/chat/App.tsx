@@ -20,6 +20,7 @@ import { OpenNeedsYouContext } from './planFilter';
 import PlanCardGroup from './components/PlanCardGroup';
 import DecisionRecordPanel from './components/DecisionRecordPanel';
 import PlanApprovalCard from './components/PlanApprovalCard';
+import { OvertakenContext, overtakenByMerge } from './overtaken';
 import { SpeakerLabelsContext } from './speakerLabels';
 import { RemoveAttachmentsContext } from './removeAttachments';
 import { SentFilesContext, useHostFiles } from './sentFiles';
@@ -32,7 +33,7 @@ import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, MessageBlock, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, isAccountRunnerId, needsYou, noModelListMessage, NO_PLANNER_MODEL, keyTipContext, orderByChoice, planList, planProgressCount, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, perTokenRunners, subplannerNoteAbout, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, answersPlanner, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, isAccountRunnerId, needsYou, noModelListMessage, NO_PLANNER_MODEL, orderByChoice, planList, planProgressCount, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, perTokenRunners, subplannerNoteAbout, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import { plannerModelsOf, READY_CHOICE, runnerChoicesOf, taskRunnerOptionsOf } from './plannerView';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
@@ -180,7 +181,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
   const {
     conversation, plan, isExecuting, isResearchActive, error, models, modelsByRunner,
     runnerList, enabledRunnerIds, pendingRunners, pendingPlanner, modelAllowlist, held, queue, planRevision, unsent, modesByRunner, runnerNotice, modelConfig,
-    modelOptions, configuredProviders, providersKnown, planner, plannerKnown, plannerDetecting, runnersKnown, hostPlatform, detectionError, isReady, modelDiscoveryErrors, modelDiscoveryStale,
+    modelOptions, configuredProviders, planner, plannerKnown, plannerDetecting, runnersKnown, hostPlatform, detectionError, isReady, modelDiscoveryErrors, modelDiscoveryStale,
     runnerDiscoveryErrors, plannerDiscoveryErrors, modelDiscovery,
     skills, taskSkills, checkpoint, taskOutput, run, activity, starting, dockExpanded, dockHeight, settingsRequest, accountLimits, plannerTurnStartedAt,
   } = host;
@@ -208,14 +209,9 @@ export default function App({ layout = 'chat', selection, readBack }: {
   // plans on its own subscription, so key-less is a working setup, not a
   // first-run wall.
   const canPlan = configuredProviders.length > 0 || planner.backends.some((b) => b.usable);
-  // The /key-set tip says a key runs tasks on the built-in runner, so it is
-  // noise to someone with a provider runner, and news to someone whose only
-  // key serves the planner alone (Perplexity's). The terminal UI's rule too.
-  const { providerKeySet } = keyTipContext(
-    { ids: configuredProviders, known: providersKnown },
-    { ids: runnerList.map((r) => r.id), known: runnersKnown },
-  );
-  const tipContext = useMemo<ComposerTipContext>(() => (providerKeySet === undefined ? {} : { providerKeySet }), [providerKeySet]);
+  // Tips wait for a first merged run, which this folder's last session or the one on screen can show.
+  const mergedBefore = useRef(false);
+  if (host.lastGoal?.merge === 'merged' || run.whatNext) mergedBefore.current = true;
   const hasContent = blocks.length > 0 || isResearchActive || isExecuting || !!error;
   /** The first screen is on show, with every signed-out agent's own row. */
   const emptyStateShown = !hasContent && isReady && canPlan;
@@ -932,19 +928,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
   };
 
   // With no plan yet, the last word the planner had is what a reply answers.
-  // The tip has taken the placeholder, so this cue sits under the input instead
-  // of replacing it (#137).
-  const replyCue = (): string | undefined => {
-    if (getPlaceholder() !== undefined) return undefined;
-    if (plan && plan.tasks.length > 0) return undefined;
-    // The usage line always sits last (core keeps it there), so look for the
-    // last thing said rather than the last block. A later user message answers
-    // the planner, and streaming text is not a settled reply yet.
-    const last = [...blocks].reverse().find((b) => b.type === 'message');
-    return last?.type === 'message' && last.role === 'planner' && !last.streaming
-      ? 'Reply to the planner'
-      : undefined;
-  };
+  const plannerWaits = !(plan && plan.tasks.length > 0) && answersPlanner(blocks);
 
   const plannerModels = useMemo(
     () => plannerModelsOf({ planner, modelsByRunner, modelOptions, modelConfig }),
@@ -984,6 +968,9 @@ export default function App({ layout = 'chat', selection, readBack }: {
   // declined or failed settles on the planner it reports, and a planner state
   // sent for an earlier pick or an unrelated detection leaves a later pick lit.
   const activePlanner = pendingPlanner?.provider ?? planner.provider;
+  /** Who plans, in the words the first screen has for it; nothing until the host has said. */
+  const plannerName = planner.backends.find((b) => b.id === activePlanner)?.label;
+  const plannerLine = plannerName && [plannerName, plannerModels.current?.modelLabel ?? (planner.runner ? AGENT_DEFAULT_MODEL : NO_PLANNER_MODEL.toLowerCase())].join(' · ');
   /** The backend behind that choice, whose own auth verdict the Settings row carries. */
   const activeBackend = planner.backends.find((b) => b.id === activePlanner);
   /**
@@ -1208,6 +1195,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
   const liveTasks = useMemo(() => (plan ? withRunStatus(plan.tasks, run.tasks) : []), [plan, run.tasks]);
 
   const counts = useMemo(() => ({ ...planProgressCount(liveTasks), running: listed?.running ?? 0 }), [liveTasks, listed]);
+
+  const overtaken = useMemo(() => overtakenByMerge(blocks, plan?.mergedRun), [blocks, plan?.mergedRun]);
 
   /** The one usage block, drawn pinned below the conversation rather than scrolling in it. */
   const usageBlock = useMemo(() => blocks.find((b) => b.type === 'usage'), [blocks]);
@@ -1521,6 +1510,9 @@ export default function App({ layout = 'chat', selection, readBack }: {
           <div className="setup-block-hint">
             {PLANNER_HINT}
           </div>
+          {planner.unusedPlanningKey && planner.runner && (
+            <div className="setup-block-hint">{describeUnusedPlanningKey(planner.provider, planner.unusedPlanningKey, CHAT_PICK_PLANNER)}</div>
+          )}
           {offeredBackends.length > 0 ? (
             <>
               <div className="planner-backends">
@@ -1738,22 +1730,25 @@ export default function App({ layout = 'chat', selection, readBack }: {
           <EmptyState
             last={{ goal: host.lastGoal, onOpen: handleOpenSession }}
             onLoadSession={handleLoadSession}
-            runSettings={host.runSettings}
-            signedOut={signedOutPlanners}
+            planner={noAgentReady ? undefined : plannerLine}
+            autorun={host.runSettings?.run.autorun}
+            autonomous={host.runSettings?.autonomous}
+            signedOut={noAgentReady ? signedOutPlanners : signedOutPlanners.filter((row) => row.runner === planner.runner)}
             signInFirst={noAgentReady}
             examples={noAgentReady ? undefined : { goals: exampleGoalsFor(host.isolationPreview), onChoose: chooseGoal, hidden: !composerEmpty }}
             isolationPreview={host.isolationPreview}
-            plannerNote={planner.unusedPlanningKey && planner.runner ? describeUnusedPlanningKey(planner.provider, planner.unusedPlanningKey, CHAT_PICK_PLANNER) : undefined}
           />
         )}
 
         <ReadBackSign back={readBackSign} of="messages" />
-        <ConversationBlocks
-          key={host.conversationEpoch}
-          blocks={drawnBlocks}
-          onShowPlan={handleShowPlan}
-          onResolveApproval={handleResolveApproval}
-        />
+        <OvertakenContext.Provider value={overtaken}>
+          <ConversationBlocks
+            key={host.conversationEpoch}
+            blocks={drawnBlocks}
+            onShowPlan={handleShowPlan}
+            onResolveApproval={handleResolveApproval}
+          />
+        </OvertakenContext.Provider>
 
         {/* After the message it belongs to, which is what the user reads first. */}
         {error && (
@@ -1834,9 +1829,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
         disabled={false}
         // Until something can plan, the tips name commands that lead nowhere yet, or repeat the first screen's second button.
         placeholder={getPlaceholder() ?? (nothingCanPlan && !touch ? 'Message' : undefined)}
-        hint={replyCue()}
         nextGoal={plannerBusy || isExecuting || isStarting || held.length + queue.length > 0 ? undefined : run.nextGoal}
-        tipContext={tipContext}
+        moment={{ merged: mergedBefore.current, waiting: plannerWaits, whatNext: run.whatNext === true }}
         isTurnRunning={plannerBusy}
         unsent={unsent}
         chosen={chosenGoal}

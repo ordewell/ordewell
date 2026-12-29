@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, Notification, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, Notification, Tray } from 'electron';
 import {
   augmentedPath,
   connectRemote,
@@ -46,7 +46,6 @@ import { menuTemplate } from './menu';
 import { registerNewWindowEntries } from './osEntries';
 import { ProjectOpener } from './projectOpener';
 import { AttentionNotifier } from './notifications';
-import { completeMacInstall } from './installCompletion';
 import { StartupLog } from './startupLog';
 import { PrefsStore } from './prefs';
 import { RecentsStore } from './recents';
@@ -518,14 +517,6 @@ async function main(): Promise<void> {
   late.launch = (data) => { void launch(data, false); };
 
   await launch(thisLaunch, true);
-  if (mac && app.isPackaged && osSurfacesAllowed() && app.isInApplicationsFolder()) {
-    void completeMacInstall({
-      bundle: dirname(dirname(dirname(app.getPath('exe')))),
-      receipt: join(userData, 'install-completion.json'),
-      show: async (options) => (await dialog.showMessageBox(options)).response,
-      trash: (path) => shell.trashItem(path),
-    }).catch((error: unknown) => { console.warn(`[install] ${error instanceof Error ? error.message : String(error)}`); });
-  }
   // The welcome window can paint while the user's login profile resolves.
   // Only the daemon and its runners need the resulting PATH.
   process.env.PATH = await resolvedPath;

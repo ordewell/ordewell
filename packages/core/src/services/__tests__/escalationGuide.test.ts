@@ -299,6 +299,12 @@ describe('in a child plan, whose run merges into its delegated task\'s branch (A
     }
   });
 
+  it('names only the repositories of a group that hold landed work', () => {
+    const repo = (path: string, baseBranch: string, landed: RunMergeView['landed']) => ({ ...merge.repos[0]!, path, baseBranch, landed });
+    const group = { ...merge, repos: [repo('api', 'main', merge.landed), repo('web', 'trunk', [])] };
+    expect(entryOf('merge-all', { merge: group }).guide?.why).toBe('The work of 1 task is not in your branch main yet.');
+  });
+
   it('says Merge all lands the work in the delegated task\'s branch', () => {
     const { guide } = entryOf('merge-all', CHILD);
     expect(guide?.why).toBe('The work of 1 task is not in its delegated task\'s branch yet.');

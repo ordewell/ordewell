@@ -137,10 +137,6 @@ const GRAPH_KEY = tabKey(PLAN_GRAPH_TAB);
 
 const fixedTab = (ref: TabRef): Tab => ({ ...ref, key: tabKey(ref), preview: false, fixed: true });
 
-function isActivity(value: unknown): value is ActivityId {
-  return typeof value === 'string' && (ACTIVITIES as readonly string[]).includes(value);
-}
-
 /** Whether the sidebar and the plan panel are drawn docked, after the window has had its say. */
 export function shown(layout: Layout): { sidebar: boolean; plan: boolean } {
   return { sidebar: layout.sidebarOpen && !layout.squeezed.sidebar, plan: layout.planOpen && !layout.squeezed.plan };
@@ -197,7 +193,8 @@ export function initialLayout(viewport: Viewport, saved?: SavedLayout): Layout {
   if (saved?.plan !== undefined) userSizes.plan = saved.plan;
   if (saved?.terminal !== undefined) userSizes.terminal = saved.terminal;
   return fit({
-    activity: isActivity(saved?.activity) ? saved.activity : 'sessions',
+    // Always where the work is: the view last used may be one with nothing left in it.
+    activity: 'sessions',
     sidebarOpen: saved?.sidebarOpen ?? true,
     planOpen: saved?.planOpen ?? true,
     terminalOpen: saved?.terminalOpen ?? false,
@@ -218,7 +215,6 @@ export function initialLayout(viewport: Viewport, saved?: SavedLayout): Layout {
 export function savedLayout(layout: Layout): SavedLayout {
   return {
     ...layout.userSizes,
-    activity: layout.activity,
     sidebarOpen: layout.sidebarOpen,
     planOpen: layout.planOpen,
     terminalOpen: layout.terminalOpen,

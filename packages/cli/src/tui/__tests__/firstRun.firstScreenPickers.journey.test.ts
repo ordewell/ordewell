@@ -73,24 +73,11 @@ describe('first run, machine A: the first screen and its pickers', () => {
   }
 
   describe('the first screen', () => {
-    it('marks signed-out Claude Code on the Runners line in words, with its login, with colour off', async () => {
+    it('names only who plans: an agent signed out or too old waits in the pickers', async () => {
       const lines = screen((await firstScreen()).state());
 
-      const start = lines.findIndex((line) => /^\s*Runners\b/.test(line));
-      const end = lines.findIndex((line, i) => i > start && /^\s*Autonomy\b/.test(line));
-      expect(start).toBeGreaterThanOrEqual(0);
-      const runners = lines.slice(start, end < 0 ? start + 1 : end).join(' ');
-      expect(runners).toContain('Claude Code');
-      expect(runners).toContain('signed out');
-      expect(runners).toContain('/login claude-code');
-    });
-
-    it('names the installed Copilot CLI it cannot use, with the reason', async () => {
-      const lines = screen((await firstScreen()).state());
-
-      const copilot = lines.filter((line) => line.includes('GitHub Copilot CLI'));
-      expect(copilot.some((line) => line.includes('too old'))).toBe(true);
-      expect(lines.join('\n')).toContain('1.0.105');
+      expect(lines.some((line) => line.startsWith('Planner: Codex'))).toBe(true);
+      expect(lines.join('\n')).not.toMatch(/Claude Code|Copilot/);
     });
   });
 

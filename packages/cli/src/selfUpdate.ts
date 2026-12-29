@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'child_process';
-import { accessSync, constants, realpathSync } from 'fs';
-import { dirname, posix } from 'path';
+import { accessSync, constants, existsSync, realpathSync } from 'fs';
+import { dirname, join, posix } from 'path';
 import { installMethod, isSea, type SeaDeps } from '@ordewell/core';
 import { cliVersion } from './version';
 
@@ -177,6 +177,30 @@ export function updateHint(command: string, deps: Pick<SelfUpdateDeps, 'sea' | '
   if (copy.kind === 'npx') return '`npx ordewell@latest` runs it';
   if (copy.kind === 'source') return 'pull and rebuild this checkout';
   return command;
+}
+
+/**
+ * What runs this copy from another terminal. A binary whose folder is not on
+ * PATH yet, as after a first install, is named by its whole path.
+ */
+export function ownCommand(deps: Pick<SelfUpdateDeps, 'sea' | 'entry' | 'env'> & { exists?: (path: string) => boolean } = {}): string {
+  const sea = deps.sea ?? {};
+  if (!isSea(sea)) {
+    const copy = nodeCopy(deps, sea);
+    // A project's own install is on no shell's PATH; the project's package.json beside its node_modules tells it.
+    const local = copy.kind === 'npm' && (deps.exists ?? existsSync)(join(copy.modules, '..', 'package.json'));
+    return copy.kind === 'npx' || local ? 'npx ordewell' : 'ordewell';
+  }
+  const own = sea.execPath ?? process.execPath;
+  // The first one on PATH is what a shell runs, so another copy ahead of this one is not it.
+  const onPath = ((deps.env ?? process.env).PATH ?? '').split(':').filter(Boolean).flatMap((dir) => {
+    try {
+      return [(sea.realpath ?? realpathSync)(posix.join(dir, 'ordewell'))];
+    } catch {
+      return [];
+    }
+  });
+  return onPath[0] === realPath(own, sea) ? 'ordewell' : shellWord(own);
 }
 
 /**

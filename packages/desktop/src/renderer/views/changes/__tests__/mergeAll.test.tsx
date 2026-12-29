@@ -1,8 +1,9 @@
 import { act, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MergePreflightResponse } from '@ordewell/core';
-import type { ConfirmationRequest } from '@ordewell/ui/host';
-import { FrameStore } from '../../../frame/store';
+import type { WindowConfirmation } from '../../../session/ConfirmDialog';
+import { Sidebar } from '../../../frame/Sidebar';
+import { FrameProvider, FrameStore } from '../../../frame/store';
 import { DaemonHost, daemonHost, resetDaemonHosts } from '../../../session/DaemonHost';
 import { fakeDaemon, ok, surfacePlan } from '../../../session/__tests__/fakeDaemon';
 import { register } from '../ChangesSidebar';
@@ -34,8 +35,8 @@ async function setup(preflight: MergePreflightResponse | null, choice: Preflight
     daemon.push('s1', { type: 'connected', sessionId: 's1' }, { type: 'run_snapshot', sessionId: 's1', view: runView(tasks, HANDOFF), stream: 'd1', seq: 0 });
   });
   const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
-  const asked: Array<{ request: ConfirmationRequest<PreflightChoice>; body: JSX.Element }> = [];
-  const ask = async (request: ConfirmationRequest<PreflightChoice>, body: JSX.Element) => { asked.push({ request, body }); return choice; };
+  const asked: Array<{ request: WindowConfirmation<PreflightChoice>; body: JSX.Element }> = [];
+  const ask = async (request: WindowConfirmation<PreflightChoice>, body: JSX.Element) => { asked.push({ request, body }); return choice; };
   const run = () => act(() => mergeAll(store.api, host, ask));
   return { daemon, host, store, asked, run };
 }
@@ -61,6 +62,74 @@ describe('Merge all', () => {
     render(asked[0]!.body);
     expect(screen.getByRole('list', { name: 'Where it lands' })).toHaveTextContent('Lands on main in the workspace');
     expect(daemon.calls('plans.isolationMerge')).toEqual([[{ sessionId: 's1' }, {}]]);
+  });
+
+  it('is at the foot of the sidebar, where no row of the lists can be under it', async () => {
+    const { daemon, store } = await setup(CLEAN, null);
+    register(store.api);
+    await act(() => daemonHost(WORKSPACE).open('s1'));
+    await act(async () => { daemon.push('s1', { type: 'connected', sessionId: 's1' }, { type: 'run_snapshot', sessionId: 's1', view: runView([], HANDOFF), stream: 'd1', seq: 0 }); });
+    act(() => store.api.showActivity('changes'));
+    render(<FrameProvider value={store}><Sidebar /></FrameProvider>);
+    const button = screen.getByRole('button', { name: 'Merge all' });
+    expect(button.closest('.frame-sidebar')).not.toBeNull();
+    expect(button.closest('.frame-sidebar-body')).toBeNull();
+    expect(screen.getByRole('searchbox', { name: 'Filter changed files' }).closest('.frame-sidebar-body')).not.toBeNull();
+  });
+
+  it('asks once for a double click, and merges once', async () => {
+    const { daemon, host, store } = await setup(CLEAN, null);
+    let answer: (choice: PreflightChoice | null) => void = () => undefined;
+    const ask = vi.fn(() => new Promise<PreflightChoice | null>((resolve) => { answer = resolve; }));
+    let both: Promise<unknown> = Promise.resolve();
+    await act(async () => { both = Promise.all([mergeAll(store.api, host, ask), mergeAll(store.api, host, ask)]); });
+    expect(ask).toHaveBeenCalledTimes(1);
+    await act(async () => { answer('merge'); await both; });
+    expect(daemon.calls('plans.isolationMerge')).toHaveLength(1);
+
+    // The next press asks again.
+    await act(async () => { void mergeAll(store.api, host, ask); });
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it('says which branch is checked out where the merge would be refused, and does not call it clean', async () => {
+    const { asked, run } = await setup({ ...CLEAN, repos: [{ repo: 'api', branch: 'main', overlap: [], otherDirty: false, checkedOut: 'other' }, { repo: 'web', branch: 'trunk', overlap: [], otherDirty: false, checkedOut: null }, { repo: 'docs', branch: 'main', overlap: [], otherDirty: false }] }, null);
+    await run();
+    render(asked[0]!.body);
+    const [api, web, docs] = [...screen.getByRole('list', { name: 'Where it lands' }).children];
+    expect(api).toHaveTextContent('Your checkout is on other now. Check out main first: until then nothing is merged.');
+    expect(api).not.toHaveTextContent('clean');
+    expect(web).toHaveTextContent('on no branch (a detached HEAD) now. Check out trunk first');
+    expect(docs).toHaveTextContent('clean');
+  });
+
+  describe('the line Ordewell ends its commits with (ADR-0030)', () => {
+    const LINE = 'This commit will end with Planned-with: Ordewell. `ordewell trailer off` removes it.';
+    const owes = { 'settings.trailerNote': ok({ line: LINE }) };
+
+    it('is named in the confirmation of the first merge that would write it', async () => {
+      const { asked, run } = await setup(CLEAN, null, owes);
+      await run();
+      expect(asked[0]!.request.detail).toContain(LINE);
+    });
+
+    it('is not claimed where the dialog offers no merge, or none is shown', async () => {
+      const deploy = runTask({ id: 't3', order: 3, title: 'Deploy', status: 'in_progress', ops: true });
+      const { daemon, asked, run } = await setup(OVERLAP, null, owes, async () => null, [deploy]);
+      await run();
+      expect(asked[0]!.request.choices.map((c) => c.id)).toEqual(['commit']);
+      expect(daemon.calls('settings.trailerNote')).toEqual([]);
+
+      const other = await setup(OVERLAP, null, owes);
+      await act(() => stashAndMerge(other.store.api, other.host));
+      expect(other.daemon.calls('settings.trailerNote')).toEqual([]);
+    });
+
+    it('is left out by a daemon that does not know it, and the merge is asked for all the same', async () => {
+      const { asked, run } = await setup(CLEAN, null, { 'settings.trailerNote': { ok: false, status: 404, error: 'Not Found', data: '404 Not Found' } });
+      await run();
+      expect(asked).toHaveLength(1);
+    });
   });
 
   it('labels an overlapping file agents load when they start, and no other', async () => {
@@ -264,15 +333,13 @@ describe('Stash and merge, where a merge is held by the checkout', () => {
   });
 });
 
-describe('the session\'s Review & Merge all', () => {
+describe('the session\'s Merge all', () => {
   it('opens the Changes view, and sends every Merge all through the preflight once the view is registered', async () => {
     const daemon = fakeDaemon({ 'sessions.load': ok({ ok: true, plan: surfacePlan([]), goal: 'g' }), 'plans.mergePreflight': ok(CLEAN) });
     const store = new FrameStore({ workspace: WORKSPACE, platform: 'linux' });
     const showActivity = vi.spyOn(store.api, 'showActivity');
     const host = daemonHost(WORKSPACE);
-    expect(host.reviewing).toBe(false);
     const off = register(store.api);
-    expect(host.reviewing).toBe(true);
 
     await act(() => host.handle({ type: 'isolationAction', action: 'reviewDiff' }));
     expect(showActivity).toHaveBeenCalledWith('changes');
@@ -283,6 +350,5 @@ describe('the session\'s Review & Merge all', () => {
     expect(daemon.calls('plans.isolationMerge')).toEqual([]);
 
     off();
-    expect(host.reviewing).toBe(false);
   });
 });
