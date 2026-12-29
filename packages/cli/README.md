@@ -118,6 +118,7 @@ and `--yes` skips that.
 export AI_PROVIDER=claude-code      # plan with Claude Code, Codex or OpenCode
 
 ordewell plan --goal "Add rate limiting to the public API"
+ordewell plan --full                # read every brief and script before you run it
 ordewell run
 ordewell merge review               # read the diff
 ordewell merge                      # bring it onto your branch
@@ -127,6 +128,27 @@ ordewell decisions                  # what the planner recorded as standing (`al
 `ordewell plan --no-chat` plans in one pass, with no dialogue. When that plan's
 longest chain of dependencies is long, the planner may make one extra call to
 review its dependencies before the plan is kept.
+
+`ordewell plan --full` prints a plan whole: each task's brief, agent, model, mode,
+what it waits for, and a script's text. With `--goal` it prints the plan just made,
+without it the last one, or the one `--session-id` names. The output is Markdown
+that also reads well in a terminal: what a task says is always indented behind a
+bar, so nothing a model wrote is formatted, and a character you could not see is
+written as its code point, as is the bracket of a `##[...]` that a CI log would act on. Below the summary it says what else the session carries
+into the run: its planner, agents, run settings and recorded decisions, how many messages
+the conversation has, and the command that reads them. `--json` prints the same as one JSON document on stdout,
+with the field names `ordewell status --json` uses.
+
+When the planner asks a question it is read from the terminal, or from piped lines
+(`printf 'SQLite\n5432\n' | ordewell plan --goal "..."`). With no input left,
+`ordewell plan` prints the question, keeps the session and exits 3, not 1 as for a
+failure. `ordewell plan --reply "SQLite"` answers it later, from another shell or
+another job on the same files, and prints what the planner said and the plan, or its next
+question. It reaches the last session, or the one `--session-id` names, and also takes
+a change to a plan that is already made. When the planner cannot answer yet, at its usage
+limit say, it exits 1: the message is saved and goes with the planner's next turn, so do
+not send it again. In a job, name the session: another plan made in the same folder
+becomes the last one.
 
 `ordewell run` follows the run until its end stands: with the supervisor at
 Act, that is after the closing turn the supervisor is woken to, and it keeps
@@ -156,6 +178,20 @@ following. It prints what waits and leaves the run as it is in the daemon:
 nothing is answered, stopped or skipped. It exits 0 when every task completed or was skipped, 2 when a task
 failed or is blocked, 3 as above, and 1 when the command itself failed; a
 stopped run exits 0.
+
+On a usage limit the run waits for the reset. `ordewell run --stop-on-limit` is for
+a machine that should not sit idle: once nothing in the run can go on before a limit
+resets, it stops the run, prints when the limit resets if the agent said so, and exits 4.
+While another task still works or can start, it keeps following. When every task has ended
+and only the supervisor's closing turn waits for the limit, it exits as the tasks ended. What the tasks did is
+kept, and `ordewell resume-run` goes on from it; `ordewell run` would start a paused task
+over. A subplanner that was stopped is carried on with the `ordewell continue` command it
+prints. It goes together with `--unattended`.
+
+`ordewell run --json` prints one JSON document on stdout when it returns, and everything
+else on stderr. `outcome` is `done`, `failed`, `stopped`, `waits` or `limit`. For a limit,
+`limit.resetsAt` is the time from which the run can go on, or null when no agent said, and
+`limit.runners` names each agent with its own reset time.
 
 Run `ordewell --help` for the full list, or `ordewell setup` to write a
 starter `.env` file.

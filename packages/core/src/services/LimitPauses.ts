@@ -75,6 +75,8 @@ export interface LimitPausesHost {
   resume(taskId: string, now?: ResumeNow): Promise<void>;
   /** The reset of a limit this Session found, as its tree has it: a runner's limit is the account's, not one Session's (ADR-0055 D18). */
   limitFound?(runner: string, at: Date): Date;
+  /** When the runner said its limit resets, null when it gave no time: what a resume time, padded or guessed, does not say. */
+  announced?(runner: string, reset: Date | null): void;
   /**
    * At Act, when to try a task whose reset could not be read, or that hit
    * the limit again right after its resume, counting the try (`first` for the
@@ -222,6 +224,7 @@ export class LimitPauses {
   private waitForReset(task: Readonly<Task>, attempt: LimitedAttempt, said: string | TurnFailure): void {
     const kept = attempt.worktree ? ': its worktree is kept' : '';
     const reset = readUsageLimitReset(attempt.runner, said);
+    this.host.announced?.(attempt.runner, reset);
     const relapsed = attempt.autoResumed && Date.now() - Date.parse(attempt.startedAt) < RELAPSE_MS;
     // At Act a reset nobody knows is waited out on the retry delay instead, and never given up.
     const retry = !reset || relapsed ? this.host.retryAt?.(task.id, `${runnerLabel(attempt.runner)} hit its usage limit, and no reset time could be read`) ?? null : null;

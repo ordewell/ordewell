@@ -1,6 +1,6 @@
 import { mergeLabels, type MachineLabel } from '../models/Machine';
 import type { LegacyPlanState, PendingPlanTurn, PlannerContextPause, PlanSender, PlanTurnSource, RunnerId, SkillLoad, TurnAuthority } from '../models/Task';
-import type { QueuedPlannerMessage } from './SessionMessage';
+import type { LimitReset, QueuedPlannerMessage } from './SessionMessage';
 import { ConversationBusyError, ConversationEditError, PlannerContextPausedError, PlannerTurnDiscardedError, PlannerTurnStoppedError, PlannerUsageLimitError } from './PlannerConversation';
 import { PlannerResend, type PlannerLimit } from './PlannerResend';
 import { QuestionsShown } from './QuestionsShown';
@@ -741,6 +741,11 @@ export class PlanTurns {
    */
   get parked(): boolean {
     return this.quiet;
+  }
+
+  /** The usage limit what waits here for the planner goes again after; undefined when nothing does. */
+  limitWait(): LimitReset | undefined {
+    return (this.host.plan()?.pendingTurns?.length ?? 0) > 0 ? this.resend.waitsOn() : undefined;
   }
 
   /**

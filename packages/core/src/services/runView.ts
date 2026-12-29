@@ -161,6 +161,7 @@ export function reduceRun(view: RunView, input: RunInput): RunView {
         ...(input.activity ? { activity: input.activity } : {}),
         escalations: input.escalations ?? [],
         nextGoal: input.nextGoal,
+        limited: input.limited,
       };
     case 'task_started':
     case 'task_updated': {

@@ -485,8 +485,10 @@ wireframes are drawn at about a 1512 px window. The sizes are the ones in
     checked), then those off in Settings or too old to start, each group in
     core's order. The agents this machine does not have fold under *More
     agents (N)*, closed, so one working agent is not lost among missing
-    ones. With none installed the fold starts open, since the install pages
-    are the next step.
+    ones. With none installed and no key there are no cards: one sentence says
+    what is missing, over two buttons of equal weight, *Choose a coding agent*
+    and *Add an API key*, and a quiet link to the film. The agents, each with its install command and guide,
+    wait behind the first. The planner tab says the same (`StartWays` in ui).
   - For a runner that is signed out, the hint names the card's own buttons and
     the agent's CLI sign-in, worded by core (ADR-0052) for a window with no
     composer: "Sign in with the Log in button, or run codex login." The card

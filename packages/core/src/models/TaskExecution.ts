@@ -90,11 +90,15 @@ export const TASK_FIELDS = {
 
 type FieldsOf<K extends TaskFieldKind> = { [F in keyof typeof TASK_FIELDS]: (typeof TASK_FIELDS)[F] extends K ? F : never }[keyof typeof TASK_FIELDS];
 
+export type PlanField = FieldsOf<'plan'>;
 export type ExecutionField = FieldsOf<'execution' | 'attempt'>;
 export type AttemptField = FieldsOf<'attempt'>;
 
 const fieldsOf = <F extends keyof Task>(kinds: readonly TaskFieldKind[]): readonly F[] =>
   (Object.keys(TASK_FIELDS) as (keyof typeof TASK_FIELDS)[]).filter((f) => kinds.includes(TASK_FIELDS[f])) as F[];
+
+/** Every field that says what the plan runs: what a person who approves it consents to. */
+export const PLAN_FIELDS: readonly PlanField[] = fieldsOf<PlanField>(['plan']);
 
 /** Every field that is execution state: what a planner's rewrite of the task never changes. */
 export const EXECUTION_FIELDS: readonly ExecutionField[] = fieldsOf<ExecutionField>(['execution', 'attempt']);

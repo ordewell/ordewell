@@ -53,7 +53,7 @@ describe('run settings in the chat', () => {
   });
 
   for (const autorun of [false, true]) {
-    it(`waits for host settings on GetStarted and preserves autorun=${autorun} when planning becomes available`, () => {
+    it(`leaves autorun=${autorun} unsaid while nothing can plan, and says it once something can`, () => {
       send({ type: 'setConfiguredProviders', providers: [] });
       // Detection found no coding agent.
       send({ type: 'setPlannerBackends', backends: [{ id: 'claude-code', label: 'Claude Code', kind: 'harness', runner: 'claude-code', usable: false }], provider: 'openrouter' });
@@ -63,7 +63,7 @@ describe('run settings in the chat', () => {
 
       send({ type: 'setRunSettings', autonomous: false, run: { ...RUN_SETTINGS_DEFAULTS, autorun } });
       const note = autorun ? 'Autorun is on' : 'Nothing runs until you run the plan.';
-      expect(document.querySelector('.get-started')?.textContent).toContain(note);
+      expect(document.querySelector('.get-started')?.textContent).not.toContain(note);
       send({ type: 'setConfiguredProviders', providers: ['openrouter'] });
       expect(document.querySelector('.get-started')).toBeNull();
       expect(document.querySelector('.empty-state')?.textContent).toContain(note);
