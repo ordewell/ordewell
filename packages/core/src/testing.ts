@@ -495,9 +495,11 @@ export class FakeExecutionBackend implements ExecutionBackend {
   }
 }
 
+/** A checkout with uncommitted changes, where a run can still start from the last commit. */
+export const DIRTY_CHECKOUT: IsolationAvailability = { active: false, reason: 'dirty', fromHead: { layout: { repos: ['.'], shared: [] }, dirtyFiles: { '.': 1 } } };
+
 export type FakeIsolationCall =
   | { op: 'isActive'; workspaceRoot: string }
-  | { op: 'stash'; workspaceRoot: string }
   | { op: 'startRun'; workspaceRoot: string }
   | { op: 'prepare' | 'reopen' | 'verifyRepair'; taskId: string }
   | { op: 'integrate'; taskId: string }
@@ -623,12 +625,6 @@ export class FakeWorktreeIsolation implements IWorktreeIsolation {
   async isActive(workspaceRoot: string): Promise<IsolationAvailability> {
     this.log({ op: 'isActive', workspaceRoot });
     return this.availability;
-  }
-
-  /** Like git: once the tracked changes are stashed, the tree is no longer dirty. */
-  async stash(workspaceRoot: string): Promise<void> {
-    this.log({ op: 'stash', workspaceRoot });
-    if (!this.availability.active && this.availability.reason === 'dirty') this.availability = { active: true };
   }
 
   async startRun(workspaceRoot: string, stateRoot?: string): Promise<IsolationRun> {

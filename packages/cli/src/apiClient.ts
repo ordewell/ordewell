@@ -942,10 +942,6 @@ export class ApiClient {
     return this.isolationAction('plans.isolationCleanup', sessionId, 'Cleanup failed');
   }
 
-  continueWithStash(sessionId: string): Promise<void> {
-    return this.isolationAction('plans.isolationStash', sessionId, 'Could not stash and continue');
-  }
-
   continueFromLastCommit(sessionId: string): Promise<void> {
     return this.isolationAction('plans.isolationFromLastCommit', sessionId, 'Could not start from your last commit');
   }
@@ -954,7 +950,7 @@ export class ApiClient {
     return this.isolationAction('plans.isolationRunWithout', sessionId, 'Could not continue without isolation');
   }
 
-  private async isolationAction(id: 'plans.isolationDiscard' | 'plans.isolationCleanup' | 'plans.isolationStash' | 'plans.isolationFromLastCommit' | 'plans.isolationRunWithout', sessionId: string, failure: string): Promise<void> {
+  private async isolationAction(id: 'plans.isolationDiscard' | 'plans.isolationCleanup' | 'plans.isolationFromLastCommit' | 'plans.isolationRunWithout', sessionId: string, failure: string): Promise<void> {
     await this.call(id, failure, { params: { sessionId } });
   }
 

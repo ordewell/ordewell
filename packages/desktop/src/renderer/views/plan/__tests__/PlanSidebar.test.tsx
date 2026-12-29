@@ -64,6 +64,30 @@ describe('Sessions', () => {
     expect(await screen.findByRole('button', { name: /Ship the parser.*Running 0\/1/ })).toBeInTheDocument();
   });
 
+  it('reads Needs you, not Running, for the open session while its run waits for the person to say how it starts', async () => {
+    const daemon = fakeDaemon({
+      'sessions.load': () => ok({ ok: true, plan: surfacePlan(TASKS, 'approved'), goal: 'Ship the parser' }),
+      'sessions.list': () => ok([{ id: 's1', goal: 'Ship the parser', status: 'approved', taskCount: 1, updatedAt: '2026-11-03T09:00:00.000Z' }]),
+    });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    await act(() => host.open('s1'));
+    render(<Sessions host={host} />);
+    const snapshot = (waitsOnUser: boolean, seq: number) => ({
+      type: 'run_snapshot' as const, sessionId: 's1', stream: 'd1', seq,
+      view: {
+        tasks: [runTask({ id: 't1', order: 1, title: 'Parse the config', status: 'approved' })], runMerge: null, handoff: null, mergeResult: null,
+        activity: { starting: false, running: !waitsOnUser, scheduled: true, resumable: false, advancesOnItsOwn: true, waitsOnUser },
+      },
+    });
+    await act(async () => { daemon.push('s1', { type: 'connected', sessionId: 's1' }, snapshot(true, 0)); });
+    expect(await screen.findByRole('button', { name: /Ship the parser.*Needs you/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Running/ })).toBeNull();
+
+    await act(async () => { daemon.push('s1', snapshot(false, 1)); });
+    expect(await screen.findByRole('button', { name: /Ship the parser.*Running 0\/1/ })).toBeInTheDocument();
+  });
+
   // First-run review round 2, F5: the daemon lists a run whose tasks all ended as completed.
   it('reads Settled for the open session once its run has finished', async () => {
     let status = 'approved';

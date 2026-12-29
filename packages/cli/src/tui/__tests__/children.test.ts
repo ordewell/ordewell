@@ -1608,7 +1608,7 @@ describe('a branch and a block below the root', () => {
     expect(screen(state)).not.toContain('Nothing to hand off');
   });
 
-  it('says what blocked a child rather than offering a stash the child has no route for', () => {
+  it('says what blocked a child rather than offering a choice the child has no route for', () => {
     const state = inChild();
 
     const next = step(state, { type: 'isolationBlocked', message: 'The working tree has changes.', sessionId: state.sessionId! });

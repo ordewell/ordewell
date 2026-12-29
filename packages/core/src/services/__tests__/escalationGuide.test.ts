@@ -99,7 +99,7 @@ const EVERY_KIND: Record<EscalationKind, [Task[], Setup]> = {
   'no-prompt': [[task('t1', 1, { prompt: undefined })], {}],
   'by-hand': [[task('t1', 1, { type: 'user', title: 'Rotate the API key' }), task('t2', 2, { dependencies: ['t1'] })], {}],
   'merge-all': [[task('t1', 1, { status: 'completed' })], { run: { ...CLOSED, merge, id: 'r1' } }],
-  'blocked-run': [[], { run: { blocked: { start: 1, repos: ['.'] } } }],
+  'blocked-run': [[], { run: { blocked: { start: 1, repos: ['.'], fromLastCommit: true } } }],
   planner: [[], { run: { ...CLOSED, plannerWaits: '2026-10-30T00:00:00Z' } }],
 };
 
@@ -138,7 +138,7 @@ describe('the guide on every escalation (#505)', () => {
     ['unapproved', 'run'],
     ['by-hand', null],
     ['merge-all', 'merge-all'],
-    ['blocked-run', 'stash'],
+    ['blocked-run', 'from-last-commit'],
     ['planner', null],
   ])('recommends for a %s wait: %s', (kind, option) => {
     expect(entryOf(kind).guide?.recommended.option).toBe(option);

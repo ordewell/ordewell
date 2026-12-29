@@ -24,14 +24,14 @@ export function ensureDir(dir: string): void {
  * file's bytes and the directory entry may still be only in the page cache. So
  * the file is synced before the rename and its directory after it (ADR-0081).
  */
-export function writeFileAtomic(filePath: string, content: string): void {
+export function writeFileAtomic(filePath: string, content: string, mode?: number): void {
   const dir = path.dirname(filePath);
   ensureDir(dir);
   // Same directory, so the rename stays on one filesystem; random, so the name
   // can never collide with another process writing the same file.
   const tempPath = path.join(dir, `.${path.basename(filePath)}.${randomUUID()}.tmp`);
   try {
-    const fd = fs.openSync(tempPath, 'wx');
+    const fd = fs.openSync(tempPath, 'wx', mode);
     try {
       fs.writeFileSync(fd, content);
       fs.fsyncSync(fd);

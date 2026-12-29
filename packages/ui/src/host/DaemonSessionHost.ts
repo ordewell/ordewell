@@ -2798,8 +2798,7 @@ export class DaemonSessionHost {
 
   private async answerBlocked(sessionId: string, choice: string): Promise<void> {
     try {
-      if (choice === 'stash') await this.call('plans.isolationStash', { sessionId });
-      else if (choice === 'last_commit') await this.call('plans.isolationFromLastCommit', { sessionId });
+      if (choice === 'last_commit') await this.call('plans.isolationFromLastCommit', { sessionId });
       else if (choice === 'shared_root') await this.call('plans.isolationRunWithout', { sessionId });
     } catch (error) {
       const said = error instanceof LostCall ? error : new Error(`Could not continue the run: ${messageOf(error)}`);

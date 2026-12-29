@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { TaskOrchestrator } from '../TaskOrchestrator';
 import { createTask, type Task } from '../../models/Task';
 import type { IRunner } from '../../interfaces/IRunner';
-import { fakeConfig, FakeRunnerSession, FakeWorktreeIsolation } from '../../testing';
+import { DIRTY_CHECKOUT, fakeConfig, FakeRunnerSession, FakeWorktreeIsolation } from '../../testing';
 import { fakeNotification } from './sessionTestKit';
 import { BufferedTaskOutputSource } from '../BufferedTaskOutputSource';
 
@@ -127,7 +127,7 @@ describe('a resolver start a dirty tree parked, replayed after the revert retire
 
     const blocked: string[] = [];
     orchestrator.subscribe({ onIsolationBlocked: ({ reason }) => blocked.push(reason) });
-    isolation.availability = { active: false, reason: 'dirty' };
+    isolation.availability = DIRTY_CHECKOUT;
     await start(env, resolver.id);
     expect(blocked).toEqual(['dirty']);
 
@@ -140,7 +140,7 @@ describe('a resolver start a dirty tree parked, replayed after the revert retire
   it('does not run on a force start', async () => {
     const { orchestrator, started, resolver } = await parked(({ orchestrator: o }, id) => o.forceStartTask(id));
 
-    await expect(orchestrator.continueBlockedRun('stash')).rejects.toThrow('was skipped after this start was asked for');
+    await expect(orchestrator.continueBlockedRun('last-commit')).rejects.toThrow('was skipped after this start was asked for');
 
     expect(started(resolver)).toBe(0);
     expect(orchestrator.storeInstance.get(resolver)).toMatchObject({ status: 'skipped' });
@@ -149,7 +149,7 @@ describe('a resolver start a dirty tree parked, replayed after the revert retire
   it('does not run on a continue', async () => {
     const { orchestrator, started, resolver } = await parked(({ orchestrator: o }, id) => o.continueTask(id, 'again'), { status: 'failed' });
 
-    await expect(orchestrator.continueBlockedRun('stash')).rejects.toThrow('was skipped after this start was asked for');
+    await expect(orchestrator.continueBlockedRun('last-commit')).rejects.toThrow('was skipped after this start was asked for');
 
     expect(started(resolver)).toBe(0);
     expect(orchestrator.storeInstance.get(resolver)).toMatchObject({ status: 'skipped' });
@@ -160,13 +160,13 @@ describe('a resolver start a dirty tree parked, replayed after the revert retire
     const { orchestrator, isolation, started } = env;
     orchestrator.loadPlan([task('t1', 1), task('t2', 2)]);
     await orchestrator.skipTask('t2', 'not this one');
-    isolation.availability = { active: false, reason: 'dirty' };
+    isolation.availability = DIRTY_CHECKOUT;
     await orchestrator.forceStartTask('t2');
     expect(started('t2')).toBe(0);
 
     isolation.availability = { active: true, repos: ['.'], shared: [] };
     await orchestrator.approveReview().catch(() => undefined);
-    await orchestrator.continueBlockedRun('stash');
+    await orchestrator.continueBlockedRun('last-commit');
 
     await vi.waitFor(() => expect(started('t2')).toBe(1));
   });

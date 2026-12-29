@@ -467,7 +467,8 @@ export function plansRoute(pool: OrchestratorPool) {
   for (const [segment, run] of [
     ['discard', (s: ReturnType<typeof pool.session>) => s.discardRun()],
     ['cleanup', (s: ReturnType<typeof pool.session>) => s.cleanupRun()],
-    ['stash-and-continue', (s: ReturnType<typeof pool.session>) => s.continueWithStash()],
+    // An older app's choice: it starts on the same commit, and the edits stay where they are.
+    ['stash-and-continue', (s: ReturnType<typeof pool.session>) => s.continueFromLastCommit()],
     ['from-last-commit', (s: ReturnType<typeof pool.session>) => s.continueFromLastCommit()],
     ['run-without', (s: ReturnType<typeof pool.session>) => s.continueWithoutIsolation()],
   ] as const) {

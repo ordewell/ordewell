@@ -1,11 +1,12 @@
+import type { GitConfigWatch } from '../services/gitConfigWatch';
 import type { TaskDiffRead, TaskDiffResult } from '../services/taskDiffRead';
 import type { Task } from '../models/Task';
 import type { HandoffChange, HandoffCommit, HandoffLanding } from '../models/Handoff';
 
 /**
  * Why isolated execution is unavailable for a workspace. The orchestrator needs
- * the reason, not just a boolean: `dirty` is offered a stash or an explicit
- * "run without isolation", while the others fall back to the shared
+ * the reason, not just a boolean: `dirty` is offered a start from the
+ * last commit or an explicit "run without isolation", while the others fall back to the shared
  * workspace root with a one-line notice.
  */
 export type IsolationInactiveReason = 'disabled' | 'git-missing' | 'not-git' | 'no-commits' | 'dirty';
@@ -842,12 +843,8 @@ export interface IWorktreeIsolation {
    */
   commitRefusal?(workspaceRoot: string, repos: readonly string[]): Promise<string | null>;
 
-  /**
-   * Put the tracked changes of every dirty repo of the group on its git stash,
-   * the user's way out of a `dirty` refusal. Untracked files stay: they never
-   * block isolation.
-   */
-  stash(workspaceRoot: string): Promise<void>;
+  /** The config each repository's worktrees share with the user's checkout, over the time tasks run there. Optional: a fake has no git config. */
+  readonly configWatch?: Pick<GitConfigWatch, 'begin' | 'noteCall' | 'end' | 'recover'>;
 
   /**
    * Mint a run: resolve each repo's base ref to a commit now, and share the

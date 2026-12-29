@@ -95,7 +95,7 @@ export type Effect =
   | { type: 'isolationDiscard'; sessionId: string; branch: string }
   | { type: 'isolationCleanup'; sessionId: string; branch: string }
   /** Replays a run a dirty tree parked; `stash` puts tracked changes aside first, `shared` runs in the working tree this once. */
-  | { type: 'isolationContinue'; sessionId: string; mode: 'stash' | 'last-commit' | 'shared' }
+  | { type: 'isolationContinue'; sessionId: string; mode: 'last-commit' | 'shared' }
   /** `watch`: the resolver may start now, and no stream is open to show it. */
   | { type: 'resolveConflict'; sessionId: string; taskId: string; watch?: true }
   | { type: 'closeSession'; sessionId: string }

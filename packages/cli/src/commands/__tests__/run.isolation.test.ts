@@ -16,7 +16,7 @@ const TERMINAL = new Set(['run_concluded', 'execution_stopped']);
  * Like the daemon: an event reaches only a stream already subscribed when it
  * is broadcast. Each call that starts or resumes work broadcasts its script.
  */
-function liveDaemon(scripts: { execute?: Event[]; approve?: Event[]; stash?: Event[]; shared?: Event[]; lastCommit?: Event[] }) {
+function liveDaemon(scripts: { execute?: Event[]; approve?: Event[]; shared?: Event[]; lastCommit?: Event[] }) {
   const subscribers = new Set<(event: Event) => void>();
   const settlers = new Set<() => void>();
   // Below Act the run's end stands at once: `run_concluded` follows `execution_complete`.
@@ -38,7 +38,6 @@ function liveDaemon(scripts: { execute?: Event[]; approve?: Event[]; stash?: Eve
     executePlan: vi.fn(async () => { broadcast(scripts.execute); return { status: 'running' }; }),
     approveReview: vi.fn(async () => { broadcast(scripts.approve); return { plan: {} }; }),
     stopExecution: vi.fn().mockResolvedValue({ status: 'stopped' }),
-    continueWithStash: vi.fn(async () => { broadcast(scripts.stash); }),
     continueWithoutIsolation: vi.fn(async () => { broadcast(scripts.shared); }),
     continueFromLastCommit: vi.fn(async () => { broadcast(scripts.lastCommit); }),
   };
@@ -74,21 +73,28 @@ describe('ordewell run on a tree that blocks isolation', () => {
 
     expect(api.stopExecution).toHaveBeenCalledWith('s1');
     expect(exit).toBe('exit:1');
-    expect(stderr).toMatch(/--stash.*--without-isolation/);
+    expect(stderr).toMatch(/Commit or stash your changes and run again.*--without-isolation/);
   });
 
-  it.each([
-    ['--stash', 'stash', 'continueWithStash'],
-    ['--without-isolation', 'shared', 'continueWithoutIsolation'],
-  ] as const)('%s: continues the run and follows it to the end', async (flag, script, method) => {
-    const { api, client } = liveDaemon({ execute: [blocked], [script]: [handoff, complete] });
+  it('--without-isolation: continues the run and follows it to the end', async () => {
+    const { api, client } = liveDaemon({ execute: [blocked], shared: [handoff, complete] });
 
-    const { stdout, exit } = await capture(() => handleRun(['--session-id', 's1', flag], client));
+    const { stdout, exit } = await capture(() => handleRun(['--session-id', 's1', '--without-isolation'], client));
 
     expect(exit).toBeNull();
-    expect(api[method]).toHaveBeenCalledWith('s1');
+    expect(api.continueWithoutIsolation).toHaveBeenCalledWith('s1');
     expect(api.stopExecution).not.toHaveBeenCalled();
     expect(stdout).toMatch(/Done\. 1 completed/);
+  });
+
+  it('--stash, which a script may still pass, stashes nothing: it starts from the last commit and says so', async () => {
+    const { api, client } = liveDaemon({ execute: [{ ...blocked, fromLastCommit: true }], lastCommit: [handoff, complete] });
+
+    const { stderr, exit } = await capture(() => handleRun(['--session-id', 's1', '--stash'], client));
+
+    expect(exit).toBeNull();
+    expect(api.continueFromLastCommit).toHaveBeenCalledWith('s1');
+    expect(stderr).toContain('`--stash` no longer stashes');
   });
 
   it('--from-last-commit: continues the run from the last commit and follows it to the end', async () => {
@@ -104,7 +110,7 @@ describe('ordewell run on a tree that blocks isolation', () => {
 
   it('names --from-last-commit among the choices only where the run can start from it', async () => {
     const offered = await capture(() => handleRun(['--session-id', 's1'], liveDaemon({ execute: [{ ...blocked, fromLastCommit: true }] }).client));
-    expect(offered.stderr).toMatch(/--stash.*--from-last-commit.*--without-isolation/);
+    expect(offered.stderr).toMatch(/--from-last-commit.*--without-isolation/);
     const not = await capture(() => handleRun(['--session-id', 's1'], liveDaemon({ execute: [blocked] }).client));
     expect(not.stderr).not.toContain('--from-last-commit');
   });
@@ -118,7 +124,7 @@ describe('ordewell run on a tree that blocks isolation', () => {
     expect(api.continueFromLastCommit).not.toHaveBeenCalled();
     expect(api.stopExecution).toHaveBeenCalledWith('s1');
     expect(stderr).toContain('This run cannot start from your last commit');
-    expect(stderr).toMatch(/--stash.*--without-isolation/);
+    expect(stderr).toMatch(/Commit or stash your changes and run again.*--without-isolation/);
   });
 
   it('ordewell approve reports a block the same way', async () => {
@@ -223,25 +229,13 @@ describe('ordewell run over a repo group', () => {
     expect(stderr).not.toContain('/login');
   });
 
-  it('names the dirty repos, and says --stash stashes all of them', async () => {
+  it('names the dirty repos', async () => {
     const dirty: Event = { type: 'isolation_blocked', reason: 'dirty', repos: ['api', 'web'], message: 'Tracked files have uncommitted changes in api, web' };
     const { client } = liveDaemon({ execute: [dirty] });
 
     const { stderr } = await capture(() => handleRun(['--session-id', 's1'], client));
 
     expect(stderr).toContain('Tracked files have uncommitted changes in api, web');
-    expect(stderr).toContain('`--stash` to stash your tracked changes in api, web first');
-  });
-
-  it('--stash stashes every dirty repo through the one call, and follows the run', async () => {
-    const dirty: Event = { type: 'isolation_blocked', reason: 'dirty', repos: ['api', 'web'], message: 'dirty' };
-    const { api, client } = liveDaemon({ execute: [dirty], stash: [groupHandoff, complete] });
-
-    const { stdout, exit } = await capture(() => handleRun(['--session-id', 's1', '--stash'], client));
-
-    expect(exit).toBeNull();
-    expect(api.continueWithStash).toHaveBeenCalledTimes(1);
-    expect(stdout).toContain('api: 3 tasks landed');
   });
 });
 

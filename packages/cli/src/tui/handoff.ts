@@ -282,22 +282,16 @@ export function handleHandoffKey(
 // ── A run a dirty tree turned away ───────────────────────────────────────────
 
 const BLOCKED_ITEMS: PickerItem[] = [
-  { id: 'stash', label: 'Stash and continue', detail: 'git stash your tracked changes, then run in worktrees' },
   { id: 'last-commit', label: 'Start from my last commit', detail: 'your edits stay as they are, and the agents do not see them' },
-  { id: 'shared', label: 'Run without isolation', detail: 'this run only, in your working tree' },
-  { id: 'cancel', label: 'Cancel', detail: 'start nothing' },
+  { id: 'shared', label: 'Run without isolation', detail: 'this run only: the agents work in your checkout, on top of your edits' },
+  { id: 'cancel', label: 'Cancel', detail: 'nothing starts, and your edits stay as they are' },
 ];
 
-export type BlockedChoice = 'stash' | 'last-commit' | 'shared' | 'cancel';
+export type BlockedChoice = 'last-commit' | 'shared' | 'cancel';
 
-/** `repos` names the dirty repos of a group; each choice acts on all of them. The last commit is offered only where the daemon says the run can start there. */
-export function blockedPicker(state: TuiState, message: string, repos: string[] = [], fromLastCommit = false): TuiState {
-  const offered = fromLastCommit ? BLOCKED_ITEMS : BLOCKED_ITEMS.filter((item) => item.id !== 'last-commit');
-  const items = repos.length === 0
-    ? offered
-    : offered.map((item) => (item.id === 'stash'
-      ? { ...item, detail: `git stash the tracked changes in ${repos.join(', ')}, then run in worktrees` }
-      : item));
+/** The last commit is offered only where the daemon says the run can start there; elsewhere Cancel comes first, so Enter never runs agents on top of the user's edits. */
+export function blockedPicker(state: TuiState, message: string, fromLastCommit = false): TuiState {
+  const items = fromLastCommit ? BLOCKED_ITEMS : BLOCKED_ITEMS.filter((item) => item.id !== 'last-commit').reverse();
   return {
     ...state,
     overlay: {

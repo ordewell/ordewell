@@ -63,14 +63,15 @@ function repo(): string {
   return root;
 }
 
+/** In the person's own global config: one of the repository's would be put back as the task that lost it ends. */
 function setIdentity(root: string): void {
-  git(root, 'config', 'user.name', 'Test');
-  git(root, 'config', 'user.email', 'test@example.com');
+  git(root, 'config', '--file', globalConfig, 'user.name', 'Test');
+  git(root, 'config', '--file', globalConfig, 'user.email', 'test@example.com');
 }
 
 function unsetIdentity(root: string): void {
-  git(root, 'config', '--unset', 'user.name');
-  git(root, 'config', '--unset', 'user.email');
+  git(root, 'config', '--file', globalConfig, '--unset', 'user.name');
+  git(root, 'config', '--file', globalConfig, '--unset', 'user.email');
 }
 
 /** A runner that writes one file per attempt in the directory it was handed, then passes. */

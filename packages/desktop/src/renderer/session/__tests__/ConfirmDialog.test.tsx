@@ -39,10 +39,20 @@ describe('the confirmation dialog', () => {
     let answer!: Promise<string | null>;
     await act(async () => { answer = confirm(isolationBlockedConfirmation('You have uncommitted changes. How should this run start?', true)); });
 
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Stash and continue', 'Start from my last commit', 'Run without isolation']);
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel', 'Start from my last commit', 'Run without isolation']);
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
     expect(await answer).toBe('cancel');
+  });
+
+  it.each([
+    ['the last commit where a run can start there', true, 'Start from my last commit'],
+    ['Cancel where every other choice runs agents on top of the edits', false, 'Cancel'],
+  ])('highlights %s', async (_what, fromLastCommit, safe) => {
+    await act(async () => { void confirm(isolationBlockedConfirmation('You have uncommitted changes.', fromLastCommit)); });
+    expect(screen.getAllByRole('button').filter((b) => b.classList.contains('ow-button-primary')).map((b) => b.textContent)).toEqual([safe]);
+    expect(screen.getByText(/Run without isolation: the agents work in your checkout, on top of your edits\./)).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
   });
 
   it('calls the dismissing button what the caller says', async () => {

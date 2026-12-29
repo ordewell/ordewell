@@ -5,7 +5,7 @@ import { join } from 'path';
 import { IsolationRunController, refusedNotice, type IsolationRunListener } from '../IsolationRunController';
 import { createTask, type Task } from '../../models/Task';
 import type { IsolationOutcome } from '../../interfaces/IWorktreeIsolation';
-import { fakeConfig, FakeWorktreeIsolation, removeDir } from '../../testing';
+import { DIRTY_CHECKOUT, fakeConfig, FakeWorktreeIsolation, removeDir } from '../../testing';
 import { PlanEditError } from '../PlanEditError';
 import { PrepareFailedError } from '../isolationRecord';
 import { fakeNotification } from './sessionTestKit';
@@ -316,9 +316,9 @@ describe('IsolationRunController', () => {
   });
 
   describe('blocked run', () => {
-    it('parks the start on a dirty tree and hands it back once stashed', async () => {
+    it('parks the start on a dirty tree and hands it back once the user starts from the last commit', async () => {
       const isolation = new FakeWorktreeIsolation();
-      isolation.availability = { active: false, reason: 'dirty', repos: ['api'] };
+      isolation.availability = { ...DIRTY_CHECKOUT, repos: ['api'] };
       const { runs, listener } = setup(isolation);
       const resume = vi.fn(async () => undefined);
 
@@ -327,10 +327,8 @@ describe('IsolationRunController', () => {
       expect(runs.decided).toBe(false);
       expect(listener.blocked).toHaveBeenCalledWith(['api']);
 
-      expect(await runs.continueBlocked('stash')).toBe(resume);
+      expect(await runs.continueBlocked('last-commit')).toBe(resume);
       expect(runs.blocked).toBe(false);
-      expect(ops(isolation)).toContain('stash');
-      expect(listener.notice).toHaveBeenCalledWith('info', expect.stringContaining('Stashed your uncommitted changes in api'));
       expect(resume).not.toHaveBeenCalled();
 
       expect(await runs.decide(resume)).toEqual({ epoch: 1, mode: 'isolated' });
@@ -348,44 +346,11 @@ describe('IsolationRunController', () => {
 
       expect(runs.isOpen).toBe(true);
       expect(runs.isolating).toBe(false);
-      expect(ops(isolation)).not.toContain('stash');
-    });
-
-    it('keeps the choice open when the stash fails', async () => {
-      const isolation = new FakeWorktreeIsolation();
-      isolation.availability = { active: false, reason: 'dirty' };
-      const { runs } = setup(isolation);
-      const resume = vi.fn(async () => undefined);
-      await runs.decide(resume);
-      isolation.stash = async () => { throw new Error('git stash failed'); };
-
-      await expect(runs.continueBlocked('stash')).rejects.toThrow('git stash failed');
-
-      expect(runs.blocked).toBe(true);
-      expect(await runs.continueBlocked('shared')).toBe(resume);
     });
 
     it('has nothing to continue without a parked start', async () => {
       const { runs } = setup();
-      expect(await runs.continueBlocked('stash')).toBeNull();
-    });
-
-    it('says how to get stashed changes back when an interrupt lands while the stash runs', async () => {
-      const isolation = new FakeWorktreeIsolation();
-      isolation.availability = { active: false, reason: 'dirty', repos: ['api'] };
-      const { runs, listener } = setup(isolation);
-      await runs.decide(async () => undefined);
-      let stashed!: () => void;
-      const gate = new Promise<void>((resolve) => { stashed = resolve; });
-      const stash = isolation.stash.bind(isolation);
-      isolation.stash = async (root) => { await gate; return stash(root); };
-
-      const continuing = runs.continueBlocked('stash');
-      runs.interrupt();
-      stashed();
-
-      expect(await continuing).toBeNull();
-      expect(listener.notice).toHaveBeenCalledWith('info', expect.stringContaining('`git stash pop` in each brings them back'));
+      expect(await runs.continueBlocked('last-commit')).toBeNull();
     });
 
     describe('at Act', () => {
@@ -407,7 +372,6 @@ describe('IsolationRunController', () => {
         expect(runs.blocked).toBe(false);
         expect(listener.blocked).not.toHaveBeenCalled();
         expect(ops(isolation)).toContain('startRun');
-        expect(ops(isolation)).not.toContain('stash');
         const said = vi.mocked(listener.notice).mock.calls.filter(([, m]) => m.includes('committed HEAD'));
         expect(said).toEqual([['info', expect.stringContaining('uncommitted changes in api (2 tracked files), web (1 tracked file)')]]);
       });

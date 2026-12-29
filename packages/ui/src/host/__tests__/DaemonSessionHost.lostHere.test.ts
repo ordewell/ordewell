@@ -203,7 +203,7 @@ describe('what is typed while a lost message is looked for', () => {
 describe('an answer to a blocked run that was lost', () => {
   it('is said once, as one that may have been taken', async () => {
     const d = daemon();
-    d.answers.set('plans.isolationStash', UNANSWERED);
+    d.answers.set('plans.isolationRunWithout', UNANSWERED);
     let blocked!: (event: StreamEvent) => void;
     const subscribe = d.transport.subscribe;
     d.transport.subscribe = (id, listener) => { if (id === 's1') blocked = listener; return subscribe(id, listener); };
@@ -212,8 +212,8 @@ describe('an answer to a blocked run that was lost', () => {
     blocked({ kind: 'frame', frame: { type: 'isolation_blocked', sessionId: 's1', reason: 'dirty', message: 'Uncommitted changes', stream: 'd1', seq: 1 } });
     await vi.waitFor(() => expect(choose).toBeTypeOf('function'));
     await host.open('s2');
-    choose('stash');
-    await vi.waitFor(() => expect(d.count('plans.isolationStash')).toBe(1));
+    choose('shared_root');
+    await vi.waitFor(() => expect(d.count('plans.isolationRunWithout')).toBe(1));
     expect(errors()).toEqual([]);
     await host.open('s1');
     await vi.waitFor(() => expect(errors()).toEqual([{ type: 'showError', code: 'connection_lost', mayBeDone: true, error: SENTENCE }]));

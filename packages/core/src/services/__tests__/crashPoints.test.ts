@@ -678,10 +678,23 @@ describe('Resume run after a crash', () => {
 
     expect(outcome).toMatchObject({
       ok: true,
-      message: 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.',
-      payload: { kind: 'resume', result: { landed: [], continued: [], started: [], left: [], blocked: 'Nothing started: your checkout has uncommitted changes. Stash them, or run without isolation.' } },
+      message: 'Nothing started: your checkout has uncommitted changes. Commit or stash them and run again, or run without isolation.',
+      payload: { kind: 'resume', result: { landed: [], continued: [], started: [], left: [], blocked: 'Nothing started: your checkout has uncommitted changes. Commit or stash them and run again, or run without isolation.' } },
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(after.spawned()).toEqual([]);
+    after.session.destroy();
+  });
+
+  it('says nothing started when git could not commit what the run lands', async () => {
+    const before = host(new FakeWorktreeIsolation());
+    before.session.loadPlan(plan([task('t1', 1), task('t2', 2, { dependencies: ['t1'] })]), 'goal', workspace, { persist: true });
+    const after = restarted(before, Object.assign(new FakeWorktreeIsolation(), { commitRefusal: async () => 'git has no author identity to commit with' }));
+
+    expect(await resume(after)).toMatchObject({
+      message: 'Nothing started: git has no name and address to commit with here.',
+      payload: { kind: 'resume', result: { started: [], blocked: 'Nothing started: git has no name and address to commit with here.' } },
+    });
     expect(after.spawned()).toEqual([]);
     after.session.destroy();
   });

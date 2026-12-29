@@ -25,7 +25,7 @@ import { onlyAtGate, waitOf, type StartWait } from './readiness';
 import { waitsRefusal } from './SlotPool';
 import { heldDependencies } from './blocking';
 import { escalationAct, type Escalation } from './escalations';
-import type { BlockedRunAnswer } from './IsolationRunController';
+import type { BlockedRunAnswer, IsolationRefused } from './IsolationRunController';
 import { checkStart, type CheckStart } from './LoopRounds';
 import { mergeBesideOpsConfirmation, mergePastChecksConfirmation } from './mergeWording';
 import { revertStopped } from './taskRevert';
@@ -222,7 +222,7 @@ export type RunReads = Pick<TaskOrchestrator,
   | 'isScheduling' | 'startsHeld' | 'hasLiveWork' | 'runHeld' | 'scheduledRun' | 'startsPending' | 'loopCarried' | 'awaitsResume' | 'advancesOnItsOwn'
   | 'repairWait' | 'loopRunsOn' | 'startWaits' | 'revertScope'
   | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'startsChildPlan' | 'gatesMergeByThemselves' | 'holdStopped' | 'startQueued'
-  | 'startedByRun' | 'holdGuarded'>;
+  | 'startedByRun' | 'holdGuarded' | 'takeRunRefusal'>;
 
 /** Who approved what to run (ADR-0029, ADR-0035); a start the seam consented to approves before it acts. */
 export type ApprovalReads = Pick<ApprovalRecord, 'planApproved' | 'isApproved' | 'waitsForApproval' | 'approve' | 'approvePlan'>;
@@ -255,7 +255,7 @@ export interface ExecutionHost {
   /** A plan the turn in flight submitted, whose start autorun makes as the turn ends (ADR-0030): a start on its way that no run holds yet. */
   submittedStartWaits(): boolean;
   maxParallel(): number;
-  /** The run waits on the user to stash or skip isolation before anything starts. */
+  /** The run waits on the user to say how it starts, or to skip isolation, before anything does. */
   runBlocked(): boolean;
   /** The turned-away run can start from the last commit; absent, it cannot. */
   offersLastCommit?(): boolean;
@@ -1194,6 +1194,19 @@ export class ExecutionCommands {
     }
   }
 
+  /** `start`, and why the run it opens was refused, if it was. */
+  private async refusalOf(start: () => Promise<unknown>): Promise<IsolationRefused | null> {
+    this.orchestrator.takeRunRefusal();
+    await start();
+    return this.orchestrator.takeRunRefusal();
+  }
+
+  /** `start`, which fails where its run was refused: whoever asked would otherwise follow one that never comes. The user has the notice's words already. */
+  private async unrefused(actor: ExecutionActor, start: () => Promise<unknown>): Promise<void> {
+    const refusal = await this.refusalOf(start);
+    if (refusal) throw new Error(actor.kind === 'user' ? `Nothing started: ${refusal.brief}` : refusal.refused);
+  }
+
   private prepareRunPlan(actor: ExecutionActor, tasks: readonly Task[]): Prepared {
     const all = this.all(tasks);
     const live = all.filter(({ task }) => this.running(task.id));
@@ -1236,7 +1249,7 @@ export class ExecutionCommands {
         ...(actor.kind === 'supervisor' || actor.kind === 'subplanner' ? { starts: this.startedByRun(all, true, unattended) } : {}),
         act: async (_stopped, leaves) => {
           for (const id of leaves ?? []) this.orchestrator.holdGuarded(id);
-          await (unattended ? this.host.joinRun(waiting.length - left.length, left.length, actor) : this.host.joinRun(0, waiting.length, actor));
+          await this.unrefused(actor, () => (unattended ? this.host.joinRun(waiting.length - left.length, left.length, actor) : this.host.joinRun(0, waiting.length, actor)));
           if (this.host.runBlocked()) return { message: this.voiceOf(actor).blockedRun(this.lastCommitOffered) };
           const held = unattended || waiting.length === 0 ? '' : ` ${capitalize(numbered(waiting))} ${waiting.length === 1 ? 'was' : 'were'} added after the user ran the plan, so ${waiting.length === 1 ? 'it waits' : 'they wait'} until they start ${waiting.length === 1 ? 'it' : 'them'} or run the plan again.`;
           const under = live.length === 0 ? '' : `${numbered(live)} ${live.length === 1 ? 'is' : 'are'} already running, and `;
@@ -1274,7 +1287,7 @@ export class ExecutionCommands {
       ...(actor.kind === 'supervisor' || actor.kind === 'subplanner' ? { starts: this.startedByRun(all, false, true) } : {}),
       act: async (_stopped, leaves) => {
         for (const id of leaves ?? []) this.orchestrator.holdGuarded(id);
-        await this.host.runPlan(actor, ...(leaves?.size ? [leaves] : []));
+        await this.unrefused(actor, () => this.host.runPlan(actor, ...(leaves?.size ? [leaves] : [])));
         if (this.host.runBlocked()) return { message: this.voiceOf(actor).blockedRun(this.lastCommitOffered) };
         const started = this.all().filter(({ task }) => this.running(task.id));
         const waits = this.exclusionLines(left);
@@ -1541,13 +1554,14 @@ export class ExecutionCommands {
       const held = heldBehind(this.host.tasks() ?? [], new Set(result.left.map((t) => t.id).concat(refusedElsewhere)));
       const rest = this.all().filter(({ task }) => task.type !== 'user' && task.status !== 'completed' && task.status !== 'skipped' && !keep.has(task.id) && !held.has(task.id) && !this.running(task.id));
       if (rest.length > 0) {
-        await this.host.runPlan(actor, keep);
-        if (!this.host.runBlocked()) result.started = rest.map(({ task, ref }) => ({ id: task.id, ref, title: task.title }));
+        const refusal = await this.refusalOf(() => this.host.runPlan(actor, keep));
+        if (refusal) result.blocked = `Nothing started: ${refusal.brief}`;
+        else if (!this.host.runBlocked()) result.started = rest.map(({ task, ref }) => ({ id: task.id, ref, title: task.title }));
       }
     }
     for (const task of owed.resume) {
       // A dirty checkout holds the run: a continue would wait in it as well, so the next Resume run continues it.
-      if (stopped() || this.host.runBlocked()) break;
+      if (stopped() || result.blocked || this.host.runBlocked()) break;
       try {
         const cut = this.located(task.id)?.task;
         await this.controls.continueTask(task.id, cut ? reopenMessage(cut, RESUME_MESSAGE) : RESUME_MESSAGE, runOrigin(actor));
@@ -2403,7 +2417,7 @@ function modelVoice(controls: SurfaceControls, mergesByThemselves: boolean): Voi
       if (landed.length > 0) return `${landedNotice(landed)} ${capitalize(next)}`;
       return `Nothing was merged${changesInTheWay ? ':' : ';'} ${next}`;
     },
-    blockedRun: (lastCommit) => `Nothing started: the user's checkout has uncommitted changes, and the run waits for them to stash them${lastCommit ? ', start from their last commit' : ''} or run without isolation. Tell them.`,
+    blockedRun: (lastCommit) => `Nothing started: the user's checkout has uncommitted changes, and the run waits for them to ${lastCommit ? 'start it from their last commit' : 'commit or stash them and run again'}, or run without isolation. Tell them.`,
     atCheckpoint: `the user answers it themselves (${controls.answerCheckpoint}). Tell them what the runner asks and what you would answer, with why.`,
   };
 }
@@ -2417,7 +2431,6 @@ function supervisorVoice(controls: SurfaceControls, mergesByThemselves: boolean)
 }
 
 const CONTINUED_RUN: Record<BlockedRunAnswer, string> = {
-  stash: 'Stashed your changes: the run goes on.',
   'last-commit': 'The run starts from your last commit. Your edits stay as they are.',
   shared: 'The run goes on without isolation, this once.',
 };
@@ -2436,7 +2449,7 @@ const USER_VOICE: Voice = {
   goOnStopped: 'Continue goes on in its saved session with the work it kept; Retry starts it over from its prompt.',
   startAgain: 'Run the plan or a task to start again.',
   afterMergeStop: landedNotice,
-  blockedRun: (lastCommit) => `Nothing started: your checkout has uncommitted changes. Stash them,${lastCommit ? ' start from your last commit,' : ''} or run without isolation.`,
+  blockedRun: (lastCommit) => `Nothing started: your checkout has uncommitted changes. ${lastCommit ? 'Start from your last commit' : 'Commit or stash them and run again'}, or run without isolation.`,
   atCheckpoint: 'approve or reject it instead.',
 };
 

@@ -3094,12 +3094,11 @@ branch, only in the expanded detail.
 
 **Blocked run** — a run `isolation_blocked` turned away, below a supervisor at
 Act, because tracked files are
-modified (in any repo of the group, under ADR-0014, which the notice names). The daemon parks the start until it hears `continueWithStash`, `continueFromLastCommit` or
+modified (in any repo of the group, under ADR-0014, which the notice names). The daemon parks the start until it hears `continueFromLastCommit` or
 `continueWithoutIsolation`, so the run's execution stream stays open through the block, showing the ops
 tasks still running, and the choice's own stream replaces it. Cancelling is `stopExecution`, not a dismissal: a
-parked start swallows a re-run. A stash that succeeded is always said, with
-how to get the changes back, even when a Stop came while it ran. The TUI asks with a picker (Stash and
-continue / Start from my last commit / Run without isolation / Cancel); `ordewell run` takes `--stash`,
+parked start swallows a re-run. The TUI asks with a picker (Start from my last
+commit / Run without isolation / Cancel); `ordewell run` takes
 `--from-last-commit` and `--without-isolation`, and without any releases the run and says so.
 *Start from my last commit* isolates the run from committed HEAD and leaves the
 edits where they are, unseen by the agents; it is offered only where every
