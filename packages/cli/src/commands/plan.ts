@@ -1,5 +1,5 @@
 import { createInterface } from 'readline';
-import { allTasksOf, flag, flags, hasFlag, saveLastSession, workspaceOf } from '../utils';
+import { allTasksOf, flag, flagGiven, flags, hasFlag, saveLastSession, workspaceOf } from '../utils';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { createApprovalHandler } from '../approvals';
@@ -8,9 +8,11 @@ import type { SerializedTask, DiscoveredModel, RunnersResponse, Task } from '@or
 import { AGENT_SIGN_IN_NOTE, agentInstallRoutes, isPlannerBackend } from '@ordewell/core';
 import { AFTER_ALL, AFTER_ALL_TEXT, costText, delegatedRowView, formatElapsed, formatTokenCount, loopRowParts, mintSessionId, spendCount, taskOrderLabel, taskRowView, walkPlan } from '@ordewell/core';
 import type { PlanBody, StartingPlanner, WsEvent } from '../apiClient';
-import { sanitize } from '../tui/ansi';
+import { sanitize, visibleQuestion } from '../tui/ansi';
 import { wholeTitle } from './belowRoot';
-import { fail, headlessPlannerRefusal, headlessSignedOut, lostReplyHint, scriptBodyLines } from './shared';
+import { fullPlan, fullPlanText, safeJson } from './fullPlan';
+import { resolveSessionId } from './run';
+import { connect, fail, headlessPlannerRefusal, headlessSignedOut, lostReplyHint, scriptBodyLines } from './shared';
 import { printSubplannerNote } from '../subplannerNote';
 import { shellEnvValue } from '../utils/env';
 
@@ -303,15 +305,32 @@ export function chooseRunners(state: Pick<RunnersResponse, 'runners'>, picked: r
   return { runners: [...picked] };
 }
 
+/** How a plan is printed: a line for each task, or all a person approves of it, as text or as the one JSON document on stdout. */
+type PlanForm = 'short' | 'full' | 'json';
+
+const formOf = (subArgs: string[]): PlanForm => (hasFlag(subArgs, '--json') ? 'json' : hasFlag(subArgs, '--full') ? 'full' : 'short');
+
+/** The plan as the session holds it, whole: what is printed is what a run would start. */
+async function printFullPlan(api: ApiClient, sessionId: string, workspace: string, form: 'full' | 'json', notes: string[] = []): Promise<void> {
+  const plan = fullPlan(await api.getSession(sessionId, workspace), notes);
+  if (form === 'json') console.log(safeJson(plan));
+  else console.log(fullPlanText(plan, process.stdout.isTTY ? process.stdout.columns : undefined));
+}
+
+const USAGE = `Usage: ordewell plan --goal "Your task description" [--runner <id> ...] [--full | --json] [--no-chat] [--verbose] [--workspace /path] [--port N]
+       ordewell plan --full | --json [--session-id <id>]`;
+
 export async function handlePlan(
   subArgs: string[],
   deps: { api?: ApiClient; reader?: Reader } = {},
 ): Promise<void> {
   const injectedApi = deps.api;
   const goal = flag(subArgs, '--goal');
+  const form = formOf(subArgs);
   if (!goal) {
-    console.error('Usage: ordewell plan --goal "Your task description" [--runner <id> ...] [--workspace /path] [--port N] [--no-chat] [--verbose]');
-    process.exit(1);
+    if (form === 'short' || flagGiven(subArgs, '--goal')) fail(USAGE);
+    const sessionId = resolveSessionId(subArgs);
+    return printFullPlan(await connect(subArgs, injectedApi), sessionId, workspaceOf(subArgs), form);
   }
 
   const runnerFlags = flags(subArgs, '--runner').filter(Boolean) as string[];
@@ -411,7 +430,8 @@ export async function handlePlan(
       // instead of committing, so answer it and hand the reply back.
       while (!hasCommittedPlan(plan)) {
         stepLog.flush().forEach(renderLine);
-        console.log(`\n${lastPlannerMessage(plan)}\n`);
+        // In JSON stdout is the one document, so the dialogue goes beside it.
+        (form === 'json' ? console.error : console.log)(`\n${visibleQuestion(lastPlannerMessage(plan))}\n`);
 
         reader = reader || stdinReader();
         let reply = '';
@@ -443,10 +463,12 @@ export async function handlePlan(
     if (isTty && lastLineLength > 0) process.stderr.write('\r\x1b[2K');
     process.stderr.write('\n');
 
-    printPlan(plan, sessionId, runners, models);
-    for (const note of notes) console.log(`\n${note}`);
     saveLastSession(sessionId, goal, runnersOf(plan, runners), workspace);
-    console.log(`\n  ${await nextStep(api, plan, sessionId)}`);
+    if (form === 'short') {
+      printPlan(plan, sessionId, runners, models);
+      for (const note of notes) console.log(`\n${note}`);
+    } else await printFullPlan(api, sessionId, workspace, form, notes);
+    if (form !== 'json') console.log(`\n  ${await nextStep(api, plan, sessionId)}`);
   } catch (err) {
     reader?.close();
     closeStream();

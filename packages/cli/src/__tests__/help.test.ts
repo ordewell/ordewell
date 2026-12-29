@@ -20,6 +20,8 @@ describe('ordewell --help', () => {
     expect(help('run')).toContain('--without-isolation');
     expect(help('plan')).toContain('--yes');
     expect(help('plan')).toContain('--verbose');
+    expect(help('plan')).toContain('--full');
+    expect(help('plan')).toContain('--json');
   });
 
   it('lists ordewell report and its flags', () => {

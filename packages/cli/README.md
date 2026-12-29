@@ -118,6 +118,7 @@ and `--yes` skips that.
 export AI_PROVIDER=claude-code      # plan with Claude Code, Codex or OpenCode
 
 ordewell plan --goal "Add rate limiting to the public API"
+ordewell plan --full                # read every brief and script before you run it
 ordewell run
 ordewell merge review               # read the diff
 ordewell merge                      # bring it onto your branch
@@ -127,6 +128,14 @@ ordewell decisions                  # what the planner recorded as standing (`al
 `ordewell plan --no-chat` plans in one pass, with no dialogue. When that plan's
 longest chain of dependencies is long, the planner may make one extra call to
 review its dependencies before the plan is kept.
+
+`ordewell plan --full` prints a plan whole: each task's brief, agent, model, mode,
+what it waits for, and a script's text. With `--goal` it prints the plan just made,
+without it the last one, or the one `--session-id` names. The output is Markdown
+that also reads well in a terminal: what a task says is always indented behind a
+bar, so nothing a model wrote is formatted, and a character you could not see is
+written as its code point. `--json` prints the same as one JSON document on stdout,
+with the field names `ordewell status --json` uses.
 
 `ordewell run` follows the run until its end stands: with the supervisor at
 Act, that is after the closing turn the supervisor is woken to, and it keeps
