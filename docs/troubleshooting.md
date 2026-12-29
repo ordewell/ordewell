@@ -846,6 +846,19 @@ ordewell sessions restore <file> --dry-run    # what the copy holds; changes not
 ordewell sessions restore <file>              # put it back, once you confirm
 ```
 
+A session planned on another machine opens in full in one step, with no copy to
+restore, when you have its fingerprint from there:
+
+```bash
+ordewell sessions fingerprint <id>                               # where it was planned
+ordewell sessions take-over <file> --approved <fingerprint>      # here; then `ordewell run`
+```
+
+A file that is not the plan you approved is refused. To see what differs, save
+`ordewell sessions fingerprint <id> --json` there and pass it as `--parts`. Take
+the fingerprint from somewhere you trust, never from beside the file: an agent
+that can write the file can write that too.
+
 Restore only a conversation that is yours: its approvals then count as yours.
 The file it replaces is kept beside it as `<file>.before-restore-<hash>`. Close
 the session in every Ordewell window first. Otherwise, read the copy and
