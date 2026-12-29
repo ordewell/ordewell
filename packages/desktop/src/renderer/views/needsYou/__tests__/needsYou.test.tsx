@@ -504,6 +504,7 @@ describe('Stash and merge in Needs you', () => {
   const SHA = '9c1e5b7d2a4f60318e5d7c9b1a2f3e4d5c6b7a80';
   const CHANGES: IsolationMergeBlock[] = [{ repo: '.', reason: 'uncommitted-changes', files: ['src/login.tsx'] }];
   const OVERLAP: MergePreflightResponse = { runId: 'r1', stashMessage: 'ordewell: before Merge all of r1', repos: [{ repo: '.', branch: 'main', overlap: ['src/login.tsx'], otherDirty: false }] };
+  const CLEAR: MergePreflightResponse = { ...OVERLAP, repos: [{ repo: '.', branch: 'main', overlap: [], otherDirty: false }] };
   const gate = (heldBy?: IsolationMergeBlock[]): Escalation => ({
     id: 'merge-gate:t2:0:abc',
     kind: 'merge-gate',
@@ -512,6 +513,8 @@ describe('Stash and merge in Needs you', () => {
     reason: 'Waits for Merge all: the work of #1 is not merged into your branch yet. It is held back because your checkout has uncommitted changes to src/login.tsx; Ordewell looks again by itself and merges once that clears.',
     options: [{ id: 'merge-all', label: 'Merge all' }, { id: 'force-start', label: 'Force start', confirm: 'Start it anyway?' }],
   });
+  /** Its card asks first, so the answer goes to the wait itself, and so does a refusal. */
+  const UNCHECKED: Escalation = { ...gate(), options: [{ id: 'merge-all', label: 'Merge all', confirm: 'No check has passed.' }] };
   const viewWith = (escalation: Escalation, tasks = PLAN.tasks.map((t) => runTask({ id: t.id, order: t.order, title: t.title }))): RunView => ({ ...RUN, tasks, escalations: [escalation] });
   const daemonFor = (preflight: MergePreflightResponse = OVERLAP): Parameters<typeof fakeDaemon>[0] => ({
     'plans.mergePreflight': ok(preflight),
@@ -575,11 +578,12 @@ describe('Stash and merge in Needs you', () => {
     const { daemon } = await mount({
       ...daemonFor(),
       'plans.answerEscalation': { ok: false, status: 400, error, data: { error, code: 'refused', payload: { kind: 'merge', result: { outcome: 'blocked', blocked: CHANGES } } } },
-    }, viewWith(gate()));
+    }, viewWith(UNCHECKED));
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
     expect(within(itemOf(sidebar)).queryByRole('button', { name: /Stash and merge/ })).not.toBeInTheDocument();
 
     fireEvent.click(within(sidebar).getByRole('button', { name: 'Merge all: #2 Add SAML callback route' }));
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Yes, Merge all' }));
     const notice = await within(sidebar).findByRole('alert');
     expect(notice).toHaveTextContent(error);
     expect(within(notice).getByRole('list', { name: 'Your uncommitted files the merge also changes' })).toHaveTextContent('src/login.tsx');
@@ -590,13 +594,26 @@ describe('Stash and merge in Needs you', () => {
     await waitFor(() => expect(within(sidebar).queryByRole('alert')).not.toBeInTheDocument());
   });
 
+  it.each([['the run is over', { ...gate(), id: 'merge-all:r1:abc', kind: 'merge-all', task: undefined }], ['a task waits for it', gate()]] as const)('asks before it merges, as every Merge all does, where %s', async (_when, wait) => {
+    const { daemon } = await mount(daemonFor(CLEAR), viewWith(wait as Escalation));
+    const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
+    await act(async () => { fireEvent.click(within(itemOf(sidebar)).getByRole('button', { name: /^Merge all: / })); });
+    const dialog = await screen.findByRole('dialog', { name: /^Merge / });
+    expect(daemon.calls('plans.answerEscalation')).toEqual([]);
+    expect(daemon.calls('plans.isolationMerge')).toEqual([]);
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Merge' })); });
+    await waitFor(() => expect(daemon.calls('plans.isolationMerge')).toHaveLength(1));
+    expect(daemon.calls('plans.answerEscalation')).toEqual([]);
+  });
+
   it('offers no button on a refusal for anything else', async () => {
     await mount({
       ...daemonFor(),
       'plans.answerEscalation': { ok: false, status: 400, error: 'Merge all stopped: x has a merge in progress.', data: { error: 'Merge all stopped: x has a merge in progress.', code: 'refused', payload: { kind: 'merge', result: { outcome: 'blocked', blocked: [{ repo: 'x', reason: 'merge-in-progress', files: [] }] } } } },
-    }, viewWith(gate()));
+    }, viewWith(UNCHECKED));
     const sidebar = screen.getByRole('navigation', { name: 'Sessions' });
     fireEvent.click(within(sidebar).getByRole('button', { name: 'Merge all: #2 Add SAML callback route' }));
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'Yes, Merge all' }));
     const notice = await within(sidebar).findByRole('alert');
     expect(within(notice).queryByRole('button', { name: 'Stash and merge' })).not.toBeInTheDocument();
     expect(within(notice).getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();

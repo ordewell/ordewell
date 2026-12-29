@@ -60,6 +60,9 @@ const HELD_QUESTIONS = { pastChecks: mergePastChecksQuestion, besideOps: mergeBe
  * leaves the run untouched, and a yes is given once, never assumed for the next.
  */
 export class MergeAll {
+  /** The sessions whose opening question is open or whose merge is on its way: a second press asks nothing more. */
+  private readonly asking = new Set<string>();
+
   constructor(private readonly port: MergePort) {}
 
   /**
@@ -71,13 +74,20 @@ export class MergeAll {
   async run(): Promise<boolean> {
     const { port } = this;
     const here = port.sessionId();
-    const handoff = port.handoff();
-    const rule = handoff ? checkoutRule(handoff) : '';
-    const said = await port.trailerDisclosure?.();
-    if (await port.ask(mergeAllConfirmation(this.target(), rule, port.isExecuting(), said)) !== 'merge') return false;
-    // Another session came on screen meanwhile: the yes was not for its run.
-    if (port.sessionId() !== here) return false;
-    return this.merge();
+    if (this.asking.has(here)) return false;
+    this.asking.add(here);
+    try {
+      const said = await port.trailerDisclosure?.();
+      if (port.sessionId() !== here) return false;
+      const handoff = port.handoff();
+      const rule = handoff ? checkoutRule(handoff) : '';
+      if (await port.ask(mergeAllConfirmation(this.target(), rule, port.isExecuting(), said)) !== 'merge') return false;
+      // Another session came on screen meanwhile: the yes was not for its run.
+      if (port.sessionId() !== here) return false;
+      return await this.merge();
+    } finally {
+      this.asking.delete(here);
+    }
   }
 
   /**

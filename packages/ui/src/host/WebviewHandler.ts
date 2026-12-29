@@ -184,9 +184,16 @@ export class WebviewHandler {
    * The verdict goes to the inbox alone: the entry it names has usually left
    * the list by the time a refusal arrives. A Merge all that the user's
    * checkout held says what held it, so a surface that can clear that offers to.
+   * A Merge all that carried no question of its own is asked as every other is.
    */
   async answerEscalation({ requestId, id, option, note, confirmed }: EscalationAnswerMessage): Promise<void> {
     const { port } = this;
+    if (option === 'merge-all' && !confirmed) {
+      await this.isolationAction({ type: 'isolationAction', action: 'merge' });
+      // Merged, refused or left alone, it was said where it was asked: the card has nothing to add.
+      port.post({ type: 'escalationAnswered', requestId, id, ok: true });
+      return;
+    }
     const outcome = await settled(() => port.session.answerEscalation(id, option, note, confirmed));
     if (outcome.ok) {
       port.post({ type: 'escalationAnswered', requestId, id, ok: true });

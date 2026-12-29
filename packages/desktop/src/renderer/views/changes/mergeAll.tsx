@@ -30,8 +30,9 @@ function Repos({ rows }: { rows: PreflightRow[] }): JSX.Element {
           <div className="changes-preflight-line">
             <Icon icon={GitMerge} size={16} />
             <span className="changes-preflight-landing">Lands on <strong>{row.branch}</strong> in {repoName(row.repo)}</span>
-            {row.overlap.length === 0 && <Badge tone="passed" icon={Check}>clean</Badge>}
+            {row.overlap.length === 0 && !row.elsewhere && <Badge tone="passed" icon={Check}>clean</Badge>}
           </div>
+          {row.elsewhere && <p className="changes-preflight-warning"><Icon icon={AlertTriangle} size={16} />Your checkout is on {row.elsewhere} now. Check out {row.branch} first: until then nothing is merged.</p>}
           {row.overlap.length > 0 && (
             <>
               <p className="changes-preflight-warning"><Icon icon={AlertTriangle} size={16} />Your uncommitted changes touch files this merge changes:</p>
@@ -119,6 +120,21 @@ async function stageOverlap(api: FrameApi, plan: Array<{ repo: string; paths: st
  * answers with no dialog, so nothing is taken as told to the person.
  */
 export async function mergeAll(api: FrameApi, host: DaemonHost, ask: Ask = confirmWith, shown = true): Promise<void> {
+  const { sessionId } = host;
+  const open = asking.get(host) ?? new Set<string>();
+  if (open.has(sessionId)) return;
+  asking.set(host, open.add(sessionId));
+  try {
+    await askAndMerge(api, host, ask, shown);
+  } finally {
+    open.delete(sessionId);
+  }
+}
+
+/** The sessions whose Merge all is being asked or carried out, by window: a second press, from any button, asks nothing more. */
+const asking = new WeakMap<DaemonHost, Set<string>>();
+
+async function askAndMerge(api: FrameApi, host: DaemonHost, ask: Ask, shown: boolean): Promise<void> {
   const { sessionId } = host;
   const left = () => host.sessionId !== sessionId;
   let model;

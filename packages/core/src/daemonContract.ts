@@ -1662,6 +1662,8 @@ export interface MergePreflightRepo {
   overlap: string[];
   /** Whether other uncommitted files exist beside the overlap. */
   otherDirty: boolean;
+  /** What is checked out where that is not `branch`, null for no branch: Merge all is refused until `branch` is back. Absent where nothing is wrong, or from an older daemon. */
+  checkedOut?: string | null;
 }
 
 /** `GET /api/plans/:sessionId/isolation/merge-preflight`. */

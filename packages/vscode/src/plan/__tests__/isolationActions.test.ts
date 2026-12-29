@@ -26,6 +26,20 @@ function mergeAll(d: PlanManagerDeps): Promise<boolean> {
   return new MergeAll(mergePort(d)).run();
 }
 
+it('asks for a Merge all once, however often it is pressed before it is answered', async () => {
+  showWarningMessage.mockReset();
+  let answer: (choice: string) => void = () => undefined;
+  showWarningMessage.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const { d, session } = deps();
+  const merging = new MergeAll(mergePort(d));
+  const both = Promise.all([merging.run(), merging.run()]);
+  await vi.waitFor(() => expect(showWarningMessage).toHaveBeenCalled());
+  answer('Merge');
+  expect(await both).toEqual([true, false]);
+  expect(showWarningMessage).toHaveBeenCalledTimes(1);
+  expect(session.execute).toHaveBeenCalledTimes(1);
+});
+
 describe('isolation_blocked host modal (ADR-0013)', () => {
   beforeEach(() => showWarningMessage.mockReset());
 

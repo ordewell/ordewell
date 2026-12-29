@@ -1193,7 +1193,12 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
         if (change.from) dirty.add(change.from);
       }
       const overlap = [...dirty].filter((file) => incoming.has(file)).sort();
-      repos.push({ repo: target.repo, branch: entry.startedDetached ? null : entry.baseBranch ?? null, overlap, otherDirty: dirty.size > overlap.length });
+      const branch = entry.startedDetached ? null : entry.baseBranch ?? null;
+      const head = branch === null || incoming.size === 0 ? undefined : await tryGit(invoker, scope.cwd, ['symbolic-ref', '-q', '--short', 'HEAD']);
+      const on = head?.ok ? head.stdout.trim() : null;
+      // Exit 1 is a detached HEAD; any other failure is no answer.
+      const elsewhere = head !== undefined && (head.ok || head.code === 1) && on !== branch;
+      repos.push({ repo: target.repo, branch, overlap, otherDirty: dirty.size > overlap.length, ...(elsewhere ? { checkedOut: on } : {}) });
     }
     return { runId: run.id, repos, stashMessage: `ordewell: before Merge all of ${run.id}` };
   }

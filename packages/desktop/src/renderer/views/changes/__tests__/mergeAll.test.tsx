@@ -63,6 +63,32 @@ describe('Merge all', () => {
     expect(daemon.calls('plans.isolationMerge')).toEqual([[{ sessionId: 's1' }, {}]]);
   });
 
+  it('asks once for a double click, and merges once', async () => {
+    const { daemon, host, store } = await setup(CLEAN, null);
+    let answer: (choice: PreflightChoice | null) => void = () => undefined;
+    const ask = vi.fn(() => new Promise<PreflightChoice | null>((resolve) => { answer = resolve; }));
+    let both: Promise<unknown> = Promise.resolve();
+    await act(async () => { both = Promise.all([mergeAll(store.api, host, ask), mergeAll(store.api, host, ask)]); });
+    expect(ask).toHaveBeenCalledTimes(1);
+    await act(async () => { answer('merge'); await both; });
+    expect(daemon.calls('plans.isolationMerge')).toHaveLength(1);
+
+    // The next press asks again.
+    await act(async () => { void mergeAll(store.api, host, ask); });
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it('says which branch is checked out where the merge would be refused, and does not call it clean', async () => {
+    const { asked, run } = await setup({ ...CLEAN, repos: [{ repo: 'api', branch: 'main', overlap: [], otherDirty: false, checkedOut: 'other' }, { repo: 'web', branch: 'trunk', overlap: [], otherDirty: false, checkedOut: null }, { repo: 'docs', branch: 'main', overlap: [], otherDirty: false }] }, null);
+    await run();
+    render(asked[0]!.body);
+    const [api, web, docs] = [...screen.getByRole('list', { name: 'Where it lands' }).children];
+    expect(api).toHaveTextContent('Your checkout is on other now. Check out main first: until then nothing is merged.');
+    expect(api).not.toHaveTextContent('clean');
+    expect(web).toHaveTextContent('on no branch (a detached HEAD) now. Check out trunk first');
+    expect(docs).toHaveTextContent('clean');
+  });
+
   describe('the line Ordewell ends its commits with (ADR-0030)', () => {
     const LINE = 'This commit will end with Planned-with: Ordewell. `ordewell trailer off` removes it.';
     const owes = { 'settings.trailerNote': ok({ line: LINE }) };

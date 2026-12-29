@@ -165,6 +165,19 @@ describe('WebviewHandler: an escalation answer', () => {
     expect(h.posts).toEqual([{ type: 'escalationAnswered', requestId: 'r1', id: 'failed:t1:2', ok: false, message: 'Merge all stopped.', heldBy: BLOCKED }]);
   });
 
+  it('asks a Merge all as every other is asked, unless its card has asked already', async () => {
+    const chat = harness();
+    await chat.handler.answerEscalation(escalation({ id: 'merge-all:r1:abc', option: 'merge-all' }));
+    expect(chat.calls).toEqual([['mergeAll']]);
+    expect(chat.posts).toEqual([{ type: 'escalationAnswered', requestId: 'r1', id: 'merge-all:r1:abc', ok: true }]);
+    const review = harness({ reviewing: true });
+    await review.handler.answerEscalation(escalation({ id: 'merge-all:r1:abc', option: 'merge-all' }));
+    expect(review.calls).toEqual([['mergeInReview']]);
+    const confirmed = harness();
+    await confirmed.handler.answerEscalation(escalation({ id: 'merge-all:r1:abc', option: 'merge-all', confirmed: true }));
+    expect(confirmed.calls).toEqual([['answerEscalation', 'merge-all:r1:abc', 'merge-all', undefined, true]]);
+  });
+
   it('names no hold for a Merge all git stopped', async () => {
     const h = harness({ outcome: { ok: false, outcome: 'refused', message: 'It conflicts.', payload: { kind: 'merge', result: { outcome: 'conflict', files: ['a.ts'], branch: 'b' } } } });
     await h.handler.answerEscalation(escalation({ option: 'merge' }));

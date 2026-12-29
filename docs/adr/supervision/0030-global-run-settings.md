@@ -251,8 +251,8 @@ The line is disclosed once per machine, at the moment it matters: the first
 merge that would write it adds one sentence to its confirmation (the terminal
 UI's, and `mergeAllConfirmation` on the hosts that share it) saying the commit
 will end with `Planned-with: Ordewell` and that `ordewell trailer off` removes
-it. A merge no confirmation named it for, an automatic one or one answered
-under Needs you, posts the sentence once as a notice beside it. A host with no
+it. A merge no confirmation named it for, an automatic one or one asked
+for outside those hosts, posts the sentence once as a notice beside it. A host with no
 file access asks its daemon to claim it (`settings.trailerNote`). With the setting off nothing is said. Core's
 `claimTrailerDisclosure` is the record, an exclusively created file in the
 global data directory shared by every surface, claimed only where the line is
