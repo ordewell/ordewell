@@ -93,9 +93,14 @@ describe('list_sessions', () => {
     expect(reply.text.split('\n')).toEqual([
       `Workspace: ${WS}`,
       '2 sessions:',
-      `- ${SESSION}: approved, 2 tasks, runners claude-code, codex, created 2026-12-01 09:30. Goal: Add a CSV export`,
+      `- ${SESSION}: started, 2 tasks, runners claude-code, codex, created 2026-12-01 09:30. Goal: Add a CSV export`,
       '- session-1764700000000-ff00ee: draft, 1 task, runners codex, created 2026-11-30 08:00. Goal: Fix the login bug',
     ]);
+  });
+
+  it('says a run going now as the session lists do', async () => {
+    const api = { ...fakeApi(), getSessions: vi.fn(async () => [{ ...LISTED[0], run: { live: true as const, done: 1, total: 2 } }]) };
+    expect((await call('list_sessions', { workspace: WS }, api)).text).toContain(`- ${SESSION}: running 1/2, 2 tasks`);
   });
 
   it('says when there are none', async () => {
@@ -109,7 +114,7 @@ describe('plan_result', () => {
     const reply = await call('plan_result', { workspace: WS, session: SESSION });
     expect(reply.text.split('\n')).toEqual([
       `Workspace: ${WS}`,
-      `Session: ${SESSION} (approved)`,
+      `Session: ${SESSION} (started)`,
       'Goal: Add a CSV export',
       'Tasks:',
       '#1 Write the exporter. Runner claude-code, model Opus 5.5, mode acceptEdits.',
@@ -120,7 +125,7 @@ describe('plan_result', () => {
 
   it('takes the tail of a session id as `ordewell status` prints it', async () => {
     const reply = await call('plan_result', { workspace: WS, session: 'ab12cd' });
-    expect(reply.text).toContain(`Session: ${SESSION} (approved)`);
+    expect(reply.text).toContain(`Session: ${SESSION} (started)`);
   });
 
   it('names an unknown session as an error', async () => {
@@ -134,7 +139,7 @@ describe('run_status', () => {
     const reply = await call('run_status', { workspace: WS, session: SESSION });
     expect(reply.text.split('\n')).toEqual([
       `Workspace: ${WS}`,
-      `Session: ${SESSION} (approved)`,
+      `Session: ${SESSION} (started)`,
       'Branch: ordewell/ab12cd/integration, from main @ 01234567',
       '#1 Write the exporter: completed',
       '  #1.1 Escape commas: completed',
@@ -172,7 +177,7 @@ describe('task_result', () => {
 
   it('gives one task\'s, by its order', async () => {
     const reply = await call('task_result', { workspace: WS, session: SESSION, task: '2' });
-    expect(reply.text.split('\n')).toEqual([`Workspace: ${WS}`, `Session: ${SESSION} (approved)`, '#2 Review the exporter: in_progress. No handoff yet.']);
+    expect(reply.text.split('\n')).toEqual([`Workspace: ${WS}`, `Session: ${SESSION} (started)`, '#2 Review the exporter: in_progress. No handoff yet.']);
   });
 
   it('names a task the plan does not have', async () => {

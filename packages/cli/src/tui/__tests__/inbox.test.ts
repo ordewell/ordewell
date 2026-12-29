@@ -355,13 +355,14 @@ describe('/inbox: the plain-words guide', () => {
   it('says what a runner asks in place of the sentence that it waits, whole on ?, and over the reply being written', () => {
     const asks: Escalation = { ...guideOf(failed), id: 'input:task-a:1', kind: 'input', reason: 'Waiting for your input.', question: { ask: 'Postgres\u001b[2J or SQLite?', whole: 'I read it all.\n\nPostgres or SQLite?' }, options: [{ id: 'reply', label: 'Reply', note: 'required' }] };
     const listed = type(waiting([asks]), '/inbox').state;
-    expect(rowsOf(listed)[0].detail).toBe('Postgres or SQLite?');
+    // Not dropped, as it once was: the reader answers this text, so all of it is on screen, a control character as its code.
+    expect(rowsOf(listed)[0].detail).toBe('Postgres<U+001B>[2J or SQLite?');
     const opened = digit(listed, 1).state;
-    expect(hintOf(opened)).toBe('Postgres or SQLite?');
+    expect(hintOf(opened)).toBe('Postgres<U+001B>[2J or SQLite?');
     const lines = question(opened).state.overlay;
     expect(lines?.kind === 'picker' ? lines.picker.explain?.lines.slice(0, 2).map((l) => l.text) : []).toEqual(['I read it all.', 'Postgres or SQLite?']);
     const replying = digit(opened, 1).state.overlay;
-    expect(replying?.kind === 'prompt' ? replying.title : '').toBe('Reply: Postgres or SQLite?');
+    expect(replying?.kind === 'prompt' ? replying.title : '').toBe('Reply: Postgres<U+001B>[2J or SQLite?');
     const older = type(waiting([{ ...asks, question: undefined }]), '/inbox').state;
     expect(rowsOf(older)[0].detail).toBe('Waiting for your input.');
   });
@@ -379,6 +380,21 @@ describe('/inbox: the plain-words guide', () => {
     expect(rejecting?.kind === 'prompt' ? rejecting.title : '').toBe(`Reject: ${drawn}`);
     const older = digit(type(waiting([{ ...asks, guide: undefined }]), '/inbox').state, 1).state;
     expect(hintOf(older)).toBe(drawn);
+  });
+
+  it('shows the whole of what a runner asks to do, and of a question it asks, control characters included', () => {
+    const asks: Escalation = { ...approval, reason: 'Its runner asks: Bash(echo a \x1b]0; make b\x07 \u202ec)' };
+    const drawn = 'Its runner asks: Bash(echo a <U+001B>]0; make b<U+0007> <U+202E>c)';
+    const listed = type(waiting([asks]), '/inbox').state;
+    expect(rowsOf(listed)[0].detail).toBe(drawn);
+    expect(hintOf(digit(listed, 1).state)).toBe(drawn);
+
+    const persian: Escalation = { ...asks, kind: 'input', reason: 'It asks.', question: { ask: 'می\u200cخواهید \u{1F469}\u200d\u{1F4BB}?' }, options: [{ id: 'reply', label: 'Reply', note: 'required' }] };
+    expect(hintOf(digit(type(waiting([{ ...guideOf(failed), ...persian }]), '/inbox').state, 1).state)).toBe('می\u200cخواهید \u{1F469}\u200d\u{1F4BB}?');
+
+    const whole: Escalation = { ...guideOf(failed), id: 'input:task-a:2', kind: 'input', reason: 'Waiting for your input.', question: { ask: 'Which?', whole: 'A \x1b]0; or B\x07\n\nWhich?' }, options: [{ id: 'reply', label: 'Reply', note: 'required' }] };
+    const explained = question(digit(type(waiting([whole]), '/inbox').state, 1).state).state.overlay;
+    expect(explained?.kind === 'picker' ? explained.picker.explain?.lines.slice(0, 2).map((l) => l.text) : []).toEqual(['A <U+001B>]0; or B<U+0007>', 'Which?']);
   });
 
   it('draws nothing of a guide that an older daemon did not send', () => {
@@ -512,13 +528,13 @@ describe('a script the user has not approved', () => {
     const lines = plain(state).split('\n').map((line) => line.replace(/[│|]/g, '').trim());
     const at = lines.indexOf('git fetch origin');
     expect(lines[at - 1]).toContain('excludes a command in it ("!git push").');
-    expect(lines[at + 1]).toBe('git push origin main');
+    expect(lines[at + 1]).toBe('git push origin main<U+001B>[2J');
     expect(plain(state)).not.toContain('advised');
   });
 
   it('is all there under ?, where a short terminal cuts it', () => {
     const { state } = press(digit(type(waiting([held], { rows: 8 }), '/inbox').state, 1).state, 'none');
     const explained = reduce(state, { type: 'key', key: { name: 'char', char: '?' } } as Extract<Action, { type: 'key' }>).state;
-    expect(explained.overlay?.kind === 'picker' && explained.overlay.picker.explain?.lines.map((l) => l.text)).toEqual(expect.arrayContaining(['git fetch origin', 'git push origin main']));
+    expect(explained.overlay?.kind === 'picker' && explained.overlay.picker.explain?.lines.map((l) => l.text)).toEqual(expect.arrayContaining(['git fetch origin', 'git push origin main<U+001B>[2J']));
   });
 });

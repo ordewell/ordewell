@@ -170,6 +170,8 @@ export interface RunSupervisionHost extends Pick<SupervisorHost, 'deliver' | 'pu
   systemNote(text: string): void;
   /** A message to the user in the supervisor's voice, saved and announced. */
   supervisorNote(text: string): void;
+  /** The wake-up guard's pause is over, and what it held goes out. */
+  pauseEnded?(): void;
   /** The run's settings changed with nothing to say: save and announce the plan. */
   changed(): void;
   /** Save the plan, and what supervision remembers with it. */
@@ -249,6 +251,8 @@ export class RunSupervision {
    * {@link catchUp}'s. Not saved: after a reload, what stands is told once more.
    */
   private readonly told = new Set<string>();
+  /** The tasks whose question went to a turn that is not over, or whose end {@link failuresStanding} has not judged. */
+  private readonly unjudged = new Set<string>();
   /** The catch-up a run's start owes, once the start has claimed what it starts. */
   private catchUpTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly debounceMs: number;
@@ -260,10 +264,12 @@ export class RunSupervision {
         const settings = this.settings();
         return settings ? { level: settings.supervisorLevel ?? 'off', ...(settings.unsupervised ? { unsupervised: settings.unsupervised } : {}) } : null;
       },
-      deliver: (digest, report, idle, tasks, asks, shows) => {
+      deliver: (digest, report, idle, tasks, asks, shows, reminds) => {
         // A turn on the run as it stands idle has seen its holds, whatever woke it.
         if (!idle) this.holdsSeen = this.idleHolds()?.key ?? this.holdsSeen;
-        return host.deliver(digest, report, idle, tasks, ...(shows ? [asks, shows] : asks ? [asks] : []));
+        // A turn told of the run as well is judged for no task, so no reminder follows it.
+        if (!idle && tasks) for (const taskId of asks ?? []) this.unjudged.add(taskId);
+        return host.deliver(digest, report, idle, tasks, ...(reminds ? [asks, shows, reminds] : shows ? [asks, shows] : asks ? [asks] : []));
       },
       pump: () => host.pump(),
       saveState: () => host.save(),
@@ -281,12 +287,13 @@ export class RunSupervision {
         if (runEnd) this.closingOwed = stopped !== true;
         // First: a wake it owes holds the run's end and the handoff.
         this.failuresStanding(tasks ?? [], false);
+        for (const taskId of tasks ?? []) this.unjudged.delete(taskId);
         this.judgeClosing();
         if (!this.supervisor.awaitsRunEnd) this.handOver();
         this.settle();
         this.runIdle();
       },
-      inputsWait: () => (host.plan()?.pendingTurns ?? []).some((t) => t.source === 'supervisor' && !t.rides),
+      inputsWait: () => this.inputsWait(),
       paused: (reason, pauseMs, waits, ceiling) => this.paused(reason, pauseMs, waits, ceiling),
       waitsInPause: (question) => this.tellPaused([question]),
       resumed: () => this.resumed(),
@@ -311,11 +318,6 @@ export class RunSupervision {
   /** When the pause the wake-up rate guard began ends; undefined while none is under way. */
   get pausedUntil(): number | undefined {
     return this.supervisor.pausedUntil;
-  }
-
-  /** When that pause began. */
-  get pausedSince(): number | undefined {
-    return this.supervisor.pausedSince;
   }
 
   /** When a failed wake-up turn is next tried at Act; undefined while no try waits. */
@@ -502,6 +504,11 @@ export class RunSupervision {
   /** A run event for the supervisor to batch; see {@link Supervisor.observe}. */
   observe(event: RunEventInput): void {
     this.gather(event);
+  }
+
+  /** See {@link Supervisor.quietOver}. */
+  quietOver(taskId: string): boolean {
+    return this.supervisor.quietOver(taskId);
   }
 
   /** Every event goes to the supervisor through here, so what it gathered is known to have been told (see {@link told}). */
@@ -744,7 +751,7 @@ export class RunSupervision {
   runIdle(): void {
     if (!this.running || this.supervisor.turning || this.supervisor.wakeOwed) return;
     // A line that rides opens no turn, so nothing would see the holds with it.
-    if ((this.host.plan()?.pendingTurns ?? []).some((t) => t.source === 'supervisor' && !t.rides)) return;
+    if (this.inputsWait()) return;
     // A check that cannot start sends no verdict: a report waiting for it goes now.
     if (this.owedReports().length > 0 && planWakeFacts(this.host.tasks(), this.host.startWaits(), true).nothingCanStart) this.reportChecked(true);
     // The holds below leave a failure out: one no wake was about is raised here, once (ADR-0057 R4).
@@ -792,7 +799,7 @@ export class RunSupervision {
     if (this.questionsHeld && this.level === 'act') this.leaveWhileHeld(tasks);
     if (this.level !== 'act' || (!closing && (!this.running || this.idleHolds()))) return;
     // A turn that failed is retried with the same inputs, which see the task as it stands.
-    if ((this.host.plan()?.pendingTurns ?? []).some((t) => t.source === 'supervisor' && !t.rides)) return;
+    if (this.inputsWait()) return;
     const { describe } = this.digestReader();
     for (const taskId of closing ? standingCandidates(plan, waits) : new Set(tasks)) {
       const standing = standingBlock(plan, waits, taskId);
@@ -804,6 +811,11 @@ export class RunSupervision {
       this.remind(taskId);
       this.gather({ kind: 'failure_standing', taskId, detail: standingDetail(standing, describe, closing), ...(closing ? { closing: true as const } : {}) });
     }
+  }
+
+  /** A run update that may open a turn waits for one, or is in the one under way. */
+  private inputsWait(): boolean {
+    return (this.host.plan()?.pendingTurns ?? []).some((t) => t.source === 'supervisor' && !t.rides);
   }
 
   /** Keep which of these wait at a question not told of again yet, for {@link turnEnded}. */
@@ -826,9 +838,20 @@ export class RunSupervision {
     if (asked !== undefined) this.reminded.add(asked);
   }
 
-  /** A question its turn left open is about to be told of once more, so it is still the planner's and no person's yet. */
+  /** What is gathered tells of the task's question, for the first time or once more: a wake-up will carry it. */
+  gatheredToTell(taskId: string): boolean {
+    return this.supervisor.questionGathered(taskId) || this.supervisor.remindsOf(taskId);
+  }
+
+  /**
+   * A question is about to be told of once more, so it is still the planner's
+   * and no person's yet: the turn that read it is not judged, or the planner's
+   * own question above it was just answered. Past that nothing raises one, and
+   * another update that waits has {@link failuresStanding} raise none.
+   */
   reminderDue(taskId: string): boolean {
-    if (this.level !== 'act' || !this.running || this.idleHolds()) return false;
+    if (!this.unjudged.has(taskId) && !this.leftWhileHeld.has(taskId)) return false;
+    if (this.level !== 'act' || !this.running || this.idleHolds() || this.inputsWait()) return false;
     const standing = standingBlock(this.host.tasks(), this.host.startWaits(), taskId);
     return standing !== undefined && standing.holdsBack > 0 && this.host.waitAsked?.(taskId) !== undefined
       && this.owesReminder(taskId, standing.block) && !this.guards.allStopped([taskId]) && !this.stoppedAbove.has(taskId);
@@ -1049,6 +1072,7 @@ export class RunSupervision {
     this.standingWoken.clear();
     this.reminded.clear();
     this.leftWhileHeld.clear();
+    this.unjudged.clear();
     this.questionsHeld = false;
     this.closingOwed = false;
     this.guards.forget();
@@ -1112,6 +1136,8 @@ export class RunSupervision {
 
   /** The pause is over by itself: the supervisor acts again, on what it held. */
   private resumed(): void {
+    // First: what says whose a question is follows.
+    this.host.pauseEnded?.();
     // A plan reopened with a pause still under way has nothing to go on with until it runs again.
     if (this.running || this.endOwed || this.supervisor.wakeOwed) this.host.supervisorNote(`Loop guard, wake-up rate: my pause is over, and I ${this.host.subplanner() ? 'go on' : 'am back at Act'}.`);
     this.host.pump();

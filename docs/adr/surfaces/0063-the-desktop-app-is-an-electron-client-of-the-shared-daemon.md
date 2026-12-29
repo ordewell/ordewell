@@ -109,7 +109,13 @@ holds the token.**
   whose daemon calls name a route from a fixed table, never a URL. Main adds the
   bearer, sends no `Origin`, opens each session socket itself with the token in
   `Sec-WebSocket-Protocol`, and relays frames over IPC. Admission is unchanged:
-  it still refuses any request that carries an `Origin`.
+  it still refuses any request that carries an `Origin`. A call that changes
+  something goes on a connection of its own, and once: on a shared one the
+  daemon can end the idle connection with the call unread, which looks the same
+  as one reset half done. A `GET`, and a route marked `repeatable`, shares a
+  connection and is asked once more when it breaks. A change whose answer is
+  lost is looked up in the daemon where it can be, and never sent again by
+  itself.
 - **Lifetime follows the run (H5).** Closing a workspace's window while a run in
   that workspace is active keeps the app running in the menu bar or tray, with
   the run's state and its *inbox* count in the tray menu. Quitting while a run is
@@ -695,3 +701,4 @@ allows script only from the app's own bundle, with no inline script.
 - 2026-12-23 — H7: checkpoint and escalation answers go through one `WebviewHandler` on both hosts, so VS Code also names what held a stopped Merge all and refuses a checkpoint nobody waits at in the daemon's words. It lives in `packages/ui/src/host` (`@ordewell/ui/host`): the extension host and the renderer both already bundle that entry, it has no React, and lint keeps core's Node code out of it, where core would have had to learn the webview protocol. The other verbs follow.
 - 2026-12-23 — H7: every webview message that acts on the session goes through `WebviewHandler`: approvals, task messages and edits, the run's isolated work, attachments, Stop, the pickers, the Run block and the child plans. The daemon's behaviour stands where the two had drifted, so in VS Code a declined risk keeps the whole Run block change. VS Code still does not check the plan revision an edit names: no other client edits its session.
 - 2026-12-23: H5: quitting sends its runs no Stop; the owned daemon's shutdown saves them as they stand, so Resume run goes on with them (ADR-0081).
+- 2026-12-28: H4: a call that changes something has a connection of its own, a read is asked once more after a reset, and a person reads a sentence, not the system's error.

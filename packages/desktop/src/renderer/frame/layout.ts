@@ -28,7 +28,7 @@ export interface Tab extends TabRef {
   key: string;
   /** Shown in italics and replaced by the next preview, until a double click or an edit keeps it. */
   preview: boolean;
-  /** The Planner tab: always first in the first group, never closed. */
+  /** Planner and Graph: at the head of their group, never closed and never dragged. */
   fixed: boolean;
 }
 
@@ -102,6 +102,8 @@ export interface Layout {
   session: string | undefined;
   /** Each other session's own tabs, put away by a switch until that session is open again. */
   parked: Readonly<Record<string, readonly ParkedTab[]>>;
+  /** The sessions that were on their Graph when they were last on one of the two, the latest last; any other is on its Planner. */
+  graphSessions: readonly string[];
 }
 
 /** A tab a session switch put away, with where it was. */
@@ -112,7 +114,10 @@ export interface ParkedTab {
 }
 
 export const PLANNER_TAB: TabRef = { kind: 'planner', id: 'planner', title: 'Planner' };
-export const PLAN_GRAPH_TAB: TabRef = { kind: 'plan-graph', id: 'plan-graph', title: 'Plan graph' };
+export const PLAN_GRAPH_TAB: TabRef = { kind: 'plan-graph', id: 'plan-graph', title: 'Graph' };
+
+/** Past this many the session left on its Graph longest ago is forgotten, as main does. */
+const MAX_GRAPH_SESSIONS = 50;
 
 export function scopeKey(scope: ViewScope | undefined): string {
   if (!scope) return '';
@@ -126,6 +131,11 @@ export function scopeKey(scope: ViewScope | undefined): string {
 export function tabKey(ref: Pick<TabRef, 'kind' | 'id' | 'scope'>): string {
   return `${ref.kind}:${scopeKey(ref.scope)}:${ref.id}`;
 }
+
+const PLANNER_KEY = tabKey(PLANNER_TAB);
+const GRAPH_KEY = tabKey(PLAN_GRAPH_TAB);
+
+const fixedTab = (ref: TabRef): Tab => ({ ...ref, key: tabKey(ref), preview: false, fixed: true });
 
 function isActivity(value: unknown): value is ActivityId {
   return typeof value === 'string' && (ACTIVITIES as readonly string[]).includes(value);
@@ -182,7 +192,6 @@ export function widthLimit(layout: Layout, pane: 'sidebar' | 'plan'): number {
 
 /** A freshly opened window: the user's saved layout for this workspace if there is one, on the Planner tab. */
 export function initialLayout(viewport: Viewport, saved?: SavedLayout): Layout {
-  const planner: Tab = { ...PLANNER_TAB, key: tabKey(PLANNER_TAB), preview: false, fixed: true };
   const userSizes: Partial<PaneSizes> = {};
   if (saved?.sidebar !== undefined) userSizes.sidebar = saved.sidebar;
   if (saved?.plan !== undefined) userSizes.plan = saved.plan;
@@ -192,7 +201,7 @@ export function initialLayout(viewport: Viewport, saved?: SavedLayout): Layout {
     sidebarOpen: saved?.sidebarOpen ?? true,
     planOpen: saved?.planOpen ?? true,
     terminalOpen: saved?.terminalOpen ?? false,
-    groups: [{ tabs: [planner], active: planner.key }],
+    groups: [{ tabs: [fixedTab(PLANNER_TAB)], active: PLANNER_KEY }],
     focusedGroup: 0,
     userSizes,
     viewport,
@@ -201,6 +210,7 @@ export function initialLayout(viewport: Viewport, saved?: SavedLayout): Layout {
     planFilter: undefined,
     session: undefined,
     parked: {},
+    graphSessions: saved?.graphSessions ?? [],
   });
 }
 
@@ -212,6 +222,7 @@ export function savedLayout(layout: Layout): SavedLayout {
     sidebarOpen: layout.sidebarOpen,
     planOpen: layout.planOpen,
     terminalOpen: layout.terminalOpen,
+    ...(layout.graphSessions.length > 0 ? { graphSessions: [...layout.graphSessions] } : {}),
   };
 }
 
@@ -229,15 +240,21 @@ export type LayoutAction =
   | { type: 'reset' }
   | { type: 'open'; tab: TabRef; preview?: boolean; group?: number }
   | { type: 'keep'; group: number; key: string }
+  /** Renames an open tab in every pane that holds it, and keeps it; what is shown and focused stays. */
+  | { type: 'retitle'; key: string; title: string }
   | { type: 'activate'; group: number; key: string }
   | { type: 'close'; group: number; key: string }
   | { type: 'closeActive' }
   | { type: 'move'; group: number; key: string; to: number }
   | { type: 'split' }
   | { type: 'cycle'; delta: 1 | -1 }
+  /** To a tab by its number (numberedTabs), 9 being the last; a number no tab has goes nowhere. */
+  | { type: 'goTo'; number: number }
   | { type: 'focusGroup'; group: number }
   | { type: 'resize'; pane: Pane; size: number }
-  | { type: 'session'; sessionId: string };
+  | { type: 'session'; sessionId: string }
+  /** The session has a plan, so from here on it has its Graph. */
+  | { type: 'plan'; sessionId: string };
 
 function withGroup(layout: Layout, index: number, group: TabGroup): Layout {
   const groups = layout.groups.slice();
@@ -250,10 +267,23 @@ function groupAt(layout: Layout, index: number): TabGroup | undefined {
   return layout.groups[index] ?? (index === 1 && layout.groups.length === 1 ? { tabs: [], active: undefined } : undefined);
 }
 
+function activate(layout: Layout, index: number, key: string): Layout {
+  const group = layout.groups[index];
+  if (!group?.tabs.some((tab) => tab.key === key)) return layout;
+  return { ...withGroup(layout, index, { ...group, active: key }), focusedGroup: index };
+}
+
+/** The group a fixed tab stands in; -1 for a Graph that is not there yet. */
+function groupOf(layout: Layout, key: string): number {
+  return layout.groups.findIndex((group) => group.tabs.some((tab) => tab.key === key));
+}
+
 function open(layout: Layout, ref: TabRef, preview: boolean, index: number): Layout {
   const group = groupAt(layout, index);
   if (!group) return layout;
   const key = tabKey(ref);
+  // There is one of each fixed tab: asked for in the other pane, it is shown where it stands.
+  if (key === PLANNER_KEY || key === GRAPH_KEY) return activate(layout, groupOf(layout, key), key);
   const at = group.tabs.findIndex((tab) => tab.key === key);
   if (at >= 0) {
     // Opening what is open shows it; opening it for keeps keeps a preview.
@@ -269,7 +299,8 @@ function open(layout: Layout, ref: TabRef, preview: boolean, index: number): Lay
     tabs[previewAt] = tab;
   } else {
     const activeAt = tabs.findIndex((candidate) => candidate.key === group.active);
-    tabs.splice(activeAt >= 0 ? activeAt + 1 : tabs.length, 0, tab);
+    // Behind the tab in front, but never between Planner and Graph.
+    tabs.splice(activeAt >= 0 ? Math.max(activeAt + 1, tabs.filter((candidate) => candidate.fixed).length) : tabs.length, 0, tab);
   }
   return { ...withGroup(layout, index, { tabs, active: key }), focusedGroup: index };
 }
@@ -304,11 +335,43 @@ export function besideGroup(layout: Layout): number {
   return layout.groups.length > 1 ? 1 - layout.focusedGroup : 1;
 }
 
-/** Open the focused tab again beside it; with two groups already, in the other one. */
+/**
+ * Which way the split takes what a pane shows; undefined where it has nothing
+ * to put beside it. A file or a task opens a second time in the other pane.
+ * Planner and Graph are there once: the split puts the two side by side, and
+ * from the right pane it takes the Graph back.
+ */
+export function splitTo(layout: Layout, index: number): 'left' | 'right' | undefined {
+  const group = layout.groups[index];
+  const tab = activeTab(group);
+  if (!group || !tab) return undefined;
+  if (tab.key === PLANNER_KEY) return group.tabs.some(({ key }) => key === GRAPH_KEY) ? 'right' : undefined;
+  return tab.key === GRAPH_KEY && index === 1 ? 'left' : 'right';
+}
+
+/** A strip with a fixed tab put behind the ones at its head. */
+function headed(tabs: readonly Tab[], tab: Tab): Tab[] {
+  const at = tabs.filter((candidate) => candidate.fixed).length;
+  return [...tabs.slice(0, at), tab, ...tabs.slice(at)];
+}
+
+/** The Graph changes panes. The one it leaves shows its first tab, and goes when it has none. */
+function moveGraph(layout: Layout, from: number, follow: boolean): Layout {
+  const to = 1 - from;
+  const source = layout.groups[from];
+  const rest = source.tabs.filter((tab) => tab.key !== GRAPH_KEY);
+  const groups: TabGroup[] = [];
+  groups[from] = { tabs: rest, active: source.active === GRAPH_KEY ? rest[0]?.key : source.active };
+  groups[to] = { tabs: headed(layout.groups[to]?.tabs ?? [], fixedTab(PLAN_GRAPH_TAB)), active: GRAPH_KEY };
+  const kept = groups.filter((group) => group.tabs.length > 0);
+  return { ...layout, groups: kept, focusedGroup: Math.min(follow ? to : from, kept.length - 1) };
+}
+
+/** Open the focused tab again beside it, in the other group where there are two already; the Graph moves there ({@link splitTo}). */
 function split(layout: Layout): Layout {
-  const source = layout.groups[layout.focusedGroup];
-  const tab = source?.tabs.find((candidate) => candidate.key === source.active);
-  if (!tab) return layout;
+  const tab = activeTab(layout.groups[layout.focusedGroup]);
+  if (!tab || !splitTo(layout, layout.focusedGroup)) return layout;
+  if (tab.fixed) return moveGraph(layout, layout.focusedGroup, tab.key === GRAPH_KEY);
   const ref: TabRef = { kind: tab.kind, id: tab.id, title: tab.title, ...(tab.scope ? { scope: tab.scope } : {}) };
   return open(layout, ref, false, besideGroup(layout));
 }
@@ -320,6 +383,22 @@ function cycle(layout: Layout, delta: 1 | -1): Layout {
   const at = group.tabs.findIndex((tab) => tab.key === group.active);
   const next = group.tabs[(at + delta + group.tabs.length) % group.tabs.length];
   return withGroup(layout, index, { ...group, active: next.key });
+}
+
+/**
+ * The tabs in the order their numbers count them (design.md, Keyboard):
+ * Planner and Graph first, in whichever pane they are, then the others from
+ * left to right, the left pane's before the right one's.
+ */
+export function numberedTabs(layout: Layout): { group: number; tab: Tab }[] {
+  const all = layout.groups.flatMap((group, index) => group.tabs.map((tab) => ({ group: index, tab })));
+  return [PLANNER_KEY, GRAPH_KEY].flatMap((key) => all.filter(({ tab }) => tab.key === key)).concat(all.filter(({ tab }) => !tab.fixed));
+}
+
+/** The tab a number key goes to. */
+export function numberedTab(layout: Layout, number: number): { group: number; tab: Tab } | undefined {
+  const tabs = numberedTabs(layout);
+  return number === 9 ? tabs.at(-1) : tabs[number - 1];
 }
 
 function resize(layout: Layout, pane: Pane, size: number): Layout {
@@ -346,7 +425,7 @@ function showSession(layout: Layout, sessionId: string): Layout {
   const groups = layout.groups.map((group, index): TabGroup => {
     const tabs: Tab[] = [];
     for (const tab of group.tabs) {
-      const owner = sessionOf(tab);
+      const owner = tab.key === GRAPH_KEY ? layout.session : sessionOf(tab);
       if (owner === undefined || owner === sessionId) tabs.push(tab);
       else (parked[owner] ??= []).push({ tab, group: index, active: tab.key === group.active });
     }
@@ -357,11 +436,42 @@ function showSession(layout: Layout, sessionId: string): Layout {
     if (group === groups.length && group === 1) groups.push({ tabs: [], active: undefined });
     const into = groups[Math.min(group, groups.length - 1)];
     if (into.tabs.some((candidate) => candidate.key === tab.key)) continue;
-    into.tabs.push(tab);
+    into.tabs = tab.fixed ? headed(into.tabs, tab) : [...into.tabs, tab];
+    into.active ??= tab.key;
     if (active) into.active = tab.key;
   }
   const kept = groups.filter((group, index) => index === 0 || group.tabs.length > 0);
-  return { ...layout, groups: kept, focusedGroup: Math.min(layout.focusedGroup, kept.length - 1), session: sessionId, parked };
+  return showLastOfTwo({ ...layout, groups: kept, focusedGroup: Math.min(layout.focusedGroup, kept.length - 1), session: sessionId, parked });
+}
+
+/** A session's first plan brings its Graph, behind what is shown. It may be told of before the session is ({@link showSession}). */
+function showPlan(layout: Layout, sessionId: string): Layout {
+  const here = showSession(layout, sessionId);
+  if (groupOf(here, GRAPH_KEY) >= 0) return here;
+  const first = here.groups[0];
+  return showLastOfTwo(withGroup(here, 0, { ...first, tabs: headed(first.tabs, fixedTab(PLAN_GRAPH_TAB)) }));
+}
+
+/** A session that comes to the front on its Planner, but was left on its Graph, is on its Graph. */
+function showLastOfTwo(layout: Layout): Layout {
+  const first = layout.groups[0];
+  const graph = layout.session !== undefined && layout.graphSessions.includes(layout.session);
+  if (!graph || first.active !== PLANNER_KEY || !first.tabs.some((tab) => tab.key === GRAPH_KEY)) return layout;
+  return withGroup(layout, 0, { ...first, active: GRAPH_KEY });
+}
+
+/** What the person does to the tabs, as against what a session or its plan does. */
+const CHOOSES: ReadonlySet<LayoutAction['type']> = new Set(['open', 'activate', 'close', 'closeActive', 'split', 'cycle', 'goTo', 'focusGroup']);
+
+/** Keeps which of Planner and Graph the session is on, once the person is on one of them. */
+function rememberTwo(layout: Layout): Layout {
+  const tab = activeTab(layout.groups[layout.focusedGroup]);
+  const { session, graphSessions } = layout;
+  if (session === undefined || !tab?.fixed) return layout;
+  const graph = tab.key === GRAPH_KEY;
+  if (graph ? graphSessions.at(-1) === session : !graphSessions.includes(session)) return layout;
+  const others = graphSessions.filter((id) => id !== session);
+  return { ...layout, graphSessions: graph ? [...others, session].slice(-MAX_GRAPH_SESSIONS) : others };
 }
 
 /** An activity picked while the sidebar is squeezed opens it as a drawer; otherwise it docks. */
@@ -424,10 +534,20 @@ function reduce(layout: Layout, action: LayoutAction): Layout {
       const tabs = group.tabs.map((tab) => (tab.key === action.key ? { ...tab, preview: false } : tab));
       return withGroup(layout, action.group, { ...group, tabs });
     }
-    case 'activate': {
-      const group = layout.groups[action.group];
-      if (!group?.tabs.some((tab) => tab.key === action.key)) return layout;
-      return { ...withGroup(layout, action.group, { ...group, active: action.key }), focusedGroup: action.group };
+    case 'retitle': {
+      const old = (tab: Tab): boolean => tab.key === action.key && (tab.title !== action.title || tab.preview);
+      if (!layout.groups.some((group) => group.tabs.some(old))) return layout;
+      const groups = layout.groups.map((group) => ({ ...group, tabs: group.tabs.map((tab) => (old(tab) ? { ...tab, title: action.title, preview: false } : tab)) }));
+      return { ...layout, groups };
+    }
+    case 'activate':
+      return activate(layout, action.group, action.key);
+    case 'goTo': {
+      const target = numberedTab(layout, action.number);
+      if (!target) return layout;
+      const next = activate(layout, target.group, target.tab.key);
+      // As a pick does: what is gone to is seen, not under a drawer.
+      return next.drawer ? { ...next, drawer: undefined, planFilter: undefined } : next;
     }
     case 'close':
       return close(layout, action.group, action.key);
@@ -447,12 +567,15 @@ function reduce(layout: Layout, action: LayoutAction): Layout {
       return resize(layout, action.pane, action.size);
     case 'session':
       return showSession(layout, action.sessionId);
+    case 'plan':
+      return showPlan(layout, action.sessionId);
   }
 }
 
 export function reduceLayout(layout: Layout, action: LayoutAction): Layout {
   const next = reduce(layout, action);
-  return next === layout ? layout : fit(next);
+  if (next === layout) return layout;
+  return fit(CHOOSES.has(action.type) ? rememberTwo(next) : next);
 }
 
 /** The tab a group shows, if it has one. */

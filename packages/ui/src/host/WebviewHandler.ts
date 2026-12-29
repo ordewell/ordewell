@@ -6,7 +6,7 @@ import type { ChatSessionHost } from './ChatSessionHost';
 import type { ConversationViewHost } from './ConversationViewHost';
 import { agreedToEnd, livePlanOf, livePlansUnder } from './childStops';
 import { discardRunConfirmation, removeAttachmentsConfirmation, removeTaskConfirmation, runSettingRiskConfirmations } from './confirmations';
-import { messageOf } from './daemonTransport';
+import { LostCall, messageOf } from './daemonTransport';
 import type { PlannerChange } from './plannerChoice';
 import type { TaskActionPort } from './TaskControls';
 import { taskMessageCommand, type TaskComposerAction } from './taskMessages';
@@ -479,7 +479,8 @@ export class WebviewHandler {
 
 /** How an act on the run's isolated work that failed is said, whichever view asked for it. */
 export function isolationFailed(error: unknown): string {
-  return `Isolation action failed: ${messageOf(error)}`;
+  // A lost call says for itself what is known of it, which may be that it was done.
+  return error instanceof LostCall ? error.message : `Isolation action failed: ${messageOf(error)}`;
 }
 
 /**

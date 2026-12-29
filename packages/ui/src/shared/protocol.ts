@@ -299,6 +299,7 @@ export interface SettingsChange {
   autonomous?: boolean;
   run?: Partial<GlobalRunSettings>;
   maxParallel?: number;
+  traces?: Partial<import('@ordewell/core').TraceSettings>;
 }
 
 export type HostToWebview =
@@ -417,7 +418,7 @@ export type HostToWebview =
    * `delegationOffered`: whether this build offers delegation, which only the host can read (ADR-0055 D21).
    * `delegationPending`: a change of it waits for the user's next message to reach the planner.
    */
-  | { type: 'setRunSettings'; autonomous: boolean; run: GlobalRunSettings; maxParallel: number; delegationOffered?: boolean; delegationPending?: boolean }
+  | { type: 'setRunSettings'; autonomous: boolean; run: GlobalRunSettings; maxParallel: number; traces?: import('@ordewell/core').TraceSettings; delegationOffered?: boolean; delegationPending?: boolean }
   /** `/settings`: open the Settings panel at its Run block. */
   | { type: 'openSettings' }
   /** Discovered skills (global ~/.ordewell/skills/ + workspace .ordewell/skills/, global wins over workspace) for the /skill-name suggestion dropdown. */

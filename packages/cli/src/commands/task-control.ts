@@ -1,6 +1,6 @@
 import { flag, flagGiven, goneText, hasFlag, numbersOf, optionArgs, positionals, readLastSession, resolveTaskId, textAfter, workspaceOf } from '../utils';
 import { askYesNo, fail } from './shared';
-import { andBelow, belowFailure, findBelow, oneLine, parseBelow, planNamed, plansUnder, questionOf, type BelowTask } from './belowRoot';
+import { andBelow, belowFailure, findBelow, oneLine, parseBelow, planNamed, plansUnder, questionOf, wholeTitle, type BelowTask } from './belowRoot';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type PlanBody } from '../apiClient';
 import { visibleQuestion } from '../tui/ansi';
@@ -125,7 +125,7 @@ async function confirmPastGate(subArgs: string[], api: ApiClient, sessionId: str
   const unmerged = await api.getMergeGate(sessionId, ref).catch(() => []);
   if (unmerged.length === 0) return false;
   if (hasFlag(subArgs, '--yes')) return true;
-  const question = `${pastGateConfirmation(unmerged.map((d) => titledTaskRef(d)))} Start it anyway?`;
+  const question = `${pastGateConfirmation(unmerged.map((d) => titledTaskRef({ ...d, title: wholeTitle(d.title) })))} Start it anyway?`;
   if (!(await confirm(question))) fail('Not started: nothing was changed. Pass --yes to start it without a prompt.');
   return true;
 }
@@ -135,7 +135,7 @@ async function stopBelow(subArgs: string[], api: ApiClient, sessionId: string, r
   await actBelow(api, sessionId, ref, { failed: 'Failed to cancel task', cannot: 'stop a task in a subplanner\'s plan' }, async (at) => {
     if (at.task.type === 'delegated' && !hasFlag(subArgs, '--yes')) {
       const below = andBelow(await plansUnder(api, sessionId, at));
-      if (!(await confirm(`${ref} "${at.task.title}" is a plan of its own: its tasks${below} stop with it. Stop it?`))) fail('Not stopped: nothing was changed. Pass --yes to stop it without a prompt.');
+      if (!(await confirm(`${ref} "${wholeTitle(at.task.title)}" is a plan of its own: its tasks${below} stop with it. Stop it?`))) fail('Not stopped: nothing was changed. Pass --yes to stop it without a prompt.');
     }
     return api.stopChildTask(sessionId, at.plan.sessionId, at.task.id);
   });

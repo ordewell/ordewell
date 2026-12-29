@@ -247,8 +247,9 @@ planner tools are recorded here as an explicit entry against both:
   its change is checked, adopted, saved and broadcast in one step while the
   planner's turn is still open, so `task_query`, the next call, every surface
   and the saved session read the changed plan, and the answer names the tasks
-  it produced by id and reference — a plan's tasks, an edit's added tasks and
-  the task each of its handles names. Each `edit_plan` call is a batch of its
+  it produced — a plan's tasks by id and reference, each task an edit added
+  once, by its reference and the handle it was given, or its title without one.
+  What an edit's answer always says is said once per live context. Each `edit_plan` call is a batch of its
   own, applied whole or not at all, its references resolved against the plan
   as it stands when it commits; a later call, `run_task` or `retry_task` of the
   same turn may name a task an earlier call added by the handle it gave, and
@@ -466,3 +467,4 @@ planner tools are recorded here as an explicit entry against both:
 - 2026-12-03 — S1: Kimi Code, an ACP runner, uses the required server as a planner too, handed it in `session/new` (ADR-0060).
 - 2026-12-04 — outside MCP clients get `ordewell mcp`, a stdio surface of the daemon with no token (ADR-0083); this server and its tokens stay for runners alone, and the stdio helper stays rejected for them.
 - 2026-12-14 — L1: the live enabled runners are the session's own list, over the host's default, and a child plan reads its root session's ([ADR-0086](../routing/0086-each-session-holds-its-own-enabled-runner-list.md)).
+- 2026-12-28 — P2: an edit's answer names each added task once, by reference and handle, or title without one, and says its fixed advice once per live context. It had named each up to three times, and the planner names tasks by reference.

@@ -1,4 +1,3 @@
-import { taughtForbiddenFields } from '../models/TaskKind';
 import {
   Task, RunnerId, flattenTasks,
   addTaskToPlan, updateTaskInPlan,
@@ -39,8 +38,11 @@ export type TaskOp =
 /**
  * The edit protocol as the planner reads it, kept beside the applier so the
  * prose can never undersell (or oversell) what {@link applyTaskOps} accepts.
- * `executionNote` rides on the ordering rule because that is the rule a
- * running execution changes.
+ * It says what is true of an edit alone. What a task's fields mean is the
+ * system prompt's to say, which every context that holds this block holds
+ * too, so it names the section there instead of repeating it: this block goes
+ * whole into each fresh context. `executionNote` rides on the ordering rule
+ * because that is the rule a running execution changes.
  */
 export function taskOpsProtocol(executionNote = '', tools = false): string[] {
   const updateChanges = [...UPDATABLE_FIELDS.filter((f) => f !== 'taskMode'), 'thinkingEffort', 'readOnly']
@@ -55,23 +57,23 @@ export function taskOpsProtocol(executionNote = '', tools = false): string[] {
     '    {"op":"reorder","taskIds":["<id or #order>", "... every task exactly once"]},   // only to re-prioritise INDEPENDENT tasks',
     '    {"op":"merge","taskIds":["<id or #order>", "..."],"merged":{"title","description","prompt"?,"assignedRunner"?,"assignedModel"?,...},"handle"?:"<name>"},',
     '    {"op":"split","taskId":"<id or #order>","parts":[{"title","description","prompt"?,"assignedRunner"?,"assignedModel"?,...}, ...],"handle"?:"<name>"},',
-    `    {"op":"rearm","taskId":"<id or #order>","changes"?:{${updateChanges},"replaces"?:["<id or #order>"]}}`,
+    '    {"op":"rearm","taskId":"<id or #order>","changes"?:{what "update" takes,"replaces"?:["<id or #order>"]}}',
     '  ]}',
     tools ? '- For sweeping changes, you may instead call submit_plan with the full plan.' : '- For sweeping changes, you may instead emit a full {"tasks":[...]} plan JSON.',
+    'Your instructions say what a task\'s fields hold; what follows is only true of an edit.',
     'A task keeps its "#N" (a subtask, "#2.1") for good and no other is ever given it, so in a prompt name a task you are adding by its title.',
     'Give "add", "merge", or "split" a "handle" (any name you choose, unused elsewhere in this batch) to let a LATER op in the same batch reference the task it produces — for "split", the handle names its last part. A handle used before its defining op is rejected.',
     `When creating or changing tasks, set "assignedRunner" and "assignedModel" ({"modelId","modelLabel","thinkingEffort"?}) using only the runners and models ${tools ? 'list_runners and list_models return' : 'listed in <available_models>'}.`,
-    'Set "readOnly": true on a task that must land nothing: it runs tests, scripts and builds sealed through Ordewell run_command (no network), and may try changes in its throwaway worktree, which is thrown away when it ends. Never on an ops task, and "readOnly": false to lift it; you never set "taskMode". A task you move, split or edit keeps being read-only or not unless you say otherwise, and so do the subtasks of a read-only task you add.',
-    '"research": true on a read-only top-level AI task makes it a research task, whose task_complete report wakes you when it ends; "research": false lifts it. Lifting "readOnly" lifts it too. It is never a subtask, an ops task or a loop\'s body.',
-    '"loop" makes a task the check of a loop (see LOOPS in your instructions): {"body": ["<id, #order or handle>", ...], "maxRounds"?: 1 to 10}; null drops the loop. A handle cannot be referenced before the op that defines it, so adding a loop takes three ops in this order: "add" the check without "loop", with a "handle"; "add" each body task, depending on the check\'s handle, with a handle of its own; then "update" the check, by its handle, with "loop": {"body": [the body handles]}.',
+    'A task you move, split or edit stays read-only or not unless you set "readOnly", and so do the subtasks of a read-only task you add. Never set "taskMode". "research": false lifts a research task, and so does lifting "readOnly".',
+    '"loop" makes a task the check of a loop: {"body": ["<id, #order or handle>", ...], "maxRounds"?: 1 to 10}; null drops the loop. Adding one takes three ops, in the order LOOPS gives.',
     'Keep dependencies consistent: no cycles, no references to removed tasks, and never touch running or completed tasks — "rearm" is the one exception, below.',
-    ...(tools ? ['edit_plan checks the batch when you call it and applies it at once, whole or not at all: it answers with what it changed and the id and ref of each task it added, or with the error to fix, having changed nothing — call it again in the same reply. Each call is a batch of its own against the plan as it then stands, and a later call, run_task or retry_task in the same reply may name a task an earlier call added by the handle it gave.'] : []),
+    ...(tools ? ['When edit_plan answers with an error it changed nothing: fix it and call again in the same reply. Each call is a batch of its own against the plan as it then stands, and a later call, run_task or retry_task in the same reply may name a task an earlier call added by the handle it gave.'] : []),
     'Just declare the dependencies you want: they alone decide when a task starts, wherever it is listed.' + executionNote,
-    'Flipping "type" between "ai", "user" and "script" is a content change, not just a label: an update to "user" needs "userSteps" in the SAME op, an update to "ai" needs "prompt", and an update to "script" needs "commands" or "script" — the fields the old type had and the new one does not are cleared automatically (flipping to "user" also makes the task HITL). Only a task that has not started can flip to or from "script".',
-    'A script task ("type":"script", top-level only) is run by Ordewell with no model: "commands" is a list of argument vectors run in order with no shell, stopping at the first that fails (e.g. [["git","push","origin","main"]]), or "script" is one script for the shell; "timeoutMs" is its time limit (ten minutes when left out). Give it exactly one of "commands" or "script", and never ' + taughtForbiddenFields('script').map((f) => `"${f}"`).join(', ') + '. Writing one body replaces the other. Changing its body or time limit takes it out of what the user approved, so it waits for their approval again.',
-    '"skills" in "changes" REPLACES the task\'s whole skill list. To add one, send the names the plan block shows in its skills:[...] plus the new one; to drop one, send the rest; [] removes them all. Name only a task skill the session lists, or one a task it depends on creates at .ordewell/skills/<name>/SKILL.md and names in its prompt.',
-    '"rearm" puts a failed OR completed task back to pending — verdict and output summary are cleared, any dependents it had blocked are released, and it may carry field changes (e.g. a corrected "prompt") applied in the same op. A running task cannot be re-armed. Never rearm a task just to relabel it — only when it should actually run again.',
-    'Whenever a task you add (by "add", "merge" or "split") or re-arm redoes a failed, blocked, on-hold or waiting task, set "replaces" on it to that task: the old one leaves the user\'s attention while the new one is running or ready to start, stays listed, marked as being redone, while it waits, and closes as replaced once it passes. Retrying the old task drops the link.',
+    'An update that changes "type" gives the new type\'s content in the SAME op: "userSteps" for "user", "prompt" for "ai", "commands" or "script" for "script". The fields only the old type had are cleared, and "user" also makes the task HITL. Only a task that has not started can flip to or from "script".',
+    'Writing a script task\'s "commands" replaces its "script", and the other way round. Changing its body or "timeoutMs" takes it out of what the user approved, so it waits for their approval again.',
+    '"skills" in "changes" REPLACES the task\'s whole skill list. To add one, send the names the plan block shows in its skills:[...] plus the new one, as TASK SKILLS allows; to drop one, send the rest; [] removes them all.',
+    '"rearm" puts a failed OR completed task back to pending: its verdict and output summary are cleared, any dependents it had blocked are released, and its "changes" (e.g. a corrected "prompt") apply in the same op. A running task cannot be re-armed. Never rearm a task just to relabel it — only when it should actually run again.',
+    'Whenever a task you add (by "add", "merge" or "split") or re-arm redoes a failed, blocked, on-hold or waiting task, set "replaces" on it to that task: the old one stays listed, leaves the user\'s attention while the new one runs or can start, and closes as replaced once it passes. Retrying the old task drops the link.',
   ];
 }
 
@@ -217,13 +219,18 @@ export function opRefusalText({ op, message }: OpRefusal): string {
   return op ? `${opLabel(op)}: ${message}` : message;
 }
 
+/** An added task's line in the summary of an edit. */
+export function addedLine(title: string): string {
+  return `Added "${title}"`;
+}
+
 export interface ApplyTaskOpsResult {
   ok: boolean;
   tasks: readonly Task[];
   /** {@link refusals} as the planner reads them. */
   errors: string[];
   refusals: OpRefusal[];
-  /** Human-readable summary of what changed, for the chat transcript. */
+  /** Human-readable summary of what changed, for the chat transcript; an added task's line is {@link addedLine}. */
   summary: string[];
   /** On ok, what the batch's tasks were adjusted to beyond what the planner wrote, as they stand at its end. */
   adjustments?: AssignmentAdjustment[];
@@ -472,7 +479,7 @@ export function applyTaskOps(
         tasks = addTaskToPlan(tasks, resolved.task);
         linksWritten(resolved.task, label);
         if (op.handle) handleId.set(op.handle, resolved.task.id);
-        summary.push(`Added "${spec.title}"`);
+        summary.push(addedLine(spec.title));
         break;
       }
       case 'remove': {

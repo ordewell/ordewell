@@ -281,7 +281,7 @@ function inPageChecks(loadingSource: string): PageChecks {
     loadingTexts.add(text.replace(/\s+/g, ' ').slice(0, 80));
   }
 
-  // A graph card holds its parts in a fixed height (design W5): a long title, model or badge row must
+  // A graph card holds its parts in a fixed height (design W5): a long title or reason must
   // shorten inside it, never spill past its edge, run into a neighbour or slide under the chat button.
   const cards: string[] = [];
   const overlap = (a: DOMRect, b: DOMRect): boolean =>
@@ -305,8 +305,9 @@ function inPageChecks(loadingSource: string): PageChecks {
         }
       }
     }
+    // Open chat is seen on hover and on focus alone, and the foot makes room for it then.
     const chat = card.querySelector('.graph-card-chat');
-    if (chat && shown(chat)) {
+    if (chat && shown(chat) && getComputedStyle(chat).opacity !== '0') {
       const hr = chat.getBoundingClientRect();
       for (const leaf of card.querySelectorAll('.graph-card-face *')) {
         if (leaf.children.length > 0 && leaf.tagName.toLowerCase() !== 'svg') continue;
@@ -1022,11 +1023,6 @@ async function graphProbe(page: Page, graph: Locator): Promise<Record<string, un
   // The graph scrolls; it neither zooms nor pans (design W5), so its scroll position is all a gesture can change.
   const scroll = (): Promise<{ left: number; top: number }> => graph.evaluate((el) => ({ left: Math.round(el.scrollLeft), top: Math.round(el.scrollTop) }));
   const result: Record<string, unknown> = {};
-  result.chips = await page.locator('.graph-stage-chip').evaluateAll((chips) => chips.map((c) => ({
-    name: c.getAttribute('aria-label') ?? '',
-    inView: c.getAttribute('data-in-view') === 'true',
-    current: c.getAttribute('aria-current') === 'location',
-  })));
   result.cards = await graph.locator('.graph-card').evaluateAll((cards) => cards.map((card) => {
     const face = card.querySelector('.graph-card-face') as HTMLElement | null;
     const r = (face ?? card).getBoundingClientRect();
@@ -1058,10 +1054,6 @@ async function graphProbe(page: Page, graph: Locator): Promise<Record<string, un
     await pause(page, 300);
     result.drag = await scroll();
   }
-  const previous = page.getByRole('button', { name: 'Previous stage' });
-  if (await previous.isEnabled()) await previous.click();
-  await pause(page, 600);
-  result.previousStage = await scroll();
   const first = graph.locator('.graph-card-face[tabindex="0"]');
   await first.focus().catch(() => undefined);
   const keys: { key: string; focused: string }[] = [];
@@ -1157,6 +1149,9 @@ test('the legs partition the combinations', () => {
   assertPartition(COMBINATIONS.length, LEG.count);
 });
 
+/** What the graph counts once the tour's run rests: #1 to #4, with #5 at its merge gate. */
+const DONE_IN_ALL = '4 done in all';
+
 test('the visual tour', async () => {
   const box = makeSandbox('ordewell-desktop-tour-');
   sandbox = box;
@@ -1207,9 +1202,7 @@ test('the visual tour', async () => {
   // The planner tab's draft card offers the same Run: the title bar's is the frame's one.
   const approve = win?.locator('header.frame-title').getByRole('button', { name: 'Run', exact: true });
   const graphTab = async (): Promise<Locator> => {
-    const tab = need(editor).getByRole('tab', { name: /Plan graph/ });
-    if (await tab.count() > 0) await tab.click();
-    else await need(planPanel).getByRole('button', { name: 'Open the plan graph' }).click();
+    await need(editor).getByRole('tab', { name: 'Graph', exact: true }).click();
     return need(editor).getByRole('grid', { name: 'Plan graph' });
   };
   const need = <T>(value: T | undefined): T => { if (value === undefined) throw new Error('the workspace window did not open'); return value; };
@@ -1260,18 +1253,16 @@ test('the visual tour', async () => {
     const graph = await graphTab();
     await expect(graph.getByRole('button', { name: /^#1 Add a greeting module, running/ })).toBeVisible({ timeout: 60_000 });
     await pause(page, 600);
-    // The graph snaps to its stages, which is what check k has to see past to measure a card at a stage's edge.
     probes.labelCheckControl = await labelCheckControl(page);
     probes.graphNavigation = await graphProbe(page, graph);
-    // The probe scrolled the view: bring the first stage back, as a fresh open shows it.
+    // The probe scrolled the view: bring its start back, as a fresh open shows it.
     await graph.evaluate((el) => el.scrollTo({ left: 0, top: 0 }));
     await expect(graph.locator('.graph-card').first()).toBeVisible();
   }, {
-    // The tour plan's #3 has a title and a provider-qualified model longer than its card: each gives way at a word, titled.
+    // The tour plan's #3 has a title longer than its card: it gives way, titled.
     measure: async () => {
       const graph = need(editor).getByRole('grid', { name: 'Plan graph' });
-      return labelFit(graph.getByTitle('Port the tokenizer to the streaming parser and keep every existing fixture passing', { exact: true })
-        .or(graph.getByTitle('Model: opencode-go/deepseek-v4.1-flash', { exact: true })));
+      return labelFit(graph.getByTitle('Port the tokenizer to the streaming parser and keep every existing fixture passing', { exact: true }));
     },
   });
 
@@ -1375,27 +1366,42 @@ test('the visual tour', async () => {
     if (!await sessions.isVisible()) await need(views).getByRole('tab', { name: /^Sessions/ }).click();
     await sessions.getByRole('button', { name: 'Approve: #2 Add a farewell module' }).click();
     const graph = await graphTab();
-    await expect(graph.getByRole('button', { name: /^#2 Add a farewell module, waiting for merge/ })).toBeVisible({ timeout: 90_000 });
+    // The two that follow end by themselves, and the run rests at the merge gate: until then the count goes on.
+    await expect(need(editor).getByRole('button', { name: DONE_IN_ALL })).toBeVisible({ timeout: 90_000 });
+    await expect(graph).toBeVisible();
     await expect(sessions.getByRole('button', { name: /Merge all: / })).toBeVisible({ timeout: 60_000 });
   })().catch((error: unknown) => { probes.runFinish = `the run did not finish: ${String(error)}`; });
 
-  // Every kind of card at once, the tour plan's long model names among them, in each density.
-  const density = (name: 'Comfortable' | 'Compact') => need(editor).getByRole('group', { name: 'Density' }).getByRole('button', { name });
-  await state(win, 'graph-cards', 'The plan graph with every kind of card, Comfortable', async () => {
+  // What matters now, the whole plan, and what a count holds.
+  const show = (name: 'Now' | 'Whole plan') => need(editor).getByRole('group', { name: 'Show' }).getByRole('button', { name });
+  await state(win, 'graph-cards', 'The plan graph once most of it is over, what matters now', async () => {
     const page = need(win);
     const graph = await graphTab();
-    await density('Comfortable').click();
-    await expect(graph.getByRole('button', { name: /^#3 Port the tokenizer/ })).toBeVisible({ timeout: 30_000 });
+    await expect(graph.getByRole('button', { name: /^#5 Run the parser suite/ })).toBeVisible({ timeout: 30_000 });
     await pause(page, 600);
   });
 
-  await state(win, 'graph-cards-compact', 'The plan graph with every kind of card, Compact', async () => {
+  await state(win, 'graph-whole', 'The same plan whole, a column for each stage', async () => {
     const page = need(win);
-    await graphTab();
-    await density('Compact').click();
+    const graph = await graphTab();
+    await show('Whole plan').click();
+    await expect(graph.getByRole('columnheader', { name: /^Stage 1/ })).toBeVisible();
     await pause(page, 600);
   });
-  await density('Comfortable').click().catch(() => undefined);
+  await show('Now').click().catch(() => undefined);
+
+  await state(win, 'graph-done', 'What is over, opened from its count', async () => {
+    const page = need(win);
+    await need(editor).getByRole('button', { name: DONE_IN_ALL }).click();
+    await expect(need(editor).getByRole('dialog', { name: 'Done' }).getByRole('button')).toHaveCount(4);
+    await pause(page, 600);
+  }, {
+    ensure: async () => {
+      const list = need(editor).getByRole('dialog', { name: 'Done' });
+      if (!await list.isVisible()) await need(editor).getByRole('button', { name: DONE_IN_ALL }).click();
+    },
+  });
+  await win?.keyboard.press('Escape');
 
   await state(win, 'checkout-commit', 'Checkout changes with the commit box', async () => {
     const page = need(win);
@@ -2172,7 +2178,7 @@ test('the visual tour', async () => {
   });
   await win3?.keyboard.press('Escape');
 
-  await state(win3, 'graph-signed-out', 'The plan graph with Qwen Code and Gemini CLI signed out, and every new runner\'s badge', async () => {
+  await state(win3, 'graph-signed-out', 'The plan graph with Qwen Code and Gemini CLI signed out, and every new runner by name', async () => {
     const page = need(win3);
     const sidebar = page.getByRole('navigation', { name: 'Sessions' });
     if (!await sidebar.isVisible()) await page.getByRole('navigation', { name: 'Views' }).getByRole('tab', { name: /^Sessions/ }).click();
@@ -2184,12 +2190,15 @@ test('the visual tour', async () => {
     await message.press('Enter');
     const plan = page.getByRole('complementary', { name: 'Plan', exact: true });
     await expect(plan.locator('.ow-runner-cursor-agent').first()).toBeVisible({ timeout: 60_000 });
-    await plan.getByRole('button', { name: 'Open the plan graph' }).click({ timeout: 30_000 });
+    await page.getByRole('main', { name: 'Centre' }).getByRole('tab', { name: 'Graph', exact: true }).click({ timeout: 30_000 });
     const graph = page.getByRole('main', { name: 'Centre' }).getByRole('grid', { name: 'Plan graph' });
     await expect(graph.locator('.graph-card').first()).toBeVisible({ timeout: 30_000 });
+    // One task has them all behind it, more than a row draws: the whole plan has each as a card.
+    await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Whole plan' }).click();
     for (const runner of ['copilot-cli', 'qwen-code', 'cline', 'gemini-cli', 'cursor-agent']) {
-      await expect(graph.locator(`.graph-card .ow-runner-${runner}`).first()).toBeAttached();
-      await expect(plan.locator(`.ow-runner-${runner}`).first()).toBeAttached();
+      const badge = plan.locator(`.ow-runner-${runner}`).first();
+      await expect(badge).toBeAttached();
+      await expect(graph.locator('.graph-card-who').filter({ hasText: await badge.textContent() ?? '' }).first()).toBeAttached();
     }
     await pause(page, 600);
   });

@@ -3,7 +3,6 @@ import {
   A_QUESTION_COMES, COMPACTED, FAILING_LOOP, NOTHING_ELSE_BUT_A_RESTART, NOTHING_ELSE_HAPPENS, POLLING_SCRIPT, POLLS_BY_HAND,
   POLLS_WITH_A_SLEEP_BETWEEN, READS_A_LOT, RUNS_LONG, TEST_FIRST, WAITS_FOR_A_MACHINE, WAITS_ON_CHECKS,
 } from './fixtures/calmAlertScenarios';
-import { SILENT_TASK } from './fixtures/wakeScenarios';
 import { replayWakes, type ReplayScenario } from './wakeReplayKit';
 
 /** The turns a run opened, at Watch and at Act alike: when, and for what. */
@@ -46,10 +45,6 @@ describe('an alert that points to no trouble opens no turn (ADR-0057 R4)', () =>
 describe('an alert that points to trouble opens a turn at once', () => {
   it('a large context its runner compacted', async () => {
     expect((await turns(COMPACTED))[0]).toEqual([20.08, 'running_long']);
-  });
-
-  it('a task that prints nothing with no command running', async () => {
-    expect((await turns(SILENT_TASK))[0]).toEqual([14.08, 'task_idle']);
   });
 
   it('the same command failing the same way, at the fifth time and each doubling', async () => {

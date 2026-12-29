@@ -1,15 +1,17 @@
 import React, { forwardRef, useEffect, useId, useState } from 'react';
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
-import { DEPTH_LIMIT, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, parallelHint, supervisorPausedLine, parseCount, turnSubplannersOn } from '@ordewell/core/plan-utils';
+import { TRACE_DEFAULTS, TRACE_LABEL, DEPTH_LIMIT, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, parallelHint, supervisorPausedLine, parseCount, turnSubplannersOn } from '@ordewell/core/plan-utils';
 import { AUTONOMY, AUTORUN_HINT, MERGE_AT_GATES_HINT, retriesHint, SUPERVISOR_HINT, SUPERVISOR_LEVELS } from '../../design/runSettings';
 import { SubplannerLimit } from '../../design/SubplannerLimit';
 import { useDelegationOffered } from '../delegationOffered';
+import { TracePath } from '../../design/TracePath';
 import type { SettingsChange } from '../../shared/protocol';
 
 export interface RunSettingsValue {
   autonomous: boolean;
   run: GlobalRunSettings;
   maxParallel: number;
+  traces?: import('@ordewell/core').TraceSettings;
   /** Whether the host's daemon offers delegation (ADR-0056 M9); a webview cannot read it itself. */
   delegationOffered?: boolean;
   /** Whether a change of Subplanners still waits for the user's next message to reach the planner. */
@@ -49,14 +51,15 @@ function PillRow<T>({ label, options, current, onPick }: { label: string; option
  * A whole number at least `min`, sent on Enter or blur. Anything else stays in
  * the box marked invalid and is never sent; the host's next answer replaces it.
  */
-function NumberRow({ label, value, min, max, hint, host, onCommit }: { label: string; value: number; min: number; max?: number; hint(n: number): string; host: RunSettingsValue; onCommit(n: number): void }) {
+function NumberRow({ label, value, min, max, emptyDefault, hint, host, onCommit }: { label: string; value: number; min: number; max?: number; emptyDefault?: number; hint(n: number): string; host: RunSettingsValue; onCommit(n: number): void }) {
   const id = useId();
   const [draft, setDraft] = useState(String(value));
   // Keyed on the host's whole answer, not the number: a refused change comes back with the same value.
   useEffect(() => setDraft(String(value)), [host, value]);
-  const counted = parseCount(draft.trim(), min);
+  const counted = draft === '' && emptyDefault !== undefined ? emptyDefault : parseCount(draft.trim(), min);
   const parsed = counted !== null && (max === undefined || counted <= max) ? counted : null;
   const commit = (): void => {
+    if (draft === '' && emptyDefault !== undefined) setDraft(String(emptyDefault));
     if (parsed !== null && parsed !== value) onCommit(parsed);
   };
   return (
@@ -192,6 +195,16 @@ function RunSettingsRows({ value, supervisorStopped, supervisorPausedUntil, onCh
         hint={(n) => parallelHint(n, offered)}
         onCommit={(maxParallel) => onChange({ maxParallel })}
       />
+      {value.traces && <PillRow label={TRACE_LABEL} current={value.traces.enabled}
+        options={[{ label: 'On', value: true, hint: '' }, { label: 'Off', value: false, hint: '' }]}
+        onPick={(enabled) => onChange({ traces: { enabled } })} />}
+      {value.traces?.enabled && <>
+        <NumberRow label="Port" value={value.traces.port} min={1} max={65535} emptyDefault={TRACE_DEFAULTS.port}
+          host={value} hint={() => 'Receiver on 127.0.0.1'} onCommit={(port) => onChange({ traces: { port } })} />
+        <div className="run-setting">
+          <TracePath value={value.traces.path} onChange={(path) => onChange({ traces: { path } })} />
+        </div>
+      </>}
       {/* Absent from a host older than the setting, which loads them whatever is chosen here. */}
       {run.tasksUseClaudeAiConnectors !== undefined && (
         <PillRow label="Task connectors" options={TASK_CONNECTORS} current={run.tasksUseClaudeAiConnectors} onPick={(tasksUseClaudeAiConnectors) => onChange({ run: { tasksUseClaudeAiConnectors } })} />

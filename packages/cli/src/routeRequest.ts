@@ -36,6 +36,8 @@ export interface RouteRequest {
   path: string;
   body?: object;
   turn: boolean;
+  /** May be made again after a lost connection. */
+  repeatable: boolean;
 }
 
 /** One path segment, or the reason it is not one: `.` and `..` survive encoding and a URL parser would resolve them. */
@@ -100,6 +102,7 @@ export function routeRequest<Id extends DaemonRouteId>(id: Id, parts: CallParts<
     path: routePath(id, spec, parts.params, query),
     ...(parts.body !== undefined ? { body: parts.body as object } : {}),
     turn: spec.turn === true,
+    repeatable: spec.method === 'GET' || spec.repeatable === true,
   };
 }
 

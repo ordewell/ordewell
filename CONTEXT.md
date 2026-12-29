@@ -383,11 +383,14 @@ goes whole again when the list's order changed (a reorder, or a task put between
 others) or a task's reference did, and after anything that drops the live context or
 leaves the last whole block uncertain: a reset, a compaction, a turn that
 failed, was stopped or was abandoned (ADR-0012 T10). The catalog block follows
-the same rule. A plan past 60 tasks lists only the ones a planner acts on, the
-failed and waiting first, then the running (`planWindow`); a line says how many
-are not listed, by status, names any failed or waiting among them, and says that
-`task_query` reads any of them by reference. A task that leaves the list but stays in the plan is named in `<plan_changes>` by its
-status, never as removed.
+the same rule. A plan past 60 tasks lists the unfinished ones, the failed and waiting first
+where not all fit, then the running, and the 12 that ended last (`planWindow`);
+a line says how many are not listed, by status, names any failed or waiting
+among them, and once per context says that `task_query` reads any of them by
+reference. A task that leaves the list but stays in the plan is named in
+`<plan_changes>` by its status, never as removed, but a finished one that only
+made room is not named. A whole block of such a plan names the same way what changed
+outside its list since the context was last shown the plan.
 The live model context — a vendor service's message list, a harness planner's
 process and native session id — is disposable: dropping it makes the next turn
 replay from the transcript (it is dropped before every replay, so a harness
@@ -463,8 +466,8 @@ plan change lands (ADR-0022, P2): a successful `submit_plan` or `edit_plan` is
 held to the *Plan change check* and adopted, saved and broadcast in one step,
 before the call answers and while the turn is still open, so `task_query`, the
 next call, every surface and the saved session read the changed plan. Its
-answer names the tasks it produced by id and reference, and the task each
-handle names. Each `edit_plan` call is a batch of its own, whole or not at
+answer names a plan's tasks by id and reference, and each task an edit added
+once, by its reference and its handle, or its title without one. Each `edit_plan` call is a batch of its own, whole or not at
 all, against the plan as it stands; a later call, `run_task` or `retry_task`
 of the same turn names a task an earlier call added by its handle
 (`PlannerConversation.turnHandle`). The first commit lands the turn's inputs
@@ -930,6 +933,8 @@ planning conversation. The user loads it with `/name`; the message text stays
 as typed and the planner is sent the body beside it. A model-invocable one can
 also be loaded by the planner through the `load_skill` MCP tool, which is
 tool-only: the catalog appears in the prompt only when tools are attached.
+The same tool answers `delegation-rules`, a part of the planner's own
+instructions, which is no skill: no folder holds it and no user edits it.
 *Avoid:* "mode", "persona".
 
 **Task skill** — a skill with `applies-to: task`: instructions for a runner
@@ -1298,7 +1303,8 @@ script with a `timeoutMs` over ten minutes after two hours or half of that
 limit, whichever is longer, and one outside the
 checkout never, since it waits by design and its own limit ends it. Only an
 alert that points to trouble wakes the supervisor at once; a *calm alert* waits
-for another update, two hours at most (ADR-0057, R4).
+for another update, two hours at most. Silence with nothing at work is held for
+twenty minutes at most, and any silence is dropped once it is over (ADR-0057, R4).
 *Avoid:* "stuck", "slow", "timeout" (a script task's limit, which does end it).
 
 **Completion reminder** (ADR-0018, W1) — the one message Ordewell sends a
@@ -1981,6 +1987,16 @@ ten minutes, what follows coalesced into the next. It reaches a subplanner with
 its next turn and opens none, since a landing does not wake a planner. It is
 Ordewell's own text, with each path and name a quoted value. *Avoid:* "message"
 (nobody sent it, and siblings have no messages), "notification".
+
+**Overlap line** (`SessionOverlap`; ADR-0057 R7) — the one line a root planner's
+next turn carries where the run of another session, open in a live host now, landed
+changes to files its own run landed changes to: that session's title, at most three
+files and how many more. It is information: it opens no turn, holds nothing back and
+reaches no other planner. Told once per overlap, again only for files that join, and
+at most three times in a run, all counted for the context the planner has: one that
+lost it to a restart or a compaction is told again. No surface draws it, and no
+transcript keeps it.
+*Avoid:* "conflict" for the overlap (git may merge both), "warning", "message".
 
 **Board** (`NodeBoard`, `models/Board.ts`; ADR-0057 R8) — what a *Delegated task*'s
 plan keeps for its tasks and the plans below it to pull: typed entries in through
@@ -4563,7 +4579,9 @@ task failed, or went idle. It wakes nothing by itself, and goes with the next
 wake-up, or once the plan says it is time: nothing can start without a decision,
 its **Cohort** is done, a failure holds back work that would otherwise be ready,
 or it reaches its maximum age, 80% of the planner's prompt cache TTL (read as
-five minutes where the connector states none). A pass is not held: it starts no
+five minutes where the connector states none). A silence alone goes by the life
+the account was seen to get, twenty minutes at most, and is dropped once it is
+over. A pass is not held: it starts no
 clock, and rides along.
 *Avoid:* "debounced": that is the merge window, which only says what "at once" means.
 
@@ -4953,6 +4971,19 @@ exactly one, a **Subplanner**'s row among them. *Needs you* is read off the
 run's *escalations*; *Running* counts every task and subtask that runs, also
 under a row that needs the person. Before anything has started a plan keeps its own order.
 *Avoid:* a surface's own ranking, "attention list".
+
+**Plan graph tab** (`layoutGraph`, the desktop's `views/graph`) — the desktop
+app's picture of a plan, in the tab *Graph*, pinned beside *Planner* from the
+session's first plan on. A row is a *chain*: tasks not over that wait for each
+other, rows in the **Plan list**'s order. What is over, and what is far off, is
+a *count* that opens as a list. *Now* starts at the present work; *Whole plan*
+gives each *stage* a column, a task's stage being one past the latest of its
+dependencies. Cards stand by the *arrangement*: how the plan stood when the
+graph last put itself in order, which it does only at a *calm moment* (the
+window hidden, or untouched for a minute, two more at most while tasks keep
+changing), so nothing moves while somebody looks.
+*Avoid:* "Plan graph" alone in core (that is the module `PlanGraph`); "lane",
+"swimlane" for a row; "collapsed" for what is counted.
 
 **View scope** (ADR-0064 R2) — which tree a host's file and git reads look at,
 per repository: `checkout` (the *user's checkout* on disk), `integration` (a

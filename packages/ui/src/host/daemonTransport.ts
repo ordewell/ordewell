@@ -40,8 +40,8 @@ export type DaemonCallResult =
   | { ok: true; status: number; data: unknown }
   /**
    * `status` is absent when no response came back at all. `lost` is a transport
-   * whose connection can go under a call (a phone's) saying what it knows of
-   * one: it was never made, or it left and may have been carried out.
+   * whose connection went under a call that changes something, saying what it
+   * knows of it: it was never made, or it left and may have been carried out.
    */
   | { ok: false; status?: number; error: string; data?: unknown; lost?: LostKind };
 

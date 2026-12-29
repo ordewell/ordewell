@@ -184,6 +184,29 @@ describe('ordewell status on a delegated task', () => {
     expect(rowsOf(out)).toBe('   1. ? [t-one] Rename the export\n      Merge conflict.');
   });
 
+  it('shows the whole of what a runner asks to do, control characters included', async () => {
+    const works = at(1, 't-one', 'Rename the export', { status: 'in_progress' });
+    const out = await status({ '/api/sessions/session-1': {
+      meta: META,
+      plan: { phase: 'executing', executionLog: [], pendingTasks: [works] },
+      run: run([works], [{ id: 'e1', kind: 'approval', task: { id: 't-one', ref: '#1', title: 'Rename the export' }, reason: 'Its runner asks: Bash(a \x1b]0; b)', options: [] }]),
+    } });
+
+    expect(out).toContain('Waiting for approval: Its runner asks: Bash(a <U+001B>]0; b).');
+  });
+
+  it('sets the further lines of what a runner asks in under the first', async () => {
+    const works = at(1, 't-one', 'Rename\x1b[8m the export', { status: 'in_progress' });
+    const out = await status({ '/api/sessions/session-1': {
+      meta: META,
+      plan: { phase: 'executing', executionLog: [], pendingTasks: [works] },
+      run: run([works], [{ id: 'e1', kind: 'input', task: { id: 't-one', ref: '#1', title: 'Rename the export' }, reason: 'It asks: Which?\nOld or new?', options: [] }]),
+    } });
+
+    expect(rowsOf(out)).toContain('      Waiting for input: It asks: Which?\n        Old or new?.\n');
+    expect(out).toContain('Rename the export');
+  });
+
   it('shows the whole question of a checkpoint, control characters included', async () => {
     const waits = at(1, 't-one', 'Rename the export', { status: 'awaiting_user', awaitingReason: 'checkpoint' });
     const out = await status({

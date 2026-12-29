@@ -20,13 +20,14 @@ export { CopyCommandButton, InstallAgent, useLookForAgents } from './design/agen
 export { Badge, type BadgeProps, type BadgeTone } from './design/Badge';
 export { runnerName, useRunnerName, RunnerNamesContext, RunnerBadge, type RunnerBadgeProps } from './design/runners';
 export { AGENT_SETTINGS_LABEL, AGENT_SETTINGS_HINT, AgentSettingsBadge, type AgentSettingsBadgeProps } from './design/agentSettings';
-export { DEFAULT_MODEL_LABEL, modelLabel, modelShortLabel, effortLabel } from './design/assignment';
+export { DEFAULT_MODEL_LABEL, modelLabel, effortLabel } from './design/assignment';
 export {
   SectionHeader, Card, EmptyState, Toolbar, Kbd,
   type SectionHeaderProps, type CardProps, type EmptyStateProps, type ToolbarProps,
 } from './design/layout';
 export { Tabs, type TabsProps, type TabItem } from './design/Tabs';
 export { LoadingState, type LoadingStateProps } from './design/LoadingState';
+export { TracePath } from './design/TracePath';
 export {
   AUTONOMY, AUTORUN_HINT, depthHint, MERGE_AT_GATES_HINT, MERGE_AT_GATES_LABEL, PLANNER_HINT, retriesHint, RUNNERS_HINT, SUBPLANNERS_HINT, SUPERVISOR_HINT, SUPERVISOR_LEVELS,
 } from './design/runSettings';

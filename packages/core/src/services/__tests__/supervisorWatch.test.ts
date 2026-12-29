@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HUNG_TURN_GRACE_MS, WAKE_DEBOUNCE_MS, WAKE_UP_TURN_TIMEOUT_MS } from '../Supervisor';
 import { OPEN_CALL_CEILING_MS } from '../RunningLong';
 import { IDLE_TIMEOUT_MS, SCRIPT_SILENCE_MS } from '../VerdictEngine';
-import { CALM_ALERT_CEILING_MS, UNKNOWN_CACHE_TTL_MS } from '../WakePolicy';
+import { CALM_ALERT_CEILING_MS, QUIET_CEILING_MS, UNKNOWN_CACHE_TTL_MS } from '../WakePolicy';
 import { EMPTY_CONVERSATION, fromTranscript, reduceConversation } from '../../conversation';
 import { FakeWorktreeIsolation } from '../../testing';
 import { makeSession, saves, taskOf, testWorkspace } from './sessionTestKit';
@@ -150,6 +150,29 @@ describe('the supervisor at Watch: what wakes it', () => {
     await until(() => env.planner.calls.length === 1);
     const quietSince = new Date(NOW.getTime() + IDLE_TIMEOUT_MS).toISOString();
     expect(env.planner.calls[0].message).toContain(`- task #1 "Task t1" has gone quiet (no output since ${quietSince})`);
+  });
+
+  it('hears nothing of a silence that ended while it was held, and of the next one as soon (ADR-0057 R4)', async () => {
+    const env = await supervised([task('t1', 1)]);
+
+    await vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS + 60_000);
+    env.run.of('t1').emitOutput('back\n');
+    await vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS + HELD_MAX_AGE_MS - 1);
+    expect(env.planner.calls).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await until(() => env.planner.calls.length === 1);
+  });
+
+  it('holds a silence twenty minutes at most where the planner\'s cache was seen to last an hour (ADR-0057 R4)', async () => {
+    const env = await supervised([task('t1', 1)]);
+    (env.planner.aiService as unknown as { promptCacheSeenMs: () => number }).promptCacheSeenMs = () => 60 * 60_000;
+
+    await vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS + QUIET_CEILING_MS - 1);
+    expect(env.planner.calls).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    await until(() => env.planner.calls.length === 1);
+    expect(env.planner.calls[0].message).toContain('"Task t1" has gone quiet');
   });
 
   // Issue #117: a runner that never printed a line never went quiet, so nothing woke the supervisor for it.

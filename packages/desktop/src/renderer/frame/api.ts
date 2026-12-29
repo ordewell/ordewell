@@ -41,6 +41,8 @@ export interface TabKind {
   kind: string;
   icon?: IconComponent;
   render(tab: Tab): ReactNode;
+  /** What takes the keyboard when the tab is gone to by a key, as a selector inside it; without one, the tab itself. */
+  entry?: string;
   /**
    * A tab of this kind that has a source/preview toggle answers how to flip
    * it: the frame's `preview.toggle` (Mod+Shift+V) runs it on the focused
@@ -84,6 +86,8 @@ export interface Command {
   hint?: string;
   /** Listed in the title bar's ⋯ menu too: the session's secondary actions. */
   more?: boolean;
+  /** Bound, but left out of the palette: nine numbers would say nothing there that the tabs do not. */
+  unlisted?: boolean;
   /** Hidden from the palette and its keys unbound while this says no. */
   enabled?(): boolean;
   run(): void;
@@ -162,8 +166,8 @@ export interface FrameApi {
 
   openTab(tab: TabRef, options?: OpenTabOptions): void;
   closeTab(tab: Pick<TabRef, 'kind' | 'id' | 'scope'>): void;
-  /** Whether both split panes hold this tab, shown or behind another one. */
-  inBothPanes(tab: Pick<TabRef, 'kind' | 'id' | 'scope'>): boolean;
+  /** Gives an open tab its title in both split panes, and keeps it where it was a preview; opens, shows and focuses nothing. */
+  retitleTab(tab: TabRef): void;
   showActivity(activity: ActivityId): void;
   /** Dock the plan panel, or open it as a drawer where the window is too narrow to dock it. */
   showPlan(): void;
@@ -171,6 +175,8 @@ export interface FrameApi {
   showTerminal(): void;
   /** The session now open: its own task and diff tabs come back, and the last one's are put away until it is open again. */
   showSession(sessionId: string): void;
+  /** The session has a plan: its Graph stands beside the Planner from now on, and nothing that is shown changes. */
+  sessionHasPlan(sessionId: string): void;
   runCommand(id: string): void;
 
   /** The one action the title bar offers, chosen by the session's state; undefined offers none. */

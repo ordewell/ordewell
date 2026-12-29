@@ -8,6 +8,7 @@ import { childEnv } from './harness/childEnv';
 import { expandRunnerHome } from '../utils/runnerHome';
 import { sharedProviderCredentials, withHostCredentials } from './hostCredentials';
 import { discoverAppServerModels, type AppServerModel } from './harness/appServerModels';
+import { askAccountModels, type AccountModelsAnswer } from './harness/accountModels';
 import { discoverAcpModels, type AcpModelsAnswer } from './harness/acpModels';
 import { discoverProviderModels } from './harness/ordewell/models';
 import { hasModelList, vendorConfiguredIn } from './apiProviders';
@@ -68,16 +69,20 @@ export const defaultAppServerClient: AppServerClientImpl = (command, args, optio
 
 /**
  * Injectable ACP client: start the agent, open a session and return what it
- * offers. `'signed-out'` when the agent would open none until signed in, null
- * on any other failure (spawn error, timeout, malformed answer); either way
+ * offers. `'signed-out'` when the agent would open none until signed in,
+ * `'model-refused'` when it refused the model it was started on, null on any
+ * other failure (spawn error, timeout, malformed answer); either way
  * discovery falls through to the manifest's other methods. An empty list means
  * the agent answered and offered no model choice.
  */
 export type AcpClientImpl = (
   command: string,
   args: string[],
-  options?: { timeout?: number; env?: RunnerEnv; workspace?: WorkspaceLayer; grant?: Readonly<Record<string, string>>; signal?: AbortSignal; signedOut?: RegExp; signInCheck?: AcpSignInCheck }
+  options?: { timeout?: number; env?: RunnerEnv; workspace?: WorkspaceLayer; grant?: Readonly<Record<string, string>>; signal?: AbortSignal; signedOut?: RegExp; modelRefused?: RegExp; signInCheck?: AcpSignInCheck }
 ) => Promise<AcpModelsAnswer>;
+
+/** Injectable ask of an agent's own server for the models its account runs (`acp.accountModels`). */
+export type AccountClientImpl = typeof askAccountModels;
 
 export const defaultAcpClient: AcpClientImpl = (command, args, options) =>
   discoverAcpModels(command, args, {
@@ -85,6 +90,7 @@ export const defaultAcpClient: AcpClientImpl = (command, args, options) =>
     ...(options?.workspace ? { workspace: options.workspace } : {}),
     ...(options?.grant ? { grant: options.grant } : {}),
     ...(options?.signedOut ? { signedOut: options.signedOut } : {}),
+    ...(options?.modelRefused ? { modelRefused: options.modelRefused } : {}),
     ...(options?.signInCheck ? { signInCheck: options.signInCheck } : {}),
   });
 
@@ -491,6 +497,7 @@ export class ModelDiscovery {
   private fetchImpl?: typeof fetch;
   private appServerClient: AppServerClientImpl;
   private acpClient: AcpClientImpl;
+  private accountClient: AccountClientImpl;
   private readFileImpl: (path: string) => string | null;
   private now: () => number;
   private env: () => Promise<RunnerEnv>;
@@ -510,7 +517,10 @@ export class ModelDiscovery {
     workspace: () => string | undefined = () => undefined,
     /** The workspace's own variables, and an account's, over `env`: inherited as a workspace's are, so a key it sets on purpose reaches the probe as it reaches a task (ADR-0016). */
     workspaceEnv: () => Promise<WorkspaceLayer> = async () => ({}),
+    /** With an agent stood in for, its account's server is not asked either, unless it is stood in for too. */
+    accountClient: AccountClientImpl = acpClient === defaultAcpClient ? askAccountModels : async () => null,
   ) {
+    this.accountClient = accountClient;
     this.workspace = workspace;
     this.workspaceEnv = workspaceEnv;
     this.registry = registry;
@@ -695,8 +705,11 @@ export class ModelDiscovery {
     //     silent agent offers nothing; the remaining methods answer instead.
     if (discovery.method === 'acp' && discovery.acp?.keyRoute) return this.discoverAcpRoutes(manifest, discovery.acp, env, workspaceVars);
     if (discovery.method === 'acp' && discovery.acp) {
+      const account = await this.askAccount(manifest, discovery.acp, env, workspaceVars);
+      if (account === 'no-answer') return { models: [], cacheable: false, acp: { kind: 'no-answer' } };
+      if (Array.isArray(account) && account.length > 0) return { models: account, cacheable: true, acp: { kind: 'signed-in' } };
       const start = discovery.acp.modelStart;
-      const started = start && discovery.acp.fallbackNeedsSession ? await this.discoverByModelStarts(manifest, discovery.acp, start, env, workspaceVars) : undefined;
+      const started = start && discovery.acp.fallbackNeedsSession ? await this.discoverByModelStarts(manifest, discovery.acp, start, env, workspaceVars, { unnamed: Array.isArray(account), silent: account === 'silent' }) : undefined;
       if (started) return started;
       const own = await this.askOwnRoute(manifest, discovery.acp, env, workspaceVars);
       if (Array.isArray(own.answer) && own.answer.length > 0) return { models: mergeCanonicalAliases(own.answer, manifest), cacheable: true, acp: own.outcome };
@@ -758,6 +771,21 @@ export class ModelDiscovery {
     return { answer, outcome };
   }
 
+  /** The models the agent's own server says its account runs (`acp.accountModels`); null where it has none or gives no list, `'no-answer'` where it is offline, so no start is waited on for the same. */
+  private async askAccount(manifest: RunnerManifest, acp: AcpDiscovery, env: RunnerEnv, workspaceVars: WorkspaceLayer): Promise<AccountModelsAnswer> {
+    const ask = acp.accountModels;
+    const command = runnerCommand(manifest);
+    if (!ask || !command) return null;
+    const started = await acpStartEnv(acp, env);
+    if (!('env' in started)) return null;
+    try {
+      if (ask.unlessEnv.some((name) => started.env[name])) return null;
+      return await this.accountClient(command, ask, { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal });
+    } finally {
+      started.release();
+    }
+  }
+
   /**
    * An agent whose session offers no model to choose whether or not its
    * account runs any (`acp.modelStart`, Copilot), asked by starts on the
@@ -765,20 +793,29 @@ export class ModelDiscovery {
    * handshake: a session with no model opens on a stable alias whatever the
    * account runs, so it proves nothing, and leaves a session in the agent's
    * home for nothing (#13 F1, F2). Undefined where those methods list none,
-   * so the handshake asks as for any agent.
+   * so the handshake asks as for any agent. `unnamed`: the account's own list
+   * is empty, so only the automatic choice is started. `silent`: its server
+   * said nothing, so a first start as silent ends the ask.
    */
-  private async discoverByModelStarts(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv, workspaceVars: WorkspaceLayer): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp: AcpOutcome } | undefined> {
-    const listed = await discoverFromCommand(manifest, this.execImpl, env, workspaceVars, this.abort.signal);
+  private async discoverByModelStarts(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv, workspaceVars: WorkspaceLayer, { unnamed, silent }: { unnamed: boolean; silent: boolean }): Promise<{ models: DiscoveredModel[]; cacheable: boolean; acp: AcpOutcome } | undefined> {
+    const listed = unnamed
+      ? { models: buildFallbackModels(manifest), fromFallback: false, degraded: false }
+      : await discoverFromCommand(manifest, this.execImpl, env, workspaceVars, this.abort.signal);
     const aliases = new Set((manifest.modelDiscovery.canonicalAliases ?? []).map((alias) => alias.modelId));
-    const ids = listed.models.map((model) => model.modelId).filter((id) => !aliases.has(id));
-    if (ids.length === 0) return undefined;
-    const opened = await this.startsAnyModel(manifest, acp, start, env, workspaceVars, ids);
-    if (opened === 'none') return { models: [], cacheable: false, acp: { kind: 'signed-out' } };
+    const ids = unnamed ? [] : listed.models.map((model) => model.modelId).filter((id) => !aliases.has(id));
+    if (ids.length === 0 && !unnamed) return undefined;
+    const opened = await this.startsAnyModel(manifest, acp, start, env, workspaceVars, ids, silent);
+    if (opened === 'signed-out') return { models: [], cacheable: false, acp: { kind: 'signed-out' } };
     if (opened === 'unknown') return { models: [], cacheable: false, acp: { kind: 'no-answer' } };
+    const complete = !listed.fromFallback && !listed.degraded;
+    if ('automatic' in opened) {
+      const automatic = listed.models.filter((model) => model.modelId === start.automatic);
+      return { models: automatic, cacheable: complete && opened.automatic === 'only', acp: { kind: 'signed-in' } };
+    }
     const placeholders = acp.placeholders ?? [];
     const offered = opened.filter((model) => !placeholders.includes(model.modelId));
     if (offered.length > 0) return { models: mergeCanonicalAliases(offered, manifest), cacheable: true, acp: { kind: 'signed-in' } };
-    return { models: listed.models, cacheable: !listed.fromFallback && !listed.degraded, acp: { kind: 'no-choice' } };
+    return { models: listed.models, cacheable: complete, acp: { kind: 'no-choice' } };
   }
 
   /**
@@ -786,29 +823,40 @@ export class ModelDiscovery {
    * one: the first asked alone, as an account that runs any usually runs it,
    * then four, then the rest a round at a time ({@link MODEL_START_ROUNDS}).
    * Each opened session is one the agent keeps in its home, so no more are
-   * opened than it takes to know; a refused start leaves none. `none` only where every start was
-   * refused, in the agent's own words for a model or as signed out.
+   * opened than it takes to know; a refused start leaves none. The automatic
+   * choice is asked beside the last round, so a plan that includes nothing
+   * else waits no longer for it: `only` where every model was refused,
+   * `unsure` where one gave no answer. A missing sign-in refuses every start
+   * alike, so the first that says so settles it.
    */
-  private async startsAnyModel(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv, workspaceVars: WorkspaceLayer, ids: readonly string[]): Promise<DiscoveredModel[] | 'none' | 'unknown'> {
+  private async startsAnyModel(manifest: RunnerManifest, acp: AcpDiscovery, start: NonNullable<AcpDiscovery['modelStart']>, env: RunnerEnv, workspaceVars: WorkspaceLayer, ids: readonly string[], silent: boolean): Promise<DiscoveredModel[] | { automatic: 'only' | 'unsure' } | 'signed-out' | 'unknown'> {
     const command = runnerCommand(manifest);
     const started = await acpStartEnv(acp, env);
     if (!('env' in started)) return 'unknown';
     try {
       if (!command) return 'unknown';
-      const words = [start.refused, manifest.auth?.signedOut].filter((word): word is RegExp => word !== undefined);
-      const signedOut = new RegExp(words.map((word) => `(?:${word.source})`).join('|'), words.some((word) => word.flags.includes('i')) ? 'i' : '');
+      const ask = (id: string) =>
+        this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal, ...signedOutWords(manifest), modelRefused: start.refused });
       let unanswered = false;
-      for (let at = 0, round = 0; at < ids.length; round += 1) {
+      let at = 0;
+      let round = 0;
+      do {
         if (this.abort.signal.aborted) return 'unknown';
         const batch = ids.slice(at, at + MODEL_START_ROUNDS[Math.min(round, MODEL_START_ROUNDS.length - 1)]);
+        round += 1;
         at += batch.length;
-        const answers = await Promise.all(batch.map((id) =>
-          this.acpClient(command, [...acp.args, ...start.args(id)], { env: started.env, ...layer(workspaceVars, started.env), ...grantOf(started), signal: this.abort.signal, signedOut })));
+        const [automatic, ...answers] = await Promise.all([at < ids.length ? undefined : ask(start.automatic), ...batch.map(ask)]);
         const opened = answers.find((answer): answer is DiscoveredModel[] => Array.isArray(answer));
         if (opened) return opened;
-        if (answers.some((answer) => answer !== 'signed-out')) unanswered = true;
-      }
-      return unanswered ? 'unknown' : 'none';
+        if (answers.includes('signed-out')) return 'signed-out';
+        if (answers.includes(null)) {
+          if (silent) return 'unknown';
+          unanswered = true;
+        }
+        if (Array.isArray(automatic)) return { automatic: unanswered ? 'unsure' : 'only' };
+        if (automatic === 'signed-out') return 'signed-out';
+      } while (at < ids.length);
+      return 'unknown';
     } finally {
       started.release();
     }

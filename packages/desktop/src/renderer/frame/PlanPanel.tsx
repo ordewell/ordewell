@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, type KeyboardEvent } from 'react';
-import { PanelRightClose, PanelRightOpen, Workflow, X } from 'lucide-react';
+import { PanelRightClose, PanelRightOpen, X } from 'lucide-react';
 import type { PlanListFilter } from '@ordewell/core';
 import { PLAN_FILTER_LABELS, planListFilters } from '@ordewell/core/plan-utils';
 import { LiftPlanFilterContext, OpenNeedsYouContext, PlanFilterBar, PlanFilterContext, SubplannerMark } from '@ordewell/ui';
 import { EmptyState, IconButton, PlanGlyph, SectionHeader, StatusIndicator, type StatusId } from '@ordewell/ui/design';
 import type { PlanProgress } from './api';
-import { formatChord, isMac, parseChord } from './keys';
-import { PLAN_GRAPH_TAB, paneSizes } from './layout';
+import { paneSizes } from './layout';
 import { useFrameState, useFrameStore } from './store';
 
 function progressStatus(progress: PlanProgress): StatusId {
@@ -20,23 +19,19 @@ function typing(target: EventTarget): boolean {
 
 /**
  * The plan beside the planner's conversation (design.md, Plan panel): its
- * header carries the progress, the way to the graph and the collapse, its body
- * the list a view module registers for the 'plan' region. Docked at the right,
+ * header carries the progress and the collapse, its body the list a view module registers for the 'plan' region. Docked at the right,
  * or a drawer from the rail while the window is too narrow to dock it. Hidden
  * behind the rail rather than gone: a list drawn anew says "No plan yet" until
  * its host replays the plan to it, so a widened window would flash it.
  */
 export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean; hidden?: boolean }): JSX.Element {
   const store = useFrameStore();
-  const { layout, panels, planProgress, commands } = useFrameState();
+  const { layout, panels, planProgress } = useFrameState();
   const views = panels.filter((panel) => panel.region === 'plan');
-  const keys = commands.find((command) => command.id === 'planGraph.open')?.keys;
-  const graphHint = keys ? ` (${formatChord(parseChord(keys), isMac(store.platform))})` : '';
-  const openGraph = (): void => store.api.openTab(PLAN_GRAPH_TAB);
   const onKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
     if (event.key.toLowerCase() !== 'g' || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || typing(event.target)) return;
     event.preventDefault();
-    openGraph();
+    store.api.runCommand('planGraph.open');
   };
 
   const progress = planProgress && planProgress.total > 0 && (
@@ -71,7 +66,6 @@ export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean
         actions={(
           <>
             {progress}
-            <IconButton icon={Workflow} label="Open the plan graph" title={`Open the plan graph (G)${graphHint}`} onClick={openGraph} />
             {drawer
               ? <IconButton icon={X} label="Close the plan" onClick={() => store.dispatch({ type: 'closeDrawer' })} />
               : <IconButton icon={PanelRightClose} label="Collapse the plan panel" onClick={() => store.dispatch({ type: 'togglePlan', open: false })} />}

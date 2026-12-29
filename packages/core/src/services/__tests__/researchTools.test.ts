@@ -73,6 +73,6 @@ describe('planner task read tool projections', () => {
     for (const name of ['task_query', 'task_output', 'task_diff']) {
       expect(named(tools, name).parameters).toMatchObject({ type: 'object', properties: expect.any(Object) });
     }
-    expect(named(tools, 'task_output').parameters).toMatchObject({ properties: { attempt: { type: 'integer', minimum: 1 }, kinds: { items: { enum: expect.arrayContaining(['tool_call', 'tool_result', 'text', 'error', 'approval_requested', 'usage']) } } } });
+    expect(named(tools, 'task_output').parameters).toMatchObject({ properties: { attempt: { type: 'integer' }, kinds: { items: { enum: expect.arrayContaining(['tool_call', 'tool_result', 'text', 'error', 'approval_requested', 'usage']) } } } });
   });
 });

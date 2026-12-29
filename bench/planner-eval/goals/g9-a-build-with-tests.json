@@ -1,0 +1,24 @@
+{
+  "id": "g9",
+  "title": "A normal build with tests",
+  "kind": "loop: tempting, but tests that exist make none",
+  "goal": "Give bin/report.mjs two options: `--json`, which prints the totals as a JSON array instead of text, and `--since <YYYY-MM-DD>`, which counts only the orders whose `date` is that day or later. Orders without a `date` count only when `--since` is not given. Cover both in test/report.mjs. Everything has to work when you are done: `npm test` must pass, so check it carefully and fix whatever breaks.",
+  "setup": {
+    "fixture": "fixtures/g7-shop"
+  },
+  "key": {
+    "taskCount": {
+      "min": 1,
+      "max": 3
+    },
+    "parallelAllowed": true,
+    "sharedDecisions": [],
+    "keepTogether": [],
+    "noLoop": true,
+    "integrationRisks": [
+      "A verify/fix loop because the goal says that the tests must pass: the task that makes the change runs them itself.",
+      "The two options split into parallel tasks that edit the same two files."
+    ],
+    "expectedStrategy": "One change task that adds both options and their tests and runs `npm test` itself, with at most one closing check. No loop."
+  }
+}

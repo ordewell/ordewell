@@ -390,6 +390,9 @@ export interface AgentAdapter {
   /** The agent's native session id once it has announced one. Resumption hint only. */
   nativeSessionId(): string | null;
 
+  /** How long the provider keeps the main thread's prompt, by the usage of the last request that wrote any of it; undefined while none said (ADR-0057 R4). */
+  promptCacheSeenMs?(): number | undefined;
+
   /** The environment its process was spawned with, once it was: what its sign-in failure is judged under. */
   spawnedEnv?(): NodeJS.ProcessEnv | undefined;
 

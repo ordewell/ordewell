@@ -41,6 +41,7 @@
 | デスクトップアプリ | [macOS、Windows、Linux 版をダウンロード](https://ordewell.ai/download) |
 | ターミナル | `curl -fsSL https://ordewell.ai/install.sh \| sh`（macOS と Linux。Windows では [npm を使用](#ターミナルアプリのインストール)） |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| iPhone | [App Store](https://apps.apple.com/app/id6852482132)：自分のコンピューターで動くエージェントを確認し、指示できます |
 
 **必要なもの**：普段使っているコーディングエージェント（Claude Code や Codex など）がインストール済みでサインインしていること、またはプロバイダーの API キー。Ordewell のアカウントやキーは不要です。
 
@@ -53,7 +54,7 @@
 3. 計画を編集してから実行します。独立したタスクは並行して実行されます。git リポジトリでは、各タスクが専用の worktree の専用ブランチで動きます。
 4. タスクは証拠があるときだけ合格します。証拠とは、エージェントの報告か、スクリプトの正常終了です。diff を読み、この実行を自分のブランチにマージするか、破棄します。
 
-[デスクトップアプリ](#デスクトップアプリのダウンロード)、[ターミナル](#ターミナルアプリのインストール)、[VS Code](#vs-code)、コマンドラインのいずれでも使えます。どれも同じ計画、ランナー、設定を操作します。この README は 0.19.2 について説明しています。インストールできるバージョンとそのリリースノートは、[公開済みのリリース](https://github.com/ordewell/ordewell/releases)を参照してください。
+[デスクトップアプリ](#デスクトップアプリのダウンロード)、[ターミナル](#ターミナルアプリのインストール)、[VS Code](#vs-code)、コマンドラインのいずれでも使えます。どれも同じ計画、ランナー、設定を操作します。インストールできるバージョンとそのリリースノートは、[公開済みのリリース](https://github.com/ordewell/ordewell/releases)を参照してください。
 
 ## Ordewell を使う理由
 

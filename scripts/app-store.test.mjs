@@ -38,10 +38,12 @@ const SPECS = [
   { specId: 'pad', w: 2064, h: 2752, group: 'IPAD_LARGE_PROFILE' },
 ];
 
-/** App Store Connect as it is right after the owner made the app record. */
+/** App Store Connect with one version in the store and the next one open, its page not filled in yet. */
 function appStoreConnect() {
   const state = {
     app: { type: 'apps', id: 'app-1', attributes: { bundleId: 'ai.ordewell.app', contentRightsDeclaration: null } },
+    live: { type: 'appStoreVersions', id: 'version-0', attributes: { versionString: '0.18.0', appVersionState: 'READY_FOR_DISTRIBUTION' } },
+    liveText: { type: 'appStoreVersionLocalizations', id: 'version-text-0', attributes: { locale: 'en-US', whatsNew: 'What was new before.' } },
     version: { type: 'appStoreVersions', id: 'version-1', attributes: { versionString: '1.0', appVersionState: 'PREPARE_FOR_SUBMISSION', releaseType: 'AFTER_APPROVAL', copyright: null } },
     info: { type: 'appInfos', id: 'info-1', attributes: { state: 'PREPARE_FOR_SUBMISSION' }, relationships: { primaryCategory: { data: null }, secondaryCategory: { data: null }, ageRatingDeclaration: { data: { type: 'ageRatingDeclarations', id: 'age-1' } } } },
     age: { type: 'ageRatingDeclarations', id: 'age-1', attributes: {} },
@@ -62,7 +64,8 @@ function appStoreConnect() {
     const path = url.pathname;
     if (method === 'GET') {
       if (path === '/v1/apps') return { data: [{ type: 'apps', id: 'app-0', attributes: { bundleId: 'ai.ordewell.app.other' } }, ...(state.app ? [state.app] : [])] };
-      if (path === '/v1/apps/app-1/appStoreVersions') return { data: [state.version] };
+      if (path === '/v1/apps/app-1/appStoreVersions') return { data: [state.live, state.version].filter(Boolean) };
+      if (path === '/v1/appStoreVersions/version-0/appStoreVersionLocalizations') return { data: [state.liveText] };
       if (path === '/v1/apps/app-1/appInfos') return { data: [state.info], included: [state.age] };
       if (path === '/v1/appInfos/info-1/appInfoLocalizations') return { data: [state.infoText] };
       // Two pages, so the second is asked for too.
@@ -97,6 +100,11 @@ function appStoreConnect() {
         assert.deepEqual([...order].sort(), state.placements.filter(mine).map(({ id }) => id).sort(), 'an order names every picture of its place');
         state.placements = [...state.placements.filter((one) => !mine(one)), ...order.map((id) => state.placements.find((one) => one.id === id))];
         return { data };
+      }
+      if (path === '/v1/appStoreVersions') {
+        assert.equal(state.version, undefined, 'Apple takes one open version at a time');
+        assert.deepEqual(data.relationships, { app: { data: { type: 'apps', id: 'app-1' } } });
+        return { data: state.version = { type: data.type, id: 'version-1', attributes: { ...data.attributes, appVersionState: 'PREPARE_FOR_SUBMISSION' } } };
       }
       if (path === '/v1/appStoreReviewDetails') return { data: state.review = { type: data.type, id: 'review-1', attributes: { ...data.attributes } } };
       if (path === '/v1/reviewSubmissions') return { data: added(state.submissions, 'submission', data, { state: 'READY_FOR_REVIEW' }) };
@@ -179,6 +187,8 @@ describe('the page in ios/store', () => {
   refused('keywords.txt', 'é'.repeat(51), /keywords.txt has 102 bytes, and Apple takes 100/);
   refused('promotional-text.txt', 'Mirrors your screen.\n', /promotional-text.txt says "Mirror"/);
   refused('review-notes.txt', 'Not a remote desktop.\n', /review-notes.txt says "remote desktop"/);
+  refused('whats-new.txt', '\n', /whats-new.txt is empty or missing/);
+  refused('whats-new.txt', 'n'.repeat(4001), /whats-new.txt has 4001 characters, and Apple takes 4000/);
   refused('support-url.txt', 'http://ordewell.ai/support\n', /support-url.txt is not one https address/);
   refused('description.txt', 'It is good.\n', /description.txt does not end by saying/);
   refused('copyright.txt', '', /copyright.txt is empty or missing/);
@@ -200,14 +210,14 @@ describe('the page in ios/store', () => {
   it('is looked at with --check, with no key and no network', async () => {
     const { code, text } = await run(['--check'], { env: {} });
     assert.equal(code, 0);
-    assert.match(text, /13 texts and 15 pictures/);
+    assert.match(text, /14 texts and 15 pictures/);
     assert.equal(apple.calls.length, 0);
   });
 
   it('is looked at under a linked folder too, rather than nothing done and nothing said', () => {
     const link = join(folder(), 'linked');
     symlinkSync(ROOT, link, 'junction');
-    assert.match(execFileSync(process.execPath, [join(link, 'scripts/app-store.mjs'), '--check'], { encoding: 'utf8' }), /13 texts and 15 pictures/);
+    assert.match(execFileSync(process.execPath, [join(link, 'scripts/app-store.mjs'), '--check'], { encoding: 'utf8' }), /14 texts and 15 pictures/);
   });
 });
 
@@ -287,6 +297,56 @@ describe('with no flag', () => {
   });
 });
 
+describe('--new-version', () => {
+  const at = (version) => {
+    const root = copyOfPage();
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ version }));
+    return { root };
+  };
+  beforeEach(() => {
+    apple.version = undefined;
+    apple.live.attributes.versionString = '0.19.0';
+  });
+
+  it("opens the next version with package.json's number, to be released by hand, and submits nothing", async () => {
+    const { code, text } = await run(['--new-version'], at('0.19.2'));
+    assert.equal(code, 0, text);
+    assert.deepEqual(writes().map(({ method, path, body }) => [method, path, body.data.attributes]), [['POST', '/v1/appStoreVersions', { platform: 'IOS', versionString: '0.19.2', releaseType: 'MANUAL' }]]);
+    assert.match(text, /Version 0\.19\.2 is open\. Nothing was submitted/);
+
+    apple.calls.length = 0;
+    const again = await run(['--new-version'], at('0.19.2'));
+    assert.equal(again.code, 0);
+    assert.match(again.text, /open already\. Nothing was changed/);
+    assert.deepEqual(writes(), []);
+  });
+
+  it('is never opened without the flag', async () => {
+    for (const args of [[], ['--upload'], ['--submit-for-review', '--build', '20261225.173015']]) {
+      const { code, text } = await run(args);
+      assert.equal(code, 1);
+      assert.match(text, /no iOS version that can be edited\. --new-version opens the next one/);
+    }
+    assert.deepEqual(writes(), []);
+  });
+
+  const refuses = (why, version, says, prepare = () => {}) => it(`opens nothing ${why}`, async () => {
+    prepare();
+    const { code, text } = await run(['--new-version'], at(version));
+    assert.equal(code, 1);
+    assert.match(text, says);
+    assert.deepEqual(writes(), []);
+  });
+  refuses('for the version in the store', '0.19.0', /0\.19\.0 is not higher than 0\.19\.0/);
+  refuses('for a lower one', '0.18.9', /0\.18\.9 is not higher than 0\.19\.0/);
+  refuses('for one lower by number and higher by letter', '0.9.0', /0\.9\.0 is not higher than 0\.10\.0/, () => { apple.live.attributes.versionString = '0.10.0'; });
+  refuses('for a number Apple does not take', '0.20.0-beta.1', /is not one Apple takes/);
+  const other = (versionString, appVersionState) => () => { apple.version = { type: 'appStoreVersions', id: 'version-1', attributes: { versionString, appVersionState } }; };
+  refuses('beside another open one', '0.19.2', /Version 0\.19\.1 is open already/, other('0.19.1', 'PREPARE_FOR_SUBMISSION'));
+  refuses('while one is with App Review', '0.19.2', /Version 0\.19\.1 is with App Review/, other('0.19.1', 'WAITING_FOR_REVIEW'));
+  refuses('while an approved one waits to be released', '0.19.2', /Version 0\.19\.1 is not released yet \(PENDING_DEVELOPER_RELEASE\)/, other('0.19.1', 'PENDING_DEVELOPER_RELEASE'));
+});
+
 describe('--upload', () => {
   it('makes App Store Connect the same, submits nothing, and has nothing left to do the next time', async () => {
     const { code, text } = await run(['--upload']);
@@ -294,6 +354,7 @@ describe('--upload', () => {
     assert.match(text, /Uploaded\. .* Nothing was submitted\./);
     const page = readPage(ROOT);
     assert.equal(apple.versionText.attributes.description, page.texts.find(({ field }) => field === 'description').value);
+    assert.equal(apple.versionText.attributes.whatsNew, page.texts.find(({ field }) => field === 'whatsNew').value);
     assert.equal(apple.version.attributes.releaseType, 'MANUAL');
     assert.equal(apple.info.relationships.secondaryCategory.data.id, 'PRODUCTIVITY');
     assert.equal(apple.age.attributes.unrestrictedWebAccess, false);
@@ -370,6 +431,30 @@ describe('--submit-for-review', () => {
     assert.equal(apple.submissions[0].attributes.state, 'WAITING_FOR_REVIEW');
   });
 
+  it('has Apple release it after approval when both the upload and the submission say so', async () => {
+    await run(['--upload', '--release-after-approval']);
+    assert.equal(apple.version.attributes.releaseType, 'AFTER_APPROVAL');
+    apple.calls.length = 0;
+    const without = await run(SUBMIT);
+    assert.equal(without.code, 1);
+    assert.match(without.text, /on both or on neither/);
+    assert.deepEqual(writes(), []);
+    const { code, text } = await run([...SUBMIT, '--release-after-approval']);
+    assert.equal(code, 0, text);
+    assert.match(text, /When it is approved, Apple releases it\./);
+    assert.equal(apple.version.attributes.releaseType, 'AFTER_APPROVAL');
+  });
+
+  it("asks Apple nothing without What's New", async () => {
+    await uploaded();
+    const root = copyOfPage();
+    rmSync(join(root, 'ios/store/whats-new.txt'));
+    const { code, text } = await run(SUBMIT, { root });
+    assert.equal(code, 1);
+    assert.match(text, /whats-new\.txt is empty or missing/);
+    assert.deepEqual(apple.calls, []);
+  });
+
   it('finishes a submission that an earlier try left unsent', async () => {
     await uploaded();
     apple.submissions = [{ type: 'reviewSubmissions', id: 'left', attributes: { state: 'READY_FOR_REVIEW' } }];
@@ -390,6 +475,9 @@ describe('--submit-for-review', () => {
     assert.deepEqual(writes(), []);
   });
   refuses('while the page differs', () => { apple.versionText.attributes.description = 'Old words'; }, /Nothing was submitted.*Run --upload first/);
+  refuses("while Apple lacks What's New", () => { delete apple.versionText.attributes.whatsNew; }, /Nothing was submitted.*Run --upload first/);
+  refuses("with the What's New of the version in the store", () => { apple.liveText.attributes.whatsNew = apple.versionText.attributes.whatsNew; }, /still says what version 0\.18\.0 said/);
+  refuses('with a build of the version in the store', () => { apple.live.attributes.versionString = '0.19.0'; }, /0\.19\.0 is not higher than 0\.19\.0/);
   refuses('while the build is processed', () => { apple.builds = [build({ processingState: 'PROCESSING' })]; }, /cannot be submitted: it is PROCESSING/);
   refuses('with an expired build', () => { apple.builds = [build({ expired: true })]; }, /it is expired/);
   refuses('with a build Apple does not have', () => { apple.builds = []; }, /has 0 iOS builds numbered/);

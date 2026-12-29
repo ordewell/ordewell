@@ -127,6 +127,9 @@ export class FrameStore {
 
   get platform(): string { return this.options.platform; }
 
+  /** The palette and the Connect dialog are modal: no key's command runs under them. */
+  get modal(): boolean { return this.state.overlay === 'palette' || this.state.overlay === 'connect'; }
+
   get projects(): ProjectsPort { return this.options.projects ?? NO_PROJECTS; }
 
   dispatch(action: LayoutAction): void {
@@ -227,9 +230,8 @@ export class FrameStore {
           if (group.tabs.some((candidate) => candidate.key === key)) this.dispatch({ type: 'close', group: index, key });
         });
       },
-      inBothPanes: (tab) => {
-        const key = tabKey(tab);
-        return this.state.layout.groups.filter((group) => group.tabs.some((candidate) => candidate.key === key)).length > 1;
+      retitleTab: (tab: TabRef) => {
+        this.dispatch({ type: 'retitle', key: tabKey(tab), title: tab.title });
       },
       showActivity: (activity: ActivityId) => {
         this.dispatch({ type: 'activity', activity });
@@ -242,6 +244,9 @@ export class FrameStore {
       },
       showSession: (sessionId: string) => {
         this.dispatch({ type: 'session', sessionId });
+      },
+      sessionHasPlan: (sessionId: string) => {
+        this.dispatch({ type: 'plan', sessionId });
       },
       runCommand: (id: string) => {
         const command = this.enabledCommands().find((candidate) => candidate.id === id);

@@ -80,5 +80,5 @@ function PlannerPanel({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
 
 export function register(api: FrameApi): Unregister {
   const host = daemonHost(api.workspace);
-  return api.registerTabKind({ kind: 'planner', icon: MessageSquareText, render: () => <PlannerPanel api={api} host={host} /> });
+  return api.registerTabKind({ kind: 'planner', icon: MessageSquareText, entry: '[data-autofocus]', render: () => <PlannerPanel api={api} host={host} /> });
 }

@@ -147,6 +147,8 @@ export interface ErrorBody {
   confirmStale?: ConfirmDifference;
   /** Set where the refused path is a link: where it leads, `error` being the sentence that says so. */
   link?: FileLink;
+  /** Set with `session_not_found` on a load: its first message is here and waits for the planner to be found, so there is nothing to show of it yet. */
+  opening?: true;
 }
 
 /**
@@ -1137,6 +1139,7 @@ export interface SettingsResponse {
   /** Full (true) or Guarded (false), ADR-0001; the user's saved level (ADR-0030). */
   autonomousMode: boolean;
   maxParallel: number;
+  traces?: import('./telemetry/otlp').TraceSettings;
   modelAllowlist: UserSettings['modelAllowlist'];
   plannerModels: UserSettings['plannerModels'];
   /**

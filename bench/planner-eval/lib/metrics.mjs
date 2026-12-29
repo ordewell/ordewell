@@ -171,6 +171,7 @@ export function criticalPath(tasks) {
 }
 
 export const isResearch = (task) => task.research === true;
+export const isDelegated = (task) => task.type === 'delegated';
 export const isReadOnly = (task) => isResearch(task) || READ_ONLY_MODES.has(String(task.taskMode ?? '').toLowerCase());
 export const isLoop = (task) => task.loop !== undefined && task.loop !== null;
 
@@ -333,6 +334,33 @@ export function ownReadShare({ ownReads, agentsSpawned, researchTasks }) {
   return all === 0 ? null : ownReads / all;
 }
 
+/** An Ordewell tool as a harness reports it, with or without the server's prefix. */
+const ordewellTool = (names) => new RegExp(`^(?:(?:mcp__)?ordewell_{1,2})?(?:${names})$`);
+const LOAD_SKILL = ordewellTool('load_skill');
+const PLAN_CALL = ordewellTool('submit_plan|edit_plan');
+const calledAs = (entry, tool) => isOwnStep(entry) && (tool.test(entry.tool) || (entry.tool === 'agent_tool' && tool.test(String(entry.toolLabel ?? ''))));
+
+/**
+ * The skills the planner loaded itself, by name, in order, each time it did:
+ * every one is a call and a round trip. Only a load that answered counts, and
+ * `beforePlan` holds those it had before its first plan call, since a rule
+ * read after the plan was written shaped nothing.
+ */
+export function skillLoads(researchLog) {
+  const steps = researchLog ?? [];
+  const firstPlan = steps.findIndex((e) => calledAs(e, PLAN_CALL));
+  const loads = steps.flatMap((e, at) => {
+    const name = calledAs(e, LOAD_SKILL) ? /^Loaded skill (\S+?)\.?$/m.exec(String(e.result ?? ''))?.[1] : undefined;
+    return name ? [{ name, at }] : [];
+  });
+  return {
+    skillLoads: loads.length,
+    skillsBeforePlan: [...new Set(loads.filter((l) => firstPlan < 0 || l.at < firstPlan).map((l) => l.name))],
+    planCalls: steps.filter((e) => calledAs(e, PLAN_CALL)).length,
+    ownSteps: steps.filter(isOwnStep).length,
+  };
+}
+
 // Where a planner's chat quotes text or names code, the placeholder keeps the sentence's shape: "press `Enter`" still reads as a key.
 const QUOTED = 'QUOTED';
 
@@ -459,6 +487,8 @@ export function runMetrics(session, { researchLog, driver = {}, autoMerge = true
     researchTasks,
     readOnlyTasks: all.filter(isReadOnly).length,
     loopTasks: all.filter(isLoop).length,
+    delegatedTasks: top.filter(isDelegated).length,
+    ...skillLoads(parts.researchLog),
     ...usageNumbers(parts.usage),
     ...tally,
     ownReadShare: ownReadShare({ ...tally, researchTasks }),
@@ -481,6 +511,8 @@ export function planDigest(tasks) {
     research: t.research === true,
     readOnly: isReadOnly(t),
     loop: isLoop(t),
+    ...(isLoop(t) ? { loopBody: t.loop.body ?? [], maxRounds: t.loop.maxRounds ?? 3 } : {}),
+    ...(isDelegated(t) ? { goal: t.goal, protectedPaths: t.protectedPaths ?? [], budget: t.budget ?? null } : {}),
     dependencies: t.dependencies ?? [],
     runner: t.assignedRunner,
     prompt: t.prompt ?? t.description ?? '',

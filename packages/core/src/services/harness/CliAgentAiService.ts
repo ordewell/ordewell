@@ -444,6 +444,8 @@ export class CliAgentAiService implements IAiService {
 
   promptCacheTtlMs(): number | undefined { return connectorFor(this.runner)?.promptCacheTtlMs; }
 
+  promptCacheSeenMs(): number | undefined { return this.session?.adapter?.promptCacheSeenMs?.(); }
+
   heldSecrets(): readonly string[] { return this.environmentSecrets; }
 
   restart(): void {
