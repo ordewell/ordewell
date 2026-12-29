@@ -135,8 +135,9 @@ without it the last one, or the one `--session-id` names. The output is Markdown
 that also reads well in a terminal: what a task says is always indented behind a
 bar, so nothing a model wrote is formatted, and a character you could not see is
 written as its code point, as is the bracket of a `##[...]` that a CI log would act on. Below the summary it says what else the session carries
-into the run: its planner, agents, run settings and recorded decisions, how many messages
-the conversation has, and the command that reads them. `--json` prints the same as one JSON document on stdout,
+into the run: its planner, agents and run settings, and after the tasks its recorded decisions, unsent messages and
+conversation, whole. The `Fingerprint:` line stands for all of that: it is what
+`ordewell sessions take-over --approved` takes on another machine. `--json` prints the same as one JSON document on stdout,
 with the field names `ordewell status --json` uses.
 
 When the planner asks a question it is read from the terminal, or from piped lines
