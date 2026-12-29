@@ -1,3 +1,4 @@
+import type { LimitReset } from './SessionMessage';
 import type { LegacyPlanState, PlannerResendState, RunnerId } from '../models/Task';
 import { readUsageLimitReset, retryDelayMs, type TurnFailure } from './runnerExit';
 import { RELAPSE_MS, RESUME_MARGIN_MS, ResetWaits } from './LimitPauses';
@@ -60,12 +61,21 @@ export class PlannerResend {
   private resentAt: number | null = null;
   /** Tries at Act of a limit with no reset time since a turn last landed. */
   private unknownTries = 0;
+  /** When the planner's runner said its limit resets, which a resend at Act may only guess. */
+  private announced: Date | null = null;
 
   constructor(private readonly host: PlannerResendHost) {}
 
   /** Whether turns wait on the limit: until the reset, or for the user's next message. */
   holds(): boolean {
     return this.host.plan()?.plannerResend !== undefined;
+  }
+
+  /** The limit the planner's turns wait to be sent again on; undefined when none goes by itself. */
+  waitsOn(): LimitReset | undefined {
+    const wait = this.host.plan()?.plannerResend;
+    if (wait?.at === undefined) return undefined;
+    return { runner: wait.runner ?? this.nameOf(undefined), resetsAt: this.announced?.toISOString() ?? null };
   }
 
   /** A planner turn Ordewell started ended on the planner's usage limit, which it reported as `said`. */
@@ -79,7 +89,8 @@ export class PlannerResend {
     const name = this.nameOf(runner);
     // An API planner has no runner and no words to read, but its client's
     // error states the reset as a field, which `said` carries.
-    const reset = relapsed ? null : readUsageLimitReset(runner ?? '', said, now);
+    this.announced = readUsageLimitReset(runner ?? '', said, now);
+    const reset = relapsed ? null : this.announced;
     if (!reset && this.host.actsForUser?.()) {
       const at = new Date(now.getTime() + retryDelayMs(this.unknownTries++));
       if (plan) plan.plannerResend = { runner, at: at.toISOString() };
@@ -116,6 +127,7 @@ export class PlannerResend {
     this.resentAt = null;
     this.waits.clear();
     const reset = readUsageLimitReset(runner ?? '', said, now);
+    this.announced = reset;
     const name = this.nameOf(runner);
     if (!reset) return { text: `${name} usage limit. What the planner changed before it stays, and nothing waits to be sent again.`, resendAt: null, held: 'had already made its change', answered: true };
     const at = new Date(reset.getTime() + RESUME_MARGIN_MS);

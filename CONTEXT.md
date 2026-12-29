@@ -1418,7 +1418,9 @@ a message sent to it (after the reset notice), or `retry_task` from `session` â€
 with every task waiting on that runner's reset. One the asked task cannot take
 (no free slot, no approval) is refused before anything changes, and a task it
 sweeps along that cannot start keeps waiting for its reset. Surfaces show "Resumes at
-8:10pm" with *Resume now* and *Don't resume*.
+8:10pm" with *Resume now* and *Don't resume*. A run in which nothing can go on before
+such a reset says so (`RunView.limited`, `RunLimit`), which `ordewell run
+--stop-on-limit` stops it on.
 A runner change, whether a direct edit or a planner edit, cancels that task's
 resume and makes it ready for the next scheduler slot on its new runner, as a
 *Carry-over*, and a run the pause held goes on.
