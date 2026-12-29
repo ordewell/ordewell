@@ -96,6 +96,11 @@ describe('welcome — autorun', () => {
     expect(plain(welcome(false))).not.toContain('Autorun');
   });
 
+  it('warns while agents work without permission prompts, and only then', () => {
+    expect(plain(welcome(false, { autonomous: true }))).toContain('Autonomy is Full. Agents work without permission prompts. Change it in /settings.');
+    expect(plain(welcome(false))).not.toContain('Autonomy');
+  });
+
   it('does not warn before the run settings are known', () => {
     const text = plain(chatState(0, { rows: 40, cols: 100 }));
     expect(text).not.toContain('Autorun is on');

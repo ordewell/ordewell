@@ -1,3 +1,4 @@
+import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { fakeSea } from '@ordewell/core/testing';
 import { ownCommand, runUpdate, type SelfUpdateDeps } from '../selfUpdate';
@@ -59,8 +60,10 @@ describe('ownCommand: what runs this copy from another terminal', () => {
     expect(at(own, '/opt/bin:/home/me/.local/bin', { [own]: own, '/opt/bin/ordewell': '/opt/bin/ordewell' })).toBe(own);
   });
 
-  it('goes through npx only for a copy npx fetched', () => {
-    const node = (entry: string) => ownCommand({ entry, sea: { sea: null, realpath: (path) => path } });
+  it('goes through npx for a copy npx fetched and for a project\'s own install', () => {
+    const project = join('/work/app/node_modules', '..', 'package.json');
+    const node = (entry: string) => ownCommand({ entry, exists: (path) => path === project, sea: { sea: null, realpath: (path) => path } });
+    expect(node('/work/app/node_modules/@ordewell/cli/dist/index.js')).toBe('npx ordewell');
     expect(node('/home/me/.npm/_npx/1a2b/node_modules/ordewell/dist/main.js')).toBe('npx ordewell');
     expect(node('/usr/lib/node_modules/ordewell/dist/main.js')).toBe('ordewell');
   });

@@ -67,7 +67,6 @@ function savedLayout(value: unknown): SavedLayout | undefined {
   // Only which tab is in front hangs on it, so a list that is not one is dropped and the sizes are kept.
   const graphSessions = pinList(record.graphSessions);
   if (graphSessions && graphSessions.length > 0) layout.graphSessions = graphSessions.slice(-MAX_GRAPH_SESSIONS);
-  // The renderer checks the name against the activities it knows; here only its shape.
   return layout;
 }
 

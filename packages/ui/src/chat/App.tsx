@@ -927,12 +927,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
   };
 
   // With no plan yet, the last word the planner had is what a reply answers.
-  // The placeholder says what to write, so this cue sits under the input (#137).
-  const replyCue = (): string | undefined => {
-    if (getPlaceholder() !== undefined) return undefined;
-    if (plan && plan.tasks.length > 0) return undefined;
-    return answersPlanner(blocks) ? 'Reply to the planner' : undefined;
-  };
+  const plannerWaits = !(plan && plan.tasks.length > 0) && answersPlanner(blocks);
 
   const plannerModels = useMemo(
     () => plannerModelsOf({ planner, modelsByRunner, modelOptions, modelConfig }),
@@ -1734,6 +1729,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
             onLoadSession={handleLoadSession}
             planner={noAgentReady ? undefined : plannerLine}
             autorun={host.runSettings?.run.autorun}
+            autonomous={host.runSettings?.autonomous}
             signedOut={noAgentReady ? signedOutPlanners : signedOutPlanners.filter((row) => row.runner === planner.runner)}
             signInFirst={noAgentReady}
             examples={noAgentReady ? undefined : { goals: exampleGoalsFor(host.isolationPreview), onChoose: chooseGoal, hidden: !composerEmpty }}
@@ -1828,9 +1824,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
         disabled={false}
         // Until something can plan, the tips name commands that lead nowhere yet, or repeat the first screen's second button.
         placeholder={getPlaceholder() ?? (nothingCanPlan && !touch ? 'Message' : undefined)}
-        hint={replyCue()}
         nextGoal={plannerBusy || isExecuting || isStarting || held.length + queue.length > 0 ? undefined : run.nextGoal}
-        moment={{ merged: mergedBefore.current, waiting: replyCue() !== undefined, whatNext: run.whatNext === true }}
+        moment={{ merged: mergedBefore.current, waiting: plannerWaits, whatNext: run.whatNext === true }}
         isTurnRunning={plannerBusy}
         unsent={unsent}
         chosen={chosenGoal}

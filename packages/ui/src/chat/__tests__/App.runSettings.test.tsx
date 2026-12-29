@@ -22,11 +22,13 @@ describe('run settings in the chat', () => {
     render(<App />);
   });
 
-  it('leaves them to Settings on the empty chat', () => {
+  it('leaves them to Settings on the empty chat, and warns there while agents ask nothing', () => {
     send({ type: 'setConfiguredProviders', providers: ['openrouter'] });
-    send({ type: 'setRunSettings', autonomous: true, run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act' } });
-
+    send({ type: 'setRunSettings', autonomous: false, run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act' } });
     expect(document.querySelector('.empty-state')?.textContent).not.toMatch(/Autonomy|supervisor|auto-merge/);
+
+    send({ type: 'setRunSettings', autonomous: true, run: RUN_SETTINGS_DEFAULTS });
+    expect(document.querySelector('.empty-state')?.textContent).toContain('Autonomy is Full. Agents work without permission prompts. Change it in /settings.');
   });
 
   it('shows them on the plan bar, and the run\'s own level where it differs', () => {

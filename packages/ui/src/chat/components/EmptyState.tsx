@@ -2,7 +2,7 @@ import React from 'react';
 import type { IsolationPreview, LastGoal } from '@ordewell/core';
 import IsolationNotice from './IsolationNotice';
 import LastGoalRow from './LastGoalRow';
-import { AutorunWarning } from './PlanApprovalNote';
+import { AutorunWarning, FullAutonomyWarning } from './PlanApprovalNote';
 import PlannerLoginAction from './PlannerLogin';
 import { CopyCommandButton } from '../../design/agentReady';
 
@@ -29,6 +29,8 @@ interface EmptyStateProps {
   planner?: string;
   /** A plan starts unasked, which is said before a goal is typed. */
   autorun?: boolean;
+  /** Agents work without permission prompts, which is said there too. */
+  autonomous?: boolean;
   /**
    * The coding agents to sign in to: the planner in effect, or, while none is
    * ready, every signed-out one. Each row's login runs that agent's own terminal
@@ -49,7 +51,7 @@ function afterLabel(row: SignedOutPlannerRow): string {
   return said.startsWith(row.label) ? said.slice(row.label.length) : ` ${said}`;
 }
 
-export default function EmptyState({ last, onLoadSession, planner, autorun, signedOut, signInFirst, isolationPreview, examples }: EmptyStateProps) {
+export default function EmptyState({ last, onLoadSession, planner, autorun, autonomous, signedOut, signInFirst, isolationPreview, examples }: EmptyStateProps) {
   const signIns = signedOut && signedOut.length > 0 && (
     <div className="planner-auth-rows" role="status" aria-live="polite">
       {signedOut.map((row) => (
@@ -134,6 +136,7 @@ export default function EmptyState({ last, onLoadSession, planner, autorun, sign
       {last?.goal && <LastGoalRow last={last.goal} onOpen={last.onOpen} />}
       {signInFirst && signIns}
       {autorun && <AutorunWarning />}
+      {autonomous && <FullAutonomyWarning />}
       {isolationPreview?.status === 'dirty' && <IsolationNotice preview={isolationPreview} />}
       {/* Hidden, not removed: the screen is centred, so a list that went would move it under someone typing. */}
       {examples && examples.goals.length > 0 && (

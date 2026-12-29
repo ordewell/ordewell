@@ -5197,14 +5197,6 @@ body.vscode-high-contrast-light .task-card.expanded {
   font-size: 13px;
 }
 
-/* The host's reply cue (#137), under the input as the send-key hint is. */
-.chat-input-hint {
-  padding: 0 10px 6px;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--text-hint);
-}
-
 /* What the merged run left open, one click from the box above it: one line, cut where it ends. */
 .chat-input-next {
   display: block;

@@ -211,7 +211,7 @@ function fit(lines: string[], rows: number, anchor: 'top' | 'bottom'): string[] 
 /**
  * Autonomy and the run settings (ADR-0030), shown at all times, since a global
  * setting that applies at once is the kind that is forgotten while it is on —
- * except on the bare welcome, whose Setup block already lists them. During a
+ * except on the bare welcome, which warns of the ones that let work go unasked. During a
  * run, the run's own level where a guard, a failure or another session left it
  * different from the setting.
  */

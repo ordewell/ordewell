@@ -259,8 +259,9 @@ shown, as the first-run feedback notice is (ADR-0075).
 
 ### Seeing them
 
-They are in `/settings` and the chat's Settings. The first screen says one of
-them, and only while it is on: autorun, since a plan then starts unasked. A
+They are in `/settings` and the chat's Settings. The first screen says two of
+them, and only while they are on: autorun, since a plan then starts unasked, and
+Full, since agents then ask for no permission. A
 status badge shows the values from the first message on, Act and autorun as a
 warning, and during a run shows the run's level
 where it differs from the session's one: `Act → Watch` once the wake-up-rate
@@ -720,4 +721,4 @@ the daemon reads it from there at generation.
 - 2026-12-28: `delegationTokens` is the limit of each main subplanner, where it was one budget for all of a session's, and `delegationUnlimited` says there is none (ADR-0056 M5). A saved number stays as it is. Its row says only the limit, Change and No limit, the same on every surface: turning on fills in 200,000,000 rather than ask for a number, the refusal under 3,000,000 holds everywhere and not on the phone alone, and the texts on what a budget buys, with the button that filled in the suggestion, are gone.
 - 2026-12-28: a pause of the wake-up rate guard outlasts a restart, and `pausedUntil` with it ([ADR-0029](0029-the-supervisor.md)).
 - 2026-12-29: delegation is on by default at 200 million tokens for each main subplanner; a saved 0 stays off, and its row no longer warns (ADR-0055 D21, D22).
-- 2026-12-29: the first screen no longer lists the run settings; it warns while autorun is on.
+- 2026-12-29: the first screen no longer lists the run settings; it warns while autorun or Full is on.

@@ -106,9 +106,10 @@ describe('what the empty composer says', () => {
     for (let seq = 0; seq < 9; seq++) expect(composerPrompt(seq, TUI, {})).toBe(INVITATION);
   });
 
-  it('gives tips once one has, but not while the planner waits for an answer', () => {
+  it('gives tips once one has, and says to reply while the planner waits for an answer', () => {
     expect(composerPrompt(0, TUI, { merged: true })).toBe(TIP);
-    expect(composerPrompt(0, TUI, { merged: true, waiting: true })).toBe(INVITATION);
+    expect(composerPrompt(0, TUI, { merged: true, waiting: true })).toBe('Reply to the planner');
+    expect(composerPrompt(0, TUI, { waiting: true })).toBe('Reply to the planner');
     expect(composerPrompt(0, new Set(['quit']), { merged: true })).toBe(INVITATION);
   });
 

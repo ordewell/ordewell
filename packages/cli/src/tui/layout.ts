@@ -9,7 +9,7 @@ import { listedNow, listingContext, slashCommandTable, type ListingContext, type
 import { continuesTask, taskUnderWay, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, signedOutWithWayIn, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples, leftToPersonBelow, nothingCanPlan } from './state';
 import { filterLabel, filterOf, planView, PLAN_VIEW_INPUTS, selectedPlanRow, type Fold, type PlanRow, type TaskPlanRow } from './planView';
 import { inRow, listRowWords, planRowWords, subRowWords, type RowWords } from './planRowWords';
-import { AGENT_DEFAULT_MODEL, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, isCliProvider, NEEDS_AGENT_OR_KEY, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
+import { AGENT_DEFAULT_MODEL, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, FULL_AUTONOMY, isCliProvider, NEEDS_AGENT_OR_KEY, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
 import { closedTag, RECORD_EMPTY, recordView } from '../decisionRecordView';
 import { modesForTask } from './taskAssignment';
 import { DEFAULT_EFFORT, plannerEffortItems } from './reducers/pickers';
@@ -1297,8 +1297,10 @@ function welcomeLines(state: TuiState, rows: number, cols: number): string[] {
   const autorun = state.runSettingsKnown && state.runSettings.autorun
     ? [...wrap(style.yellow('Autorun is on. A plan starts as soon as the planner submits it. Change it in /settings.'), room), '']
     : [];
+  const full = state.autonomous ? [...wrap(style.yellow(`${FULL_AUTONOMY} Change it in /settings.`), room), ''] : [];
   const body = [
     ...autorun,
+    ...full,
     ...uncommittedLines(state, cols),
     ...(state.versionCheckNotice ? [...wrap(style.grey(state.versionCheckNotice), room), ''] : []),
     ...(state.knownUpdate ? [...wrap(style.brand(`↑ ${state.knownUpdate.line}`), room), ''] : []),

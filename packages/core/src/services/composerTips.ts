@@ -28,6 +28,7 @@ export function answersPlanner(blocks: readonly DisplayBlock[]): boolean {
 
 const INVITATION = 'Describe what you want to build, or type / for commands';
 const WHAT_NEXT = 'What next?';
+export const REPLY_TO_PLANNER = 'Reply to the planner';
 
 export interface ComposerTip {
   /** The built-in planner chat command the tip names, without its slash. */
@@ -86,8 +87,9 @@ export function composerTip(seq: number, answers: ReadonlySet<string>): string |
   return cycle[((seq % cycle.length) + cycle.length) % cycle.length].text;
 }
 
-/** The words in an empty composer: what to do there, and a tip only once a run has been merged. */
+/** The words in an empty composer: what to do there, the answer the planner waits for first, and a tip only once a run has been merged. */
 export function composerPrompt(seq: number, answers: ReadonlySet<string>, { merged, waiting, whatNext }: ComposerMoment): string {
+  if (waiting) return REPLY_TO_PLANNER;
   if (whatNext) return WHAT_NEXT;
-  return (merged && !waiting && composerTip(seq, answers)) || INVITATION;
+  return (merged && composerTip(seq, answers)) || INVITATION;
 }

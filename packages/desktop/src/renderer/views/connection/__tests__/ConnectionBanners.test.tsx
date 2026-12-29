@@ -113,8 +113,10 @@ const body = (): HTMLElement => document.querySelector('.frame-body') as HTMLEle
 
 describe('the connection banners', () => {
   it('says how long the daemon has been away, makes the plan read-only, and resyncs when it returns', async () => {
-    const w = world(AWAY);
-    mount(AWAY);
+    const w = world(CONNECTED);
+    mount(CONNECTED);
+    await waitFor(() => expect(body()).not.toHaveAttribute('inert'));
+    act(() => w.setStatus(AWAY));
 
     const banner = await screen.findByRole('region', { name: 'Reconnecting to the daemon…' });
     expect(banner).toHaveClass('frame-banner-warning');
@@ -128,6 +130,17 @@ describe('the connection banners', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Reconnecting to the daemon…' })).not.toBeInTheDocument());
     expect(body()).not.toHaveAttribute('inert');
     expect(screen.getByRole('status')).toHaveTextContent('Reconnected to the daemon.');
+  });
+
+  it('says nothing of a reconnection on a first start', async () => {
+    const starting: DaemonStatus = { state: 'connecting', port: 3700 };
+    const w = world(starting);
+    mount(starting);
+    await waitFor(() => expect(body()).toHaveAttribute('inert'));
+
+    act(() => w.setStatus(CONNECTED));
+    await waitFor(() => expect(body()).not.toHaveAttribute('inert'));
+    expect(screen.getByRole('status')).not.toHaveTextContent('Reconnected');
   });
 
   it('names a version mismatch and what it costs', async () => {

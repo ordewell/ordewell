@@ -110,8 +110,8 @@ describe('before a first run has been merged', () => {
 });
 
 describe('when a tip is out of place', () => {
-  it('while the planner waits for an answer, the invitation stands there', () => {
-    expect(composerText(at(80, { conversation: chatOf(['planner', 'Which database?']) }))).toBe(`❯   ${INVITATION}`);
+  it('while the planner waits for an answer, it says to reply', () => {
+    expect(composerText(at(80, { conversation: chatOf(['planner', 'Which database?']) }))).toBe('❯   Reply to the planner');
   });
 
   it('while work is under way, or nothing can plan yet, there is nothing', () => {

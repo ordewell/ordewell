@@ -896,6 +896,8 @@ export interface TuiState {
   exiting: boolean;
   /** The machine the workspace is on when `--ssh` reached it (ADR-0084 M5), '' for this one. */
   remoteHost: string;
+  /** The daemon's `process.platform`, once its runner list said it. */
+  daemonPlatform?: string;
   /** This computer and the port of the server the session is on, as `/remote` words them. */
   reachedAs: { platform: string; user: string; hostname: string; port: number };
   /** This TUI's daemon outlives it, so quitting during a run asks what to do with the run (ADR-0084 M7). */
@@ -1167,6 +1169,7 @@ export const STATE_SCOPE = {
   cols: 'screen',
   exiting: 'screen',
   remoteHost: 'screen',
+  daemonPlatform: 'screen',
   reachedAs: 'screen',
   quitAsks: 'screen',
   keepRunOnExit: 'screen',

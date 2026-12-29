@@ -86,6 +86,7 @@ export function register(api: FrameApi): Unregister {
   const dismissedRestored = new Set<string>();
   let status: DaemonStatus | undefined;
   let lastSeenAt = Date.now();
+  let connectedBefore = false;
   let readOnly = false;
   const checkedAt = new Map<string, number>();
   let shownFor: string | undefined;
@@ -292,7 +293,8 @@ export function register(api: FrameApi): Unregister {
     if (next.state !== 'connected' && wasConnected) lastSeenAt = Date.now();
     status = next;
     if (reconnected) {
-      api.announce('Reconnected to the daemon.');
+      if (connectedBefore) api.announce('Reconnected to the daemon.');
+      connectedBefore = true;
       host.resync();
     }
     sync();

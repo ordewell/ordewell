@@ -363,7 +363,8 @@ function accountItems(state: TuiState): PickerItem[] {
   ]);
 }
 
-const installChoices = (state: TuiState) => agentInstallChoices(state.reachedAs.platform === 'win32' ? 'windows' : 'posix');
+/** For the machine the daemon is on, which is where an agent has to be. */
+const installChoices = (state: TuiState) => agentInstallChoices((state.daemonPlatform ?? state.reachedAs.platform) === 'win32' ? 'windows' : 'posix');
 
 /** The agents to choose from while none can plan, each with the account it needs; one that is here and unusable says why instead. */
 export function installItems(state: TuiState): PickerItem[] {
@@ -378,6 +379,7 @@ export function installSteps(state: TuiState, runner: string): string {
   const agent = installChoices(state).find((choice) => choice.runner === runner);
   if (!agent) return '';
   return [
+    ...(state.remoteHost ? [`Install it on ${state.remoteHost}, where the tasks run.`] : []),
     `${agent.label}: ${[agent.account + '.', agent.note, agent.needs].filter(Boolean).join(' ')}`,
     ...(agent.command ? [`\n    ${agent.command}\n`] : []),
     `${agent.command ? `${agent.next} Then /refresh here.` : 'Its guide says how to install it. Then /refresh here.'}`,

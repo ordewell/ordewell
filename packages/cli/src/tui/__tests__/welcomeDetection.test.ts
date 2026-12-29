@@ -98,6 +98,15 @@ describe('the welcome while the coding agents are detected', () => {
     expect(chosen).toContain('sign in if it asks. Then /refresh here.');
   });
 
+  it('gives the install steps of the machine --ssh reached, and names it', () => {
+    const there: TuiState = { ...none(), remoteHost: 'build-box', reachedAs: { ...none().reachedAs, platform: 'win32' } };
+    const loaded = reduce(there, { type: 'runnersLoaded', runners: [], platform: 'linux' }).state;
+    const chosen = words(send(typed(loaded, '/planner'), 'enter'));
+    expect(chosen).toContain('Install it on build-box, where the tasks run.');
+    expect(chosen).toContain('curl -fsSL https://claude.ai/install.sh | bash');
+    expect(words(send(typed(none(), '/planner'), 'enter'))).not.toContain('Install it on');
+  });
+
   it('never cuts an install command, however narrow the pane', () => {
     const open = typed(none({ type: 'resize', rows: 40, cols: 50 }), '/planner');
     const text = rows(send(open, 'enter')).map((l) => l.trim()).join('').replace(/\s+/g, '');

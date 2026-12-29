@@ -5,7 +5,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { createIsolationPreview, createWorktreeIsolation, type GitExecFn } from '../GitWorktreeIsolation';
 import { defaultExecFile, subcommandOf } from '../gitExec';
-import { fakeConfig, removeDir } from '../../testing';
+import { fakeConfig, homeEnv, removeDir, setEnv } from '../../testing';
 import type { IConfig } from '../../interfaces/IConfig';
 
 // A git hook that runs the suite exports GIT_DIR & co., which would point every
@@ -186,6 +186,20 @@ describe('IsolationPreview — HEAD states', () => {
     mkdirSync(join(root, 'packages/api/src'), { recursive: true });
     writeFileSync(join(root, 'packages/api/src/main.go'), 'package main');
     expect(await preview(root)).toMatchObject({ code: true });
+  });
+
+  it('opens no folder of the home folder to look for code, nor of one that holds it', async () => {
+    const above = tempDir();
+    const home = join(above, 'me');
+    mkdirSync(join(home, 'Documents'), { recursive: true });
+    writeFileSync(join(home, 'Documents', 'main.py'), 'x');
+    setEnv(homeEnv(home));
+
+    expect(await preview(home)).not.toHaveProperty('code');
+    expect(await preview(above)).not.toHaveProperty('code');
+    expect(await preview(join(home, 'Documents'))).toMatchObject({ code: true });
+    writeFileSync(join(home, 'run.sh'), 'x');
+    expect(await preview(home)).toMatchObject({ code: true });
   });
 });
 

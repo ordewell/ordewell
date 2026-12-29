@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, fireEvent } from '@testing-library/react';
+import { render, fireEvent, screen } from '@testing-library/react';
 import type { SessionMessage } from '@ordewell/core';
 import App from '../App';
 import { hostBridge, post as send } from './hostBridge';
@@ -26,7 +26,7 @@ const planWithTask = {
 };
 
 const placeholder = () => (document.querySelector('.chat-input-row textarea') as HTMLTextAreaElement).placeholder;
-const replyHint = () => document.querySelector('.chat-input-hint')?.textContent ?? null;
+const REPLY = 'Reply to the planner';
 
 const INVITATION = 'Describe what you want to build, or type / for commands';
 const merged = () => send({ type: 'lastGoal', last: { sessionId: 's0', goal: 'Add search', done: 1, total: 1, passed: true, merge: 'merged' } });
@@ -56,48 +56,41 @@ describe('the planner chat composer tip', () => {
 
   it('keeps the reply cue when the planner has just spoken, with no tip while it waits for the answer', () => {
     merged();
-    expect(replyHint()).toBeNull();
     host.session(turnStarted, askedAQuestion, turnEnded);
-    expect(placeholder()).toBe(INVITATION);
-    expect(replyHint()).toBe('Reply to the planner');
-    // It is part of the accessible description as well as drawn (#137).
-    expect(document.querySelector('.chat-input-row textarea')).toHaveAccessibleDescription(/Reply to the planner$/);
+    expect(placeholder()).toBe(REPLY);
+    // Said once: no line under the box repeats it.
+    expect(screen.queryByText(REPLY, { ignore: '.visually-hidden' })).toBeNull();
+    expect(document.querySelector('.chat-input-row textarea')).toHaveAccessibleDescription(REPLY);
   });
 
   it('keeps the reply cue when the turn reports usage last, as a real turn does', () => {
     host.session(turnStarted, askedAQuestion, usage, turnEnded);
-    expect(placeholder()).toBe(INVITATION);
-    expect(replyHint()).toBe('Reply to the planner');
-    expect(document.querySelector('.chat-input-row textarea')).toHaveAccessibleDescription(/Reply to the planner$/);
+    expect(placeholder()).toBe(REPLY);
+    expect(document.querySelector('.chat-input-row textarea')).toHaveAccessibleDescription(REPLY);
   });
 
   it('drops the reply cue as soon as the user starts typing', () => {
     host.session(turnStarted, askedAQuestion, turnEnded);
     const field = document.querySelector('.chat-input-row textarea') as HTMLTextAreaElement;
     fireEvent.change(field, { target: { value: 'Postgres' } });
-    // The tip and the cue belong to an empty composer only.
-    expect(replyHint()).toBeNull();
     expect(field).toHaveAccessibleDescription('');
   });
 
   it('shows no reply cue during the next turn or after the user has spoken again', () => {
     merged();
     host.session(turnStarted, askedAQuestion, usage, turnEnded);
-    expect(replyHint()).toBe('Reply to the planner');
+    expect(placeholder()).toBe(REPLY);
     host.session({ type: 'planner_turn_started', turnId: 'turn-2', prompt: 'Postgres' });
     expect(placeholder()).toBe('Queue a message for when the planner is done...');
-    expect(replyHint()).toBeNull();
     host.session({ type: 'planner_turn_ended', turnId: 'turn-2', outcome: 'error' });
     expect(placeholder()).toMatch(/^Tip: Use \//);
-    expect(replyHint()).toBeNull();
   });
 
   it('shows no reply cue once a plan exists', () => {
     merged();
     host.session(turnStarted, askedAQuestion, usage, turnEnded);
-    expect(replyHint()).toBe('Reply to the planner');
+    expect(placeholder()).toBe(REPLY);
     send({ type: 'planUpdated', plan: planWithTask });
-    expect(replyHint()).toBeNull();
     expect(placeholder()).toMatch(/^Tip: Use \//);
   });
 });

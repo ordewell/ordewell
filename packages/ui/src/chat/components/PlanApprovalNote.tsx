@@ -1,5 +1,6 @@
 import React from 'react';
 import type { GlobalRunSettings } from '@ordewell/core';
+import { FULL_AUTONOMY } from '@ordewell/core/plan-utils';
 
 /** The user's autonomy level and run settings (ADR-0030), as the host sends them. */
 export interface HostRunSettings {
@@ -15,6 +16,15 @@ export function AutorunWarning() {
         Autorun is on. A plan starts as soon as the planner submits it. Change it in{' '}
         <code className="command-token">/settings</code>.
       </p>
+    </div>
+  );
+}
+
+/** Said before a goal is typed, while its tasks would run without asking. */
+export function FullAutonomyWarning() {
+  return (
+    <div className="plan-approval-note warn" data-autonomy="full">
+      <p className="plan-approval-text">{FULL_AUTONOMY} Change it in <code className="command-token">/settings</code>.</p>
     </div>
   );
 }

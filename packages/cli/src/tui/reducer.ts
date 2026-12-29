@@ -626,6 +626,7 @@ function reduceAction(state: TuiState, action: Action): Step {
         ...state,
         runners: shown ? action.runners : withPickedRunners(action.runners, state.pickedRunners),
         runnersKnown: true,
+        daemonPlatform: action.platform ?? state.daemonPlatform,
         // The runner list names the default's model: not a session's, nor a held pick's (ADR-0085).
         orchestratorModel: state.sessionId || state.pickedPlanner ? state.orchestratorModel : action.orchestratorModel ?? state.orchestratorModel,
       // `/accounts` marks each one by these rows, so it is redrawn too.
