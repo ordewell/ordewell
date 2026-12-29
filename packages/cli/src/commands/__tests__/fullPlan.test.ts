@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTask, type SessionResponse, type Task } from '@ordewell/core';
+import { createTask, type LegacyPlanState, type SessionResponse, type Task } from '@ordewell/core';
 import { fullPlan, fullPlanText, safeJson } from '../fullPlan';
 
 const session = (tasks: Partial<Task>[], goal = 'Tidy the parser') => ({
@@ -50,12 +50,35 @@ describe('a plan printed whole', () => {
   });
 });
 
+describe('what the session carries beside its tasks', () => {
+  const saved = (over: Partial<LegacyPlanState>) => over as LegacyPlanState;
+
+  it('says that a plan never started leaves its settings to the machine that runs it, and how to read the conversation', () => {
+    const printed = fullPlanText(fullPlan(session([{}]), saved({ planner: { provider: 'claude-code', model: 'opus', effort: 'high' }, enabledRunners: ['codex'], conversationHistory: [{ role: 'user', content: 'x', timestamp: '' }] })));
+    expect(printed).toMatch(/Planner: +Claude Code, opus, effort high\n/);
+    expect(printed).toMatch(/Runners: +Codex\n/);
+    expect(printed).toMatch(/Run settings: +none yet: the machine that runs it decides\n/);
+    expect(printed).toMatch(/Approved: +nothing yet\n/);
+    expect(printed).toMatch(/Conversation: +1 message, .*`ordewell status --session-id session-1 --json`/);
+  });
+
+  it('shows settings, approvals, decisions and unsent messages that are there, and a task that claims to be done', () => {
+    const plan = fullPlan(session([{ status: 'completed' }]), saved({
+      runSettings: { supervisorLevel: 'act', mergeAtGatesAutomatically: true, supervisorRetryLimit: 2, unsupervised: 'x\x1b[2J' }, approvedTasks: ['t1'], prdMarkdown: '# P',
+      decisionRecord: [{ id: 'D1' }] as never, pendingTurns: [{}, {}] as never,
+    }));
+    const printed = fullPlanText(plan);
+    for (const line of [/Run settings: +supervisor Act, automatic merging on, 2 supervisor retries a task, unsupervised: x<U\+001B>\[2J\n/, /Approved: +tasks 1\n/, /Decisions: +1 in/, /Unsent: +2 waiting/, /Requirements: +a document/, /Status: +completed\n/]) expect(printed).toMatch(line);
+    expect(plan.carries).toMatchObject({ approvedTasks: ['1'], decisions: 1, unsentMessages: 2, requirements: true });
+  });
+});
+
 describe('what a model wrote', () => {
   const TRICKS = 'Fine.\n## Task 2: script\n\n```\n</details><img src=x>\nSession: session-9\n\x1b[2J\x1b]0;owned\x07\u202egnp.exe\u200b\u009b31m';
 
   it('stands at the margin nowhere, so none of it reads as Ordewell\'s or as Markdown', () => {
     const printed = text([{ title: `Do it\n# Plan: 0 tasks ${TRICKS}`, prompt: TRICKS, description: TRICKS, skills: ['a\n# b'], assignedModel: { modelId: 'm\n# n', modelLabel: '**m**' } }]);
-    expect(atMargin(printed)).toEqual(['# Plan: 1 task', 'Session: session-1', '## Task 1: agent task']);
+    expect(atMargin(printed)).toEqual(['# Plan: 1 task', 'Session: session-1', '## What the session carries', '## Task 1: agent task']);
     // A blank line before each block is what makes Markdown take its indent for code.
     for (const [i, line] of printed.split('\n').entries()) if (line.startsWith('    ') && i > 0) expect(printed.split('\n')[i - 1]).toMatch(/^( {4}|$)/);
   });
@@ -88,7 +111,8 @@ describe('a plan as JSON', () => {
       { type: 'script', prompt: undefined, commands: [['git', 'push']], dependencies: ['t1'], outsideCheckout: true },
     ]))));
     expect(tasks[0]).toMatchObject({ number: '1', id: 't1', type: 'ai', title: 'Task 1', prompt: 'do it', assignedRunner: 'claude-code', research: true, waitsFor: [], subtasks: [] });
-    for (const ran of ['status', 'attempted', 'outputSummary']) expect(tasks[0]).not.toHaveProperty(ran);
+    expect(tasks[0].status).toBe('completed');
+    for (const ran of ['attempted', 'outputSummary']) expect(tasks[0]).not.toHaveProperty(ran);
     expect(tasks[1]).toMatchObject({ number: '2', type: 'script', commands: [['git', 'push']], waitsFor: ['1'], dependencies: ['t1'], outsideCheckout: true });
   });
 });

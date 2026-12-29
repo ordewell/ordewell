@@ -24,6 +24,9 @@ describe('ordewell plan --full and --json, with no terminal', () => {
     expect(planned.stdout).toMatch(/Agent: +Claude Code/);
     expect(planned.stdout).toMatch(/Waits for: +1\b/);
 
+    expect(planned.stdout).toMatch(/Planner: +Claude Code/);
+    expect(planned.stdout).toMatch(/Conversation: +[1-9]\d* messages/);
+
     // Later, or in another job on the same files: the saved plan, whole, as text and as the one JSON document on stdout.
     const [again, json] = await Promise.all([ordewell.run(cwd, ['plan', '--full']), ordewell.run(cwd, ['plan', '--json'])]);
     expect(again, again.stderr).toMatchObject({ code: 0 });

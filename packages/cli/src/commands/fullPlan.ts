@@ -1,4 +1,4 @@
-import { AFTER_ALL, AFTER_ALL_TEXT, formatElapsed, formatTokenCount, PLAN_FIELDS, runnerLabel, scriptTaskText, walkPlan, type PlanField, type SerializedConversationMessage, type SessionResponse, type Task } from '@ordewell/core';
+import { AFTER_ALL, AFTER_ALL_TEXT, formatElapsed, formatTokenCount, PLAN_FIELDS, runnerLabel, scriptTaskText, SUPERVISOR_LEVEL_LABEL, walkPlan, type LegacyPlanState, type PlanField, type RunSettings, type SerializedConversationMessage, type SessionPlannerChoice, type SessionResponse, type Task } from '@ordewell/core';
 import { graphemes, visibleRequest, width } from '../tui/ansi';
 import { allTasksOf } from '../utils/tasks';
 
@@ -21,13 +21,31 @@ export interface FullPlan {
   awaitsAnswer: boolean;
   /** What the planner said last, to the user's last message. */
   message: string;
+  /** What a run goes by beside the tasks. */
+  carries: Carried;
   tasks: FullTask[];
   /** What Ordewell says of the plan just made, such as a skill it did not find. */
   notes: string[];
 }
 
+/** The rest of a session, as its file holds it: the wire leaves its planner and its runner list out. */
+export interface Carried {
+  planner: SessionPlannerChoice | null;
+  /** The runners its planner may give tasks to; null where the session keeps no list of its own. */
+  enabledRunners: string[] | null;
+  /** Null on a plan that was never started: the machine that runs it decides. */
+  runSettings: RunSettings | null;
+  /** The numbers of the tasks approved to run already. */
+  approvedTasks: string[];
+  /** How much its planner goes on with. The words are the conversation's, read with `ordewell status --json` and `ordewell decisions`. */
+  messages: number;
+  unsentMessages: number;
+  decisions: number;
+  requirements: boolean;
+}
+
 /** Every field of a task that says what the plan runs, under the names `ordewell status --json` gives them, with the numbers a person knows tasks by. */
-export type FullTask = { number: string; waitsFor: string[]; subtasks: FullTask[] } & Partial<Omit<Pick<Task, PlanField>, 'subtasks'>>;
+export type FullTask = { number: string; status: Task['status']; waitsFor: string[]; subtasks: FullTask[] } & Partial<Omit<Pick<Task, PlanField>, 'subtasks'>>;
 
 /** Tasks by id, as this plan numbers them. */
 type Numbers = ReadonlyMap<string, string>;
@@ -40,19 +58,33 @@ export function plannerWords(history: Dialogue): string {
   return history.slice(asked + 1).filter((entry) => entry.role === 'assistant' && !entry.kind).map((entry) => entry.content).join('\n\n');
 }
 
-export function fullPlan({ meta, plan, conversation }: Pick<SessionResponse, 'meta' | 'plan' | 'conversation'>, notes: string[] = []): FullPlan {
+export function fullPlan({ meta, plan, conversation }: Pick<SessionResponse, 'meta' | 'plan' | 'conversation'>, saved?: LegacyPlanState, notes: string[] = []): FullPlan {
   const stored = plan as unknown as Record<string, unknown>;
   const tasks = allTasksOf(stored);
   const numbers: Numbers = new Map([...walkPlan(tasks)].map(({ task, label }) => [task.id, label]));
   const history = conversation?.conversationHistory ?? [];
   const awaitsAnswer = history.length > 0 && !history.some((entry) => entry.kind === 'plan_generated');
-  return { sessionId: meta.id, goal: meta.goal, approved: stored.approved === true, awaitsAnswer, message: plannerWords(history), tasks: tasks.map((task) => fullTask(task, numbers)), notes };
+  return { sessionId: meta.id, goal: meta.goal, approved: stored.approved === true, awaitsAnswer, message: plannerWords(history), carries: carried(saved, numbers), tasks: tasks.map((task) => fullTask(task, numbers)), notes };
+}
+
+function carried(saved: LegacyPlanState | undefined, numbers: Numbers): Carried {
+  return {
+    planner: saved?.planner ?? null,
+    enabledRunners: saved?.enabledRunners ?? null,
+    runSettings: saved?.runSettings ?? null,
+    approvedTasks: (saved?.approvedTasks ?? []).map((id) => numbers.get(id) ?? id),
+    messages: saved?.conversationHistory?.length ?? 0,
+    unsentMessages: saved?.pendingTurns?.length ?? 0,
+    decisions: saved?.decisionRecord?.length ?? 0,
+    requirements: !!saved?.prdMarkdown,
+  };
 }
 
 function fullTask(task: Task, numbers: Numbers): FullTask {
   const fields = Object.fromEntries(PLAN_FIELDS.flatMap((field) => (task[field] === undefined ? [] : [[field, task[field]]])));
   return {
     number: numbers.get(task.id) ?? '',
+    status: task.status,
     waitsFor: (task.dependencies ?? []).map((id) => (id === AFTER_ALL ? id : numbers.get(id) ?? id)),
     ...fields,
     subtasks: (task.subtasks ?? []).map((sub) => fullTask(sub, numbers)),
@@ -140,6 +172,28 @@ const DETAILS: Record<PlanField, ((task: FullTask, numbers: Numbers) => Detail[]
   mergedSlices: null,
 };
 
+const onOff = (on: boolean): string => (on ? 'on' : 'off');
+
+/** What the text says of {@link Carried}. */
+function carriedDetails({ planner, enabledRunners, runSettings: run, approvedTasks, messages, unsentMessages, decisions, requirements }: Carried, sessionId: string): Detail[] {
+  return [
+    ['Planner', planner ? [runnerLabel(planner.provider), planner.model ?? 'its own default model', ...(planner.effort ? [`effort ${planner.effort}`] : [])].join(', ') : 'the default of the machine that opens it'],
+    ['Runners', enabledRunners ? listed(enabledRunners.map(runnerLabel)) || 'none' : 'the default of the machine that opens it'],
+    ['Run settings', run ? [
+      `supervisor ${SUPERVISOR_LEVEL_LABEL[run.supervisorLevel ?? 'off']}`,
+      `automatic merging ${onOff(run.mergeAtGatesAutomatically)}`,
+      ...(run.supervisorRetryLimit !== undefined ? [`${run.supervisorRetryLimit} supervisor retries a task`] : []),
+      ...(run.wakeUpReadBudget !== undefined ? [`${run.wakeUpReadBudget} supervisor reads a wake-up`] : []),
+      ...(run.unsupervised ? [`unsupervised: ${run.unsupervised}`] : []),
+    ].join(', ') : 'none yet: the machine that runs it decides'],
+    ['Approved', approvedTasks.length > 0 ? `tasks ${approvedTasks.join(', ')}` : 'nothing yet'],
+    ['Conversation', `${messages} message${messages === 1 ? '' : 's'}, which the planner goes on with: \`ordewell status --session-id ${sessionId} --json\` has them under "conversation"`],
+    ...when(unsentMessages > 0, ['Unsent', `${unsentMessages} waiting for the planner's next turn, there under "pendingTurns"`]),
+    ...when(decisions > 0, ['Decisions', `${decisions} in the planner's record: \`ordewell decisions all --session-id ${sessionId}\` prints them`]),
+    ...when(requirements, ['Requirements', 'a document the planner wrote, there as "prdMarkdown"']),
+  ];
+}
+
 const KINDS: Record<Task['type'], string> = { ai: 'agent task', user: 'manual task', script: 'script', delegated: 'subplanner' };
 
 /** Where a task's block stands, and where a text of its own does. */
@@ -156,25 +210,30 @@ export function fullPlanText(plan: FullPlan, columns?: number): string {
   const every: FullTask[] = plan.tasks.flatMap(function below(task: FullTask): FullTask[] { return [task, ...task.subtasks.flatMap(below)]; });
   const numbers: Numbers = new Map(every.map((task) => [task.id ?? '', task.number]));
   const lines = (text: string, first: string, rest: string): string[] => visibleRequest(text).split('\n').flatMap((line, i) => broken(line, i === 0 ? first : rest, rest, columns));
+  const block = (details: Detail[]): string[] => {
+    const pad = Math.max(...details.filter(([, , text]) => !text).map(([label]) => label.length)) + 2;
+    return details.flatMap(([label, value, text]) => (text
+      ? [`${INDENT}${label}:`, ...lines(value, BAR, BAR)]
+      : lines(oneLine(value), `${INDENT}${`${label}:`.padEnd(pad)}`, `${INDENT}${' '.repeat(pad)}`)));
+  };
   return [
     `# Plan: ${every.length} task${every.length === 1 ? '' : 's'}`,
     '',
     `Session: ${plan.sessionId}`,
+    // The session's fingerprint has its line here, and `fingerprint` beside `sessionId` in {@link FullPlan}: core's savedSessionFingerprint gives it.
     '',
     `${INDENT}Goal:`,
     ...lines(plan.goal, BAR, BAR),
     ...(plan.awaitsAnswer ? ['', '## The planner waits for an answer', '', ...lines(plan.message, BAR, BAR)] : []),
+    '',
+    '## What the session carries',
+    '',
+    ...block(carriedDetails(plan.carries, plan.sessionId)),
     ...every.flatMap((task) => {
       const details = (Object.keys(DETAILS) as PlanField[]).flatMap((field) => DETAILS[field]?.(task, numbers) ?? []);
-      const pad = Math.max(...details.filter(([, , block]) => !block).map(([label]) => label.length)) + 2;
-      return [
-        '',
-        `## Task ${task.number}: ${KINDS[task.type ?? 'ai']}`,
-        '',
-        ...details.flatMap(([label, value, block]) => (block
-          ? [`${INDENT}${label}:`, ...lines(value, BAR, BAR)]
-          : lines(oneLine(value), `${INDENT}${`${label}:`.padEnd(pad)}`, `${INDENT}${' '.repeat(pad)}`))),
-      ];
+      // One that ran, or is said to have, does not run again as it stands.
+      const ran: Detail[] = when(task.status !== 'pending' && task.status !== 'approved', ['Status', task.status.replace('_', ' ')]);
+      return ['', `## Task ${task.number}: ${KINDS[task.type ?? 'ai']}`, '', ...block([...ran, ...details])];
     }),
     ...(plan.notes.length > 0 ? ['', '## Notes', '', ...plan.notes.flatMap((note) => lines(note, BAR, BAR))] : []),
   ].join('\n');

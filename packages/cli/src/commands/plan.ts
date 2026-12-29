@@ -5,7 +5,7 @@ import { ApiClient } from '../apiClient';
 import { createApprovalHandler } from '../approvals';
 import { createStepLog, type LogLine } from './researchLog';
 import type { SerializedTask, DiscoveredModel, RunnersResponse, Task } from '@ordewell/core';
-import { AGENT_SIGN_IN_NOTE, agentInstallRoutes, isPlannerBackend } from '@ordewell/core';
+import { AGENT_SIGN_IN_NOTE, agentInstallRoutes, isPlannerBackend, readSession } from '@ordewell/core';
 import { AFTER_ALL, AFTER_ALL_TEXT, costText, delegatedRowView, formatElapsed, formatTokenCount, loopRowParts, mintSessionId, spendCount, taskOrderLabel, taskRowView, walkPlan } from '@ordewell/core';
 import type { PlanBody, StartingPlanner, WsEvent } from '../apiClient';
 import { sanitize, visibleQuestion } from '../tui/ansi';
@@ -319,7 +319,7 @@ const formOf = (subArgs: string[]): PlanForm => (hasFlag(subArgs, '--json') ? 'j
 
 /** The plan as the session holds it, whole: what is printed is what a run would start. */
 async function printFullPlan(api: ApiClient, sessionId: string, workspace: string, form: 'full' | 'json', notes: string[] = []): Promise<void> {
-  const plan = fullPlan(await api.getSession(sessionId, workspace), notes);
+  const plan = fullPlan(await api.getSession(sessionId, workspace), readSession(sessionId, workspace)?.plan, notes);
   if (form === 'json') console.log(safeJson(plan));
   else console.log(fullPlanText(plan, process.stdout.isTTY ? process.stdout.columns : undefined));
 }
