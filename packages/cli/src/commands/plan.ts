@@ -5,7 +5,7 @@ import { ApiClient } from '../apiClient';
 import { createApprovalHandler } from '../approvals';
 import { createStepLog, type LogLine } from './researchLog';
 import type { SerializedTask, DiscoveredModel, LegacyPlanState, RunnersResponse, Task } from '@ordewell/core';
-import { isPlannerBackend, NEEDS_AGENT_OR_KEY, readSession } from '@ordewell/core';
+import { isPlannerBackend, NEEDS_AGENT_OR_KEY, readSessionFile, sessionFileOf } from '@ordewell/core';
 import { AFTER_ALL, AFTER_ALL_TEXT, costText, delegatedRowView, formatElapsed, formatTokenCount, loopRowParts, mintSessionId, spendCount, taskOrderLabel, taskRowView, walkPlan } from '@ordewell/core';
 import type { PlanBody, StartingPlanner, WsEvent } from '../apiClient';
 import { sanitize, visibleQuestion } from '../tui/ansi';
@@ -324,9 +324,15 @@ type PlanForm = 'short' | 'full' | 'json';
 
 const formOf = (subArgs: string[]): PlanForm => (hasFlag(subArgs, '--json') ? 'json' : hasFlag(subArgs, '--full') ? 'full' : 'short');
 
+/** The planner's words, printed beside a plan on `screen`: behind the bar, since a CI log acts on a line that begins with `::`, after spaces too. */
+const plannerSaid = (words: string, screen: NodeJS.WriteStream): string => `The planner said:\n${barred(words, screen.isTTY ? screen.columns : undefined)}`;
+
 /** The plan as the session holds it, whole: what is printed is what a run would start. */
 async function printFullPlan(api: ApiClient, sessionId: string, workspace: string, form: 'full' | 'json', notes: string[] = []): Promise<void> {
-  const plan = fullPlan(await api.getSession(sessionId, workspace), readSession(sessionId, workspace)?.plan, notes);
+  const session = await api.getSession(sessionId, workspace);
+  // Read after the daemon answered, once it has saved what its last turn changed.
+  const file = sessionFileOf(sessionId, workspace);
+  const plan = fullPlan(session, file === null ? undefined : readSessionFile(file), notes);
   if (form === 'json') console.log(safeJson(plan));
   else console.log(fullPlanText(plan, process.stdout.isTTY ? process.stdout.columns : undefined));
 }
@@ -482,7 +488,8 @@ export async function handlePlan(
       while (!hasCommittedPlan(plan)) {
         stepLog.flush().forEach(renderLine);
         // Whole or in JSON, stdout is the one document, which has the question too, so the dialogue goes beside it.
-        (form === 'short' ? console.log : console.error)(`\n${visibleQuestion(lastPlannerMessage(plan))}\n`);
+        const [say, screen] = form === 'short' ? [console.log, process.stdout] as const : [console.error, process.stderr] as const;
+        say(`\n${plannerSaid(lastPlannerMessage(plan), screen)}\n`);
 
         reader = reader || stdinReader();
         let reply = '';
@@ -525,7 +532,7 @@ export async function handlePlan(
     saveLastSession(sessionId, goal, runnersOf(plan, runners), workspace);
     // What it said beside the plan, which may be all it did; the whole plan has it.
     const said = replying && form === 'short' ? plannerWords(('conversationHistory' in plan && plan.conversationHistory) || []) : '';
-    if (said) console.log(`The planner said:\n${barred(said, process.stdout.isTTY ? process.stdout.columns : undefined)}`);
+    if (said) console.log(plannerSaid(said, process.stdout));
     if (form === 'short') {
       printPlan(plan, sessionId, runners, models);
       for (const note of notes) console.log(`\n${note}`);

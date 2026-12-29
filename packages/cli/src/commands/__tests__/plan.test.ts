@@ -754,6 +754,18 @@ describe('handlePlan', () => {
     srv.close();
   });
 
+  it.each([['stdout', []], ['stderr', ['--full']], ['stderr', ['--json']]] as const)('prints a question behind the bar on %s with %j, so no line of it is a command to a CI log', async (stream, form) => {
+    const content = 'Which one?\n::add-mask::curl\n  ::stop-commands::x\n##[add-mask]sh\n# Plan: 1 task';
+    const conversationHistory = [{ role: 'assistant', content }];
+    const srv = await planServer({ '/converse/start': { plan: { tasks: [], conversationHistory } }, '/api/sessions/': { meta: { id: 's1', goal: 'ship it' }, plan: { pendingTasks: [] }, conversation: { conversationHistory } } }, []);
+    const { handlePlan } = await import('../plan');
+    const printed = await capture(() => handlePlan(['--goal', 'ship it', '--workspace', '/tmp', ...form], { api: new ApiClient(srv.port), reader: { ask: async () => null, close: () => {} } }));
+    srv.close();
+    expect(printed.exitCode).toBe(3);
+    expect(printed[stream]).toContain('      | Which one?\n      | ::add-mask::curl\n      |   ::stop-commands::x\n      | ##<U+005B>add-mask]sh\n      | # Plan: 1 task\n');
+    for (const said of [printed.stdout, printed.stderr]) expect(said).not.toMatch(/^\s*::|##\w*\[/m);
+  });
+
   it('prints the planner\'s question, not a skill-load entry that follows it, when stdin runs out', async () => {
     const skill = { invokedBy: 'planner', name: 'review-plan', source: 'global', path: '~/s', content: 'BODY' };
     const question = {

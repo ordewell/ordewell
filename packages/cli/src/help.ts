@@ -123,7 +123,8 @@ Options:
   --goal "text"       What to plan
   --reply "text"      Answer the planner of a saved session, and print its reply and the plan
   --full              Print all you approve of each task: its brief, agent, model, mode,
-                      what it waits for, and a script whole
+                      what it waits for, and a script whole; then the conversation
+                      and all else the session's fingerprint covers, and the fingerprint
   --json              The same as JSON, alone on stdout
   --runner <id>       Runner to use (repeatable; default: all enabled runners)
   --no-chat           Plan in one shot, with no dialogue
