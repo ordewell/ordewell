@@ -82,8 +82,8 @@ versions you can install and their release notes.
    it passes or reaches its round limit.
 5. **Your call on autonomy.** By default you run the plan, answer
    checkpoints and merge. Turn on autorun, automatic merging and an Act
-   supervisor, and it runs and merges on its own; a merge conflict leaves your
-   tree untouched and waits for you.
+   supervisor, and it runs and merges on its own; a merge conflict it
+   cannot repair leaves your tree untouched and waits for you.
 
 ## Features
 

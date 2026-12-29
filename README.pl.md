@@ -90,7 +90,7 @@ znajdziesz dostępne wersje i opisy zmian.
 5. **Ty decydujesz o autonomii.** Domyślnie uruchamiasz plan, odpowiadasz
    w punktach kontrolnych i scalasz zmiany. Jeśli włączysz automatyczne
    uruchamianie i scalanie oraz Supervisor w trybie Act, Ordewell zrobi to sam.
-   W razie konfliktu pozostawi Twoje drzewo robocze bez zmian i zaczeka na Ciebie.
+   W razie konfliktu, którego nie zdoła naprawić, pozostawi Twoje drzewo robocze bez zmian i zaczeka na Ciebie.
 
 ## Funkcje
 

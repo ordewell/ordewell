@@ -94,7 +94,7 @@ untuk versi yang dapat diinstal beserta catatan rilisnya.
 5. **Tingkat otonomi di tangan Anda.** Secara default Anda menjalankan rencana,
    menjawab checkpoint, dan melakukan merge sendiri. Aktifkan autorun, merge otomatis,
    dan Act supervisor agar semuanya berjalan dan di-merge secara otomatis; jika
-   terjadi konflik merge, working tree Anda dibiarkan utuh dan menunggu Anda.
+   ada konflik merge yang tidak bisa diperbaikinya, working tree Anda dibiarkan utuh dan menunggu Anda.
 
 ## Fitur
 
