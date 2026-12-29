@@ -396,11 +396,22 @@ describe('the command seam: consent in a user-started planner turn', () => {
     expect(env.timeline().at(-1)!.text).toBe('The planner asked to run the plan; you declined.');
   });
 
+  it('names several running tasks to a planner by their references alone, and to the user with their titles', async () => {
+    const three = () => plan([task('t1', 1), task('t2', 2), task('t3', 3)]);
+    const [byPlanner, byUser] = [setup(), setup()];
+    byPlanner.session.loadPlan(three(), 'goal', testWorkspace, { persist: false });
+    byUser.session.loadPlan(three(), 'goal', testWorkspace, { persist: false });
+
+    expect((await byPlanner.run({ command: 'run_plan' })).message).toBe('The plan is running: tasks #1, #2 and #3 started, and the rest start as their dependencies finish.');
+    expect((await byPlanner.run({ command: 'run_plan' })).message).toBe('The plan is running: tasks #1, #2 and #3 are already running, and each task in the run starts as its dependencies finish.');
+    expect((await byUser.run({ command: 'run_plan' }, { kind: 'user' })).message).toBe('The plan is running: task #1 "Task t1", task #2 "Task t2" and task #3 "Task t3" started, and the rest start as their dependencies finish.');
+  });
+
   it('starts without asking in Full', async () => {
     const env = setup({ autonomous: true });
     env.session.loadPlan(plan([task('t1', 1)]), 'goal', testWorkspace, { persist: false });
 
-    expect(await env.run({ command: 'run_plan' })).toEqual({ ok: true, message: 'The plan is running: task #1 "Task t1" started, and the rest start as their dependencies finish.' });
+    expect(await env.run({ command: 'run_plan' })).toEqual({ ok: true, message: 'The plan is running: task #1 started, and the rest start as their dependencies finish.' });
     expect(env.cards()).toHaveLength(0);
   });
 
@@ -1221,7 +1232,7 @@ describe('the command seam: tasks started one by one with run_task', () => {
 
     const outcome = await env.run({ command: 'run_plan' });
 
-    expect(outcome).toEqual({ ok: true, message: 'The plan is running: task #1 "Task t1" is already running, and each task in the run starts as its dependencies finish.' });
+    expect(outcome).toEqual({ ok: true, message: 'The plan is running: task #1 is already running, and each task in the run starts as its dependencies finish.' });
     expect(env.session.status).toBe('running');
     expect(env.spawned('t1')).toHaveLength(1);
     env.latest('t1').reportComplete({ status: 'done', summary: 'did t1' });
@@ -1235,7 +1246,7 @@ describe('the command seam: tasks started one by one with run_task', () => {
 
     const outcome = await env.run({ command: 'run_plan' });
 
-    expect(outcome).toEqual({ ok: true, message: 'The plan is running: task #1 "Task t1" is already running, and each task in the run starts as its dependencies finish. Task #3 "Add divide" was added after the user ran the plan, so it waits until they start it or run the plan again.' });
+    expect(outcome).toEqual({ ok: true, message: 'The plan is running: task #1 is already running, and each task in the run starts as its dependencies finish. Task #3 was added after the user ran the plan, so it waits until they start it or run the plan again.' });
     expect(env.session.planState!.approvedTasks).toEqual(['t1', 't2']);
     env.latest('t1').reportComplete({ status: 'done', summary: 'did t1' });
     await vi.waitFor(() => expect(env.spawned('t2')).toHaveLength(1));

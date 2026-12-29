@@ -211,7 +211,7 @@ function storedLines(handoff: StoredHandoff, includeReport: boolean, taskName: H
   const { report, ...rest } = handoff;
   const lines = handoffLines(includeReport ? handoff : rest, taskName);
   if (!report || includeReport) return lines;
-  return [...lines, '', `It also wrote a report of ${report.length} characters, left out here: call read again with include_report: true to read it.`];
+  return [...lines, '', `Its report of ${report.length} characters is left out: include_report: true reads it.`];
 }
 
 /** The plan's digest, saying what it does not hold rather than pointing at a log there is not. */

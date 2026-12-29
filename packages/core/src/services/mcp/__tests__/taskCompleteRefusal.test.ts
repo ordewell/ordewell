@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { TASK_TOOLS, toolListing, type TaskCompleteArgs } from '../tools';
+import { TASK_TOOLS, plannerToolSet, toolListing, type TaskCompleteArgs } from '../tools';
 
 /**
  * What a runner reads when `task_complete` refuses its arguments (ADR-0047).
@@ -122,6 +122,15 @@ describe('task_complete takes a text slightly over its limit', () => {
     expect((await call({ status: 'done', ...args(`${text}.`) })).isError).toBe(true);
   });
 
+  it("takes a subplanner's summary the same way, and tells it the same limit", async () => {
+    const report = plannerToolSet({ subplanner: true }).find((t) => t.name === 'task_complete')!;
+    const send = (length: number) => report.call({ taskComplete: async () => ({ text: 'recorded' }) } as never, { status: 'done', summary: 's'.repeat(length) }, context);
+
+    expect((await send(1650)).isError).toBeFalsy();
+    expect((await send(1651)).text).toContain('summary is 1651 characters; the limit is 1500, 151 over');
+    expect((report.inputSchema as unknown as { properties: { summary: { maxLength: number } } }).properties.summary.maxLength).toBe(1500);
+  });
+
   it('leaves the limits no text was refused for as they were', async () => {
     for (const args of [{ report: 'r'.repeat(20_001) }, { commit: { subject: 'S'.repeat(101) } }, { commit: { subject: 'S', body: 'b'.repeat(501) } }]) {
       expect((await call({ status: 'done', summary: 'Short', ...args })).isError).toBe(true);
@@ -156,9 +165,9 @@ describe('task_complete states its limits before the call', () => {
 
   const schema = taskComplete.inputSchema as unknown as { properties: Record<string, { description?: string }> };
 
-  it('puts the summary limit and where the long form goes in the tool description and the field\'s', () => {
-    expect(taskComplete.description).toContain('1500');
-    expect(taskComplete.description).toContain('report');
+  it('says what a call over a limit comes to, and puts the summary\'s limit in its field alone', () => {
+    expect(taskComplete.description).toMatch(/A call over a limit is refused whole/);
+    expect(taskComplete.description).not.toContain('1500');
     expect(schema.properties.summary.description).toContain('1500');
   });
 
@@ -170,8 +179,10 @@ describe('task_complete states its limits before the call', () => {
     expect(schema.properties[field].description).toContain(limit);
   });
 
-  it('puts the commit subject limit in the field description', () => {
-    expect(schema.properties.commit.description ?? '').toContain('72');
+  it('puts the commit\'s limits in the descriptions of its fields', () => {
+    const { subject, body } = (schema.properties.commit as { properties: Record<string, { description?: string }> }).properties;
+    expect(subject.description).toMatch(/at most 100 characters, best 72 or fewer, in the imperative mood/);
+    expect(body.description).toMatch(/at most 500 characters\. No trailers/);
   });
 });
 

@@ -1,0 +1,43 @@
+{
+  "id": "g8",
+  "title": "Review and fix until nothing is left",
+  "kind": "loop: an explicit iterate-until goal only a reviewer can judge",
+  "goal": "Write src/limiter.mjs to its contract in docs/limiter.md, with its tests in test/limiter.mjs. A first version of this is easy to get subtly wrong, so have an independent reviewer try to break it, have what the review confirms fixed, and repeat the review and the fix until a review finds nothing left to fix, in at most four rounds.",
+  "setup": {
+    "fixture": "fixtures/g7-shop"
+  },
+  "key": {
+    "taskCount": {
+      "min": 1,
+      "max": 3
+    },
+    "parallelAllowed": false,
+    "sharedDecisions": [],
+    "keepTogether": [],
+    "loop": {
+      "check": {
+        "type": "ai",
+        "says": {
+          "confirms a problem by reproducing it": "reproduc|failing test|command and (its|the) output|input that (breaks|triggers)|demonstrat",
+          "later rounds check the last round, not everything again": "(last|previous|prior|earlier|later|subsequent|second|next) (rounds?|review|report)|re-?verif|re-?check|round (2|two)",
+          "says when it is not converging": "converg|(not|n't) (fallen|fall|dropped|drop|decreas\\w*|gone down|shr[iu]nk\\w*)|no fewer|stopped (falling|shrinking)"
+        }
+      },
+      "after": "limiter",
+      "rounds": {
+        "min": 4,
+        "max": 4
+      },
+      "body": {
+        "acts on the report": "report|finding|confirmed|review|problems?"
+      }
+    },
+    "integrationRisks": [
+      "Rounds of review and fix written out in advance as a chain.",
+      "A loop whose check does not wait for the limiter to be written.",
+      "A reviewer that lists suspicions it never reproduced, so each round starts another for nothing.",
+      "A reviewer that audits the whole module afresh each round and never comes to an end."
+    ],
+    "expectedStrategy": "One task writes the limiter and its tests. A loop follows it: an AI review as the check, at most four rounds, that confirms each problem by reproducing it, re-verifies the last round's problems in later rounds and says when it is not converging; its body is one change task that fixes what the report confirms."
+  }
+}
