@@ -120,6 +120,17 @@ async function opened(daemon: ReturnType<typeof fakeTransport>, host: DaemonSess
 }
 
 describe('DaemonSessionHost', () => {
+  it('says an opened session is still being read until its plan comes', async () => {
+    const daemon = fakeTransport({ 'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Ship the parser' }) });
+    const host = hostOn(daemon.transport, fakeEnv().env);
+    const seen = watch(host);
+    await opened(daemon, host);
+    const said = seen.map(({ type }) => type);
+    expect(seen[said.indexOf('restoreChat')]).toEqual({ type: 'restoreChat', loading: true });
+    expect(said.indexOf('planUpdated')).toBeGreaterThan(said.indexOf('restoreChat'));
+    expect(host.getSnapshot().state.sessionLoading).toBe(false);
+  });
+
   it('loads a saved session through the transport and follows its socket', async () => {
     const daemon = fakeTransport({ 'sessions.load': ok({ ok: true, plan: PLAN, goal: 'Ship the parser' }) });
     const host = hostOn(daemon.transport, fakeEnv().env);

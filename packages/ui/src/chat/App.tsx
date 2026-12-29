@@ -74,7 +74,7 @@ function withoutRepeatOf(blocks: DisplayBlock[], error: string): DisplayBlock[] 
 function runSettingsSummary(shown: { run: GlobalRunSettings; delegationPending?: boolean } | null, runSettings: RunSettings | undefined, isExecuting: boolean, delegationOffered: boolean): React.ReactNode {
   if (!shown) return null;
   const { run, delegationPending } = shown;
-  const delegation = run.delegationTokens > 0 ? 'Delegation' : delegationPending ? 'Delegation off' : null;
+  const delegation = run.delegationTokens > 0 ? 'Subplanners on' : delegationPending ? 'Subplanners off' : null;
   const level = SUPERVISOR_LEVEL_LABEL[run.supervisorLevel];
   const actual = !isExecuting || !runSettings ? null
     : runSettings.unsupervised ? 'unsupervised'
@@ -976,7 +976,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
     // The plan beside a conversation draws none: the conversation does.
     about: layout === 'plan' || !host.runSettings || !runnersKnown ? null : subplannerNoteAbout(host.runSettings.run, delegationOffered, billedRunners),
     session: host.conversationEpoch,
-    running: isExecuting,
+    // The plan as loaded can still read approved in a run: the run's own word tells.
+    running: isExecuting || activity.starting || activity.running || activity.scheduled || host.sessionLoading,
     claim: (ids) => new Promise((resolve) => {
       const requestId = `${choiceRequestPrefix.current}-note-${nextChoiceRequest.current++}`;
       noteClaims.current.set(requestId, resolve);
@@ -1424,8 +1425,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
     onDismiss={childAnswers.dismiss}
   />;
 
-  const subplannerNote = note.shown.length > 0 && host.runSettings
-    ? <SubplannerNote runners={note.shown} run={host.runSettings.run} onChange={(change) => handleSettingsChange({ run: change })} onClose={note.close} />
+  const subplannerNote = note.open && host.runSettings
+    ? <SubplannerNote note={note} run={host.runSettings.run} onChange={(change) => handleSettingsChange({ run: change })} />
     : null;
 
   if (layout === 'plan') {
@@ -1691,7 +1692,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
         </div></div>
       </div>}
 
-      {note.beside === undefined && subplannerNote && <div className="subplanner-note-strip">{subplannerNote}</div>}
+      <div ref={note.place} className="subplanner-note-strip">{note.beside === undefined && subplannerNote}</div>
 
       {slashOutput && (
         <div className="slash-output">

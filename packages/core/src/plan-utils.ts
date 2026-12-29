@@ -34,7 +34,7 @@ export { blockingFailures, repeatingChecks, planBlocks, type BlockingSubject, ty
 export { AFTER_ALL, AFTER_ALL_TEXT, afterAllReader, resolveAfterAll, waitsOnAll, type AfterAllSubject } from './services/AfterAll';
 // What the Parallel limit counts, in the words every surface uses (ADR-0059 L1).
 export { parallelHint } from './services/runSettingsText';
-export { perTokenLine, perTokenRunners, SUBPLANNER_NOTE_KEEP, SUBPLANNER_NOTE_OFF, SUBPLANNER_NOTE_TITLE, subplannerNoteAbout, subplannerNoteText, type BilledRunner } from './services/subplannerNote';
+export { perTokenLine, perTokenRunners, SUBPLANNER_NOTE_KEEP, SUBPLANNER_NOTE_OFF, SUBPLANNER_NOTE_TITLE, SUBPLANNER_OFF_TEXT, SUBPLANNER_OFF_TITLE, subplannerNoteAbout, subplannerNoteText, type BilledRunner } from './services/subplannerNote';
 // What a loop's rows say (ADR-0045) is read the way the scheduler reads it.
 export { betweenRounds, outOfRounds, loopRoundOf, checkOf, loopRemovalRefusal, type TaskLoop } from './models/Loop';
 // A checkpoint's answer and its refusal, built once for the webview hosts and the daemon (ADR-0063 H7).

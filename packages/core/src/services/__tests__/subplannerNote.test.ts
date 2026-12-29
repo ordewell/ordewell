@@ -1,10 +1,11 @@
-import { mkdtempSync, writeFileSync } from 'fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import { claimSubplannerNote } from '../claimSubplannerNote';
 import { mayBillPerToken } from '../runnerBilling';
 import { RUN_SETTINGS_DEFAULTS } from '../runSettingsDefaults';
+import { runSettingsOf } from '../SettingsService';
 import { perTokenLine, subplannerNoteAbout, subplannerNoteText } from '../subplannerNote';
 
 describe('the note on subplanners for who may pay per token (ADR-0055 D22)', () => {
@@ -27,8 +28,12 @@ describe('the note on subplanners for who may pay per token (ADR-0055 D22)', () 
     expect(subplannerNoteAbout(RUN_SETTINGS_DEFAULTS, false, [router])).toEqual([]);
   });
 
+  it('says nothing to who switched them off after choosing no limit: that choice is kept beside the off', () => {
+    expect(subplannerNoteAbout(runSettingsOf({ delegationTokens: 0, delegationUnlimited: true }), true, [router])).toEqual([]);
+  });
+
   it('says it with no limit too, though an older number is kept beside it', () => {
-    expect(subplannerNoteAbout({ delegationTokens: 5, delegationUnlimited: true }, true, [router])).toEqual([router]);
+    expect(subplannerNoteAbout(runSettingsOf({ delegationTokens: 5, delegationUnlimited: true }), true, [router])).toEqual([router]);
   });
 });
 
@@ -47,6 +52,16 @@ describe('claimSubplannerNote', () => {
     expect(claimSubplannerNote(['codex:work'], { stateDir })).toBe(false);
     expect(claimSubplannerNote(['openrouter', 'openai'], { stateDir })).toBe(true);
     expect(claimSubplannerNote(['openrouter', 'openai'], { stateDir })).toBe(false);
+  });
+
+  it('is one step under a lock, so two processes that ask at once never win an agent each', () => {
+    const stateDir = fresh();
+    const lock = join(stateDir, 'subplanner-notes', 'claim.lock');
+    const held: boolean[] = [];
+    const now = () => { held.push(existsSync(lock)); return 0; };
+    expect(claimSubplannerNote(['openrouter', 'openai'], { stateDir, now })).toBe(true);
+    expect(held).toEqual([true, true]);
+    expect(existsSync(lock)).toBe(false);
   });
 
   it('claims nothing for nobody', () => {

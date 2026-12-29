@@ -28,9 +28,9 @@ import {
   handleMouseSelect, isMouseSelect, isScrollKey, isWheel, scrollChat, scrollDelta, scrollPointed, settlePanes, settlePlan, cursorOn, toggleDetail,
 } from './reducers/pointer';
 import { clamp, clampSelection, clearNotice, exit, reportError, requestQuit, stale, staleFailure, step, type Action, type Effect, type RunMessage, type Step } from './reducers/shared';
-import { oweSubplannerNote } from './reducers/subplannerNote';
 import { belongsAbove, childFailed, childGone, childKey, childLost, childMessaged, treeMoved, aimed, childrenListed, commandInChild, confirmMoved, holdStopQuestion, leaveChild, onParent, readLanded, routeChild, sendAllToChild, speakToChild, takeBackHeld } from './reducers/children';
 import { treeRead } from './reducers/planList';
+import { oweSubplannerNote } from './reducers/subplannerNote';
 import { rootId } from './reducers/children';
 import { firstRow, keepCursor, planRows, planView } from './planView';
 import { dropNewestFile, filesBack, filesTaken, overCap, pasteFiles } from './reducers/composerFiles';

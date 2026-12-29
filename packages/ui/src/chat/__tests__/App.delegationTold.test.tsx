@@ -44,7 +44,7 @@ describe('delegation, as the host tells the webview', () => {
     render(<App />);
     settings({ delegationTokens: 5_000_000 }, true);
     settings({ delegationTokens: 5_000_000 }, false);
-    expect(screen.queryByText(/delegation/i)).toBeNull();
+    expect(screen.queryByText(/subplanners/i)).toBeNull();
   });
 
   it('says on the plan bar and beside the switch that a change waits for the next message, until it has reached the planner', () => {
@@ -52,11 +52,11 @@ describe('delegation, as the host tells the webview', () => {
     plan();
     settings({ delegationTokens: 5_000_000 }, true, true);
     fireEvent.click(screen.getByRole('button', { name: 'Run' }));
-    expect(bar()).toContain('Delegation: applies with your next message');
+    expect(bar()).toContain('Subplanners on: applies with your next message');
     expect(screen.getByRole('region', { name: 'Run' })).toHaveTextContent('Your change applies with your next message.');
 
     settings({ delegationTokens: 5_000_000 }, true);
-    expect(bar()).toContain('Delegation');
+    expect(bar()).toContain('Subplanners on');
     expect(screen.getByRole('region', { name: 'Run' })).not.toHaveTextContent('Your change applies with your next message.');
   });
 
@@ -64,8 +64,8 @@ describe('delegation, as the host tells the webview', () => {
     render(<App />);
     plan();
     settings({ delegationTokens: 0 }, true, true);
-    expect(bar()).toContain('Delegation off: applies with your next message');
+    expect(bar()).toContain('Subplanners off: applies with your next message');
     settings({ delegationTokens: 0 }, true);
-    expect(bar().join()).not.toMatch(/delegation/i);
+    expect(bar().join()).not.toMatch(/subplanners/i);
   });
 });

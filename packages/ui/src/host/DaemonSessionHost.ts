@@ -2239,12 +2239,12 @@ export class DaemonSessionHost {
     if (!heldRunners.released && this.sentRunners.get(sessionId) === heldRunners) this.sentRunners.delete(sessionId);
   }
 
-  /** A Runners pill: the open session's own list (ADR-0086), answered with what the daemon holds of it now. */
   /** Whether to show the note on subplanners for `runners` now (ADR-0055 D22); a daemon older than it never says so. */
   async claimSubplannerNote(runners: string[]): Promise<boolean> {
     return this.call('settings.subplannerNote', undefined, { runners }).then(({ show }) => show, () => false);
   }
 
+  /** A Runners pill: the open session's own list (ADR-0086), answered with what the daemon holds of it now. */
   private async setRunnerEnabled(runnerId: string, enabled: boolean): Promise<boolean> {
     const sessionId = this.sessionId;
     const held = this.fresh;
@@ -2698,7 +2698,7 @@ export class DaemonSessionHost {
     this.redrawn = false;
     const same = sessionId === this.sessionId;
     this.update({ sessionId, goal, opening: undefined, planRead: undefined, progress: undefined, earlier: undefined, conversation: fresh ? 'drawn' : 'loading', behind: start.draw && true, ...link, children: [], restored: false, readOnly: false, disconnected: null, state: reduceHost(this.snapshot.state, { type: 'restoreChat', now: Date.now() }) });
-    this.emit({ type: 'restoreChat' });
+    this.emit({ type: 'restoreChat', ...(fresh ? {} : { loading: true }) });
     this.view.conversation.reset();
     this.view.run.reset();
     this.sticky.delete('planUpdated');
@@ -3159,6 +3159,8 @@ export class DaemonSessionHost {
   }
 
   private replay(listener: (msg: HostToWebview) => void): void {
+    // A view drawn while the session is still read has missed that word.
+    if (this.snapshot.state.sessionLoading) listener({ type: 'restoreChat', loading: true });
     for (const msg of this.sticky.values()) listener(msg);
   }
 

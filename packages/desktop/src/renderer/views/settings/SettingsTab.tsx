@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert, KeyRound, LogIn, RotateCw } from 'lucide-react';
 import {
-  AUTONOMY, AUTORUN_HINT, Button, EmptyState, Icon, LoadingState, MERGE_AT_GATES_LABEL, PLANNER_HINT, retriesHint, RUNNERS_HINT, SubplannerNote, SUPERVISOR_LEVELS, useSubplannerNote,
+  AUTONOMY, AUTORUN_HINT, Button, EmptyState, Icon, LoadingState, MERGE_AT_GATES_LABEL, PLANNER_HINT, retriesHint, RUNNERS_HINT, SUPERVISOR_LEVELS,
 } from '@ordewell/ui/design';
 import type { DiscoveredModel, SettingsResponse, SupervisorLevel } from '@ordewell/core';
 import type { PlannerBackend } from '@ordewell/ui/protocol';
 import {
-  AGENT_DEFAULT_MODEL, baseRunnerOf, describeSignInWays, perTokenRunners, subplannerNoteAbout, isProviderRunner, runnerEntryReadiness, setsUpKey, signInAction, signInOfVerdict,
+  AGENT_DEFAULT_MODEL, describeSignInWays, isProviderRunner, runnerEntryReadiness, setsUpKey, signInAction, signInOfVerdict,
   MAX_LOG_CLEANUP_DAYS, MIN_LOG_CLEANUP_DAYS, parallelHint, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, TRIM_AFTER_DAYS,
   SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, TERMINAL_UI_SIGN_IN, type RunnerSignIn,
   describeRefusedPlannerModel, NO_PLANNER_MODEL, plannerCandidates, plannerModelRefusal, plannerModels, typedPlannerModelId,
@@ -18,6 +18,8 @@ import { THEME_CHOICES, type ThemePref } from '../../frame/themePref';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { plannerRunnerFor } from '@ordewell/ui/host';
 import { useSession } from '../../session/useSession';
+import { SubplannerNote, useSubplannerNote } from '@ordewell/ui/design';
+import { baseRunnerOf, perTokenRunners, subplannerNoteAbout } from '@ordewell/core/plan-utils';
 import { all } from '../Stub';
 import { AgentAccounts } from './Accounts';
 import NumberField from './NumberField';
@@ -374,8 +376,8 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
                   hint={runnerHint(row) || undefined}
                   onChange={(enabled) => switchRunner(row.id, enabled)}
                 />
-                {note.shown.length > 0 && note.beside !== undefined && baseRunnerOf(note.beside) === row.id && (
-                  <SubplannerNote runners={note.shown} run={settings.run} disabled={busy} onChange={(change) => { void updateRun(change); }} onClose={note.close} />
+                {note.open && note.beside !== undefined && baseRunnerOf(note.beside) === row.id && (
+                  <SubplannerNote note={note} run={settings.run} disabled={busy} onChange={(change) => { void updateRun(change); }} />
                 )}
                 {row.installed && ((!models && modelsLoading) || (modelsLoading && models?.pendingRunners?.includes(row.id))) ? <LoadingState inline label={`Loading ${row.name} models…`} /> : row.installed && !models && modelsError ? null : row.installed ? (
                   <ModelAllowlist

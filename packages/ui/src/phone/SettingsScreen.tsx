@@ -158,9 +158,9 @@ function Runners({ host, state, off }: { host: PhoneSessionHost; state: HostStat
           />
         );
       })}
-      {runSettings && note.shown.length > 0 && (
+      {runSettings && note.open && (
         <SubplannerNote
-          runners={note.shown} run={runSettings.run} disabled={off} onClose={note.close}
+          note={note} run={runSettings.run} disabled={off}
           onChange={(run) => { void host.handle({ type: 'changeSettings', change: { run } }); }}
         />
       )}

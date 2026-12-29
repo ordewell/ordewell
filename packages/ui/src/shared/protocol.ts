@@ -270,9 +270,9 @@ export type WebviewToHost =
    * wanted, so a repeated or stale click can never flip a newer choice back;
    * `requestId` is what the host's `runnerChoiceSaved` answers.
    */
+  | { type: 'setRunnerEnabled'; runnerId: RunnerId; enabled: boolean; requestId: string }
   /** The note on subplanners is about to be seen (ADR-0055 D22): answered by `subplannerNoteClaimed`, whether to show it. */
   | { type: 'claimSubplannerNote'; runners: RunnerId[]; requestId: string }
-  | { type: 'setRunnerEnabled'; runnerId: RunnerId; enabled: boolean; requestId: string }
   /**
    * Who plans (ADR-0009) — a vendor provider id or one of the harness planners.
    * `requestId` is what the host's `plannerChoiceSaved` answers.
@@ -421,10 +421,11 @@ export type HostToWebview =
    * `delegationOffered`: whether this build offers delegation, which only the host can read (ADR-0055 D21).
    * `delegationPending`: a change of it waits for the user's next message to reach the planner.
    */
-  | { type: 'subplannerNoteClaimed'; requestId: string; show: boolean }
   | { type: 'setRunSettings'; autonomous: boolean; run: GlobalRunSettings; maxParallel: number; delegationOffered?: boolean; delegationPending?: boolean }
   /** `/settings`: open the Settings panel at its Run block. */
   | { type: 'openSettings' }
+  /** Answers `claimSubplannerNote`: whether to show the note now. */
+  | { type: 'subplannerNoteClaimed'; requestId: string; show: boolean }
   /** Discovered skills (global ~/.ordewell/skills/ + workspace .ordewell/skills/, global wins over workspace) for the /skill-name suggestion dropdown. */
   | { type: 'setSkills'; skills: { name: string; description: string; appliesTo?: 'planner' | 'task'; userOnly?: true }[] }
   /** Every `applies-to: task` skill, user-only ones included: what a task card's skill chips can attach. */
@@ -467,9 +468,10 @@ export type HostToWebview =
   /**
    * A session was (re)loaded: the webview drops the previous session's plan,
    * task output, isolation and any stuck busy state. The conversation itself
-   * arrives as a `conversationPatch`.
+   * arrives as a `conversationPatch`. `loading`: its plan is still to come,
+   * and until then nobody knows whether a run is under way.
    */
-  | { type: 'restoreChat' }
+  | { type: 'restoreChat'; loading?: boolean }
   /**
    * Every installed runner's account limits as the host's monitor last read
    * them, sent on each change and on ready. Live account data: it outlives a

@@ -2327,7 +2327,8 @@ This app, then Advanced. Every field in a card takes the `inset` surface.
 - **The subplanner note.** Who turns on an agent that may be billed per token is told once
   that subplanners are on (ADR-0055 D22): ui's `SubplannerNote`, set off by a line in the
   accent at its left, in the runner's row, or at the top of the chat as a session opens. A title, two sentences, then OK,
-  Turn subplanners off and Change limit, which opens the limit's row inside it. It is neutral, not amber,
+  Turn subplanners off and Change limit, which opens the limit's row inside it. Turned off, it says so and what
+  a subplanner at work does, with OK alone. It is neutral, not amber,
   takes no focus, and nothing waits for it.
 
 ### Radii, elevation and motion

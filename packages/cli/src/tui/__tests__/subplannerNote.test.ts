@@ -96,9 +96,16 @@ describe('the note on subplanners in the terminal UI', () => {
     tui.set({ status: 'executing' });
     await tui.runners([{ ...claude, perToken: true }]);
     expect(tui.notes()).toEqual([]);
-    tui.set({ sessionId: 's2' });
+    tui.set({ sessionId: 's2', status: 'idle' });
     await tui.runners([{ ...claude, perToken: true }]);
     expect(tui.notes()).toHaveLength(1);
+  });
+
+  it('does not come as a session is opened whose run is under way', async () => {
+    const tui = terminalUi({ sessionId: 's1', status: 'executing' });
+    await tui.runners([router]);
+    await tui.settings();
+    expect(tui.notes()).toEqual([]);
   });
 
   it('opens its choice with the command it names, on that very step, whose hint names the agent too', () => {

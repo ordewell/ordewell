@@ -732,11 +732,14 @@ the child cannot reach follows it in the parent's plan.**
 
   It comes where a person is: beside the switch as they turn such an agent on, or in the
   planner chat as they open a session with one on, and never in a session whose run is
-  under way, which the person may have left. A window nobody can see shows none. The surface about to show it
+  under way, which the person may have left. A window nobody can see shows none, nor does a
+  chat kept drawn behind another tab. The surface about to show it
   claims it for the agents it names (`claimSubplannerNote`): one file for each in
-  `~/.ordewell/subplanner-notes/`, made exclusively, as the first-run feedback's is
+  `~/.ordewell/subplanner-notes/`, made exclusively and all in one step under a lock, as the first-run feedback's is
   ([ADR-0075](../platform/0075-the-first-run-that-passes-asks-for-feedback-once-per-machine.md)). It shows where one is
   new, so once on each computer, answered or not, and again only for a further agent.
+  Turned off in it, it says once that is saved what a subplanner at work does (ADR-0056 M10):
+  it finishes what it is running, then ends. The setting's own hint says so too.
   The Subplanners row keeps one sentence while such an agent is on.
 
   Who may be billed per token is what Ordewell can read (`mayBillPerToken`): a provider

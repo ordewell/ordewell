@@ -233,7 +233,7 @@ describe('run settings in the Settings panel', () => {
 
     it('says a change reaches this session with the next message, and no other open one', () => {
       const block = screen.getByRole('region', { name: 'Run' });
-      expect(block).toHaveTextContent('Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs.');
+      expect(block).toHaveTextContent('Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs. Turned off: a subplanner already at work finishes what it is running, then ends.');
       expect(block).toHaveTextContent('Supervisor, automerge and autorun apply to this session');
     });
 

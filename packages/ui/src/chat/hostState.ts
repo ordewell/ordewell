@@ -38,6 +38,8 @@ export interface HostState {
    * block ids a new one reuses, so what a reader opened in it stays with it.
    */
   conversationEpoch: number;
+  /** A session was opened and its plan is still to come, so whether a run is under way is not known yet. */
+  sessionLoading: boolean;
   plan: SurfacePlan | null;
   isExecuting: boolean;
   isResearchActive: boolean;
@@ -184,6 +186,7 @@ export interface HostState {
 export const INITIAL_HOST_STATE: HostState = {
   conversation: EMPTY_PATCHED_VIEW,
   conversationEpoch: 0,
+  sessionLoading: false,
   plan: null,
   isExecuting: false,
   isResearchActive: false,
@@ -411,7 +414,7 @@ export function reduceHost(state: HostState, action: HostAction): HostState {
     case 'planUpdated': {
       if (state.stopped) return state;
       const incoming: SurfacePlan | null = action.plan ?? null;
-      let next: HostState = { ...state, plan: incoming, planRevision: incoming?.revision ?? state.planRevision };
+      let next: HostState = { ...state, sessionLoading: false, plan: incoming, planRevision: incoming?.revision ?? state.planRevision };
       // Not a turn's end: a run's status tick arrives mid-turn too, and the
       // host's `plannerTurn` is what says a turn is over.
       if (incoming) {
@@ -434,7 +437,7 @@ export function reduceHost(state: HostState, action: HostAction): HostState {
     }
 
     case 'restoreChat':
-      return { ...resetSession(state, 'restore'), conversationEpoch: state.conversationEpoch + 1 };
+      return { ...resetSession(state, 'restore'), conversationEpoch: state.conversationEpoch + 1, sessionLoading: action.loading === true };
 
     // A new session or a cleared plan empties the conversation first; a reload
     // replaces it with blocks renumbered from the start. A compaction does

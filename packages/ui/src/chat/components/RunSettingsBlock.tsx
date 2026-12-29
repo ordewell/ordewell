@@ -1,7 +1,8 @@
 import React, { forwardRef, useEffect, useId, useState } from 'react';
 import type { GlobalRunSettings, SupervisorLevel } from '@ordewell/core';
-import { DEPTH_LIMIT, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, parallelHint, perTokenLine, supervisorPausedLine, parseCount, turnSubplannersOn } from '@ordewell/core/plan-utils';
+import { DEPTH_LIMIT, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, TASK_CONNECTORS_HINT, parallelHint, supervisorPausedLine, parseCount, turnSubplannersOn } from '@ordewell/core/plan-utils';
 import { AUTONOMY, AUTORUN_HINT, MERGE_AT_GATES_HINT, retriesHint, SUPERVISOR_HINT, SUPERVISOR_LEVELS } from '../../design/runSettings';
+import { perTokenLine } from '@ordewell/core/plan-utils';
 import { SubplannerLimit } from '../../design/SubplannerLimit';
 import { useDelegationOffered } from '../delegationOffered';
 import type { SettingsChange } from '../../shared/protocol';

@@ -9,8 +9,8 @@ const NOTE_CHOICES = 'Fine as it is, or turn them off or change the limit: /sett
  * The note to who may pay per token that subplanners are on (ADR-0055 D22), as
  * the terminal shows it: a line in the conversation, like the first-run
  * feedback notice. It is asked for as a session opens, or as a runner it is
- * about is switched on, and never later in a run: whoever started it may have
- * left. Whether this computer still owes it is the daemon's to say.
+ * about is switched on, and never by itself in a run: whoever started it may
+ * have left. Whether this computer still owes it is the daemon's to say.
  */
 export function oweSubplannerNote(before: TuiState, result: Step): Step {
   const { state } = result;
@@ -21,7 +21,7 @@ export function oweSubplannerNote(before: TuiState, result: Step): Step {
   const judged = state.subplannerNote.judged;
   const about = subplannerNoteAbout(runSettings, delegationOffered, runners);
   const switchedOn = judged === root && about.some(({ id }) => before.runners.some((r) => r.id === id && !r.enabled));
-  const owed = judged !== root || switchedOn || rootFrame(state).status === 'idle';
+  const owed = switchedOn || rootFrame(state).status === 'idle';
   const fresh = owed && about.some(({ id }) => !state.subplannerNote.asked.includes(id));
   if (!fresh) return judged === root ? result : { ...result, state: { ...state, subplannerNote: { ...state.subplannerNote, judged: root } } };
   const ids = about.map(({ id }) => id);

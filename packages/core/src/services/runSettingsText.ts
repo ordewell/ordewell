@@ -148,8 +148,10 @@ export function rememberDelegationBudget<T extends Partial<GlobalRunSettings>>(c
 
 /** What the Subplanners setting tells a user on every surface (ADR-0055, ADR-0056): where delegated work stops, and what runs unread. */
 export const SUBPLANNER_SCOPE = 'Lets a plan hand a separable part of its goal to a subplanner on its own branch, within a mandate it cannot widen.';
-/** When a change of the setting reaches a planner, and which one (ADR-0055 D21, ADR-0030). */
-export const SUBPLANNER_APPLIES = 'Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs.';
+/** What turning it off does to a subplanner that already works (ADR-0056 M10). */
+export const SUBPLANNER_AT_WORK = 'A subplanner already at work finishes what it is running, then ends.';
+/** When a change of the setting reaches a planner, and which one (ADR-0055 D21, ADR-0030), and what off does to work under way. */
+export const SUBPLANNER_APPLIES = `Changes to Subplanners reach this session with your next message, and new sessions; other open ones keep theirs. Turned off: ${SUBPLANNER_AT_WORK[0].toLowerCase()}${SUBPLANNER_AT_WORK.slice(1)}`;
 /** What a surface says while a change of it waits for that message (`delegationPending`). */
 export const SUBPLANNER_PENDING = 'applies with your next message';
 export const SUBPLANNER_PENDING_HINT = `Your change ${SUBPLANNER_PENDING}.`;

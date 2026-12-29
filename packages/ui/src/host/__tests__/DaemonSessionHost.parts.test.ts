@@ -178,6 +178,21 @@ describe('opening a session in parts', () => {
     expect(parts(there)).toEqual(['chat', 'plan']);
   });
 
+  it('tells a chat that is drawn before the plan is there that nobody knows of a run yet, and no later one', async () => {
+    const there = computer();
+    there.say('user', 'Ship it');
+    there.hold();
+    const host = hostOn(there);
+    void host.open('s1');
+    await flush();
+    await there.pass('chat');
+    const first = (): unknown => { const told: unknown[] = []; const port = host.port('conversation'); const off = port.subscribe((msg) => told.push(msg)); port.post({ type: 'ready' }); off(); return told[0]; };
+    expect(first()).toEqual({ type: 'restoreChat', loading: true });
+    await there.pass('plan');
+    expect(first()).not.toMatchObject({ type: 'restoreChat' });
+    expect(host.getSnapshot().state.sessionLoading).toBe(false);
+  });
+
   it('loses and doubles nothing that is said between the read and the socket', async () => {
     const there = computer();
     there.say('user', 'Ship it');
