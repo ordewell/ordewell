@@ -65,6 +65,20 @@ function agreed(call: AcpAskedCall, read: (call: AcpToolCall | undefined) => str
   return name !== undefined && names.every((other) => other === name) ? name : null;
 }
 
+/**
+ * The Ordewell tool a call is for. The model calls an MCP tool through Grok's
+ * own `use_tool`, which asks as `other` with the tool's `<server>__<tool>` in
+ * `rawInput.tool_name`, so only a call to the server named `ordewell`
+ * matches; where the request and the turn's report both name it, they must agree.
+ */
+export function grokOrdewellTool(call: AcpAskedCall): string | null {
+  const name = agreed(call, usedTool);
+  return name?.startsWith(SERVER_PREFIX) ? name.slice(SERVER_PREFIX.length) : null;
+}
+
+/** The answer's `_meta` in which Grok is handed a refusal's note. */
+export const grokRefusalMeta = (note: string): Record<string, unknown> => ({ followup_message: note });
+
 /** The paths Grok's `read_file` (`target_file`) and `grep` (`path`) name, which it never puts in `locations`. */
 function askedPaths(call: AcpToolCall): readonly string[] {
   const input = record(call.rawInput);
@@ -121,15 +135,8 @@ export const GROK_BUILD_PROFILE: AcpProfile = {
   usage: { from: 'meta', key: 'usage' },
   // Grok ends its whole turn as `cancelled` on a bare refusal, and goes on
   // with the note it is handed in the answer's `_meta.followup_message`.
-  refusalMeta: (note) => ({ followup_message: note }),
-  // The model calls an MCP tool through Grok's own `use_tool`, which asks as
-  // `other` with the tool's `<server>__<tool>` in `rawInput.tool_name`, so
-  // only a call to the server named `ordewell` matches; where the request and
-  // the turn's report both name it, they must agree.
-  ordewellTool: (call) => {
-    const name = agreed(call, usedTool);
-    return name?.startsWith(SERVER_PREFIX) ? name.slice(SERVER_PREFIX.length) : null;
-  },
+  refusalMeta: grokRefusalMeta,
+  ordewellTool: grokOrdewellTool,
   mcpTool: { none: 'A planner starts in a Grok home of its own, with the Claude Code and Cursor loaders off, so it has none of the servers the user set up.' },
   toolName: (tool) => `${SERVER_PREFIX}${tool}`,
   // `use_tool` refuses a bare `task_complete` ("not a valid MCP tool name"),
@@ -147,6 +154,7 @@ export const GROK_BUILD_PROFILE: AcpProfile = {
   restricted: {
     args: [],
     // `minVersion` sets no upper bound, and the unified build takes `grok` over.
+    // It does not apply the agent profile below, and switched its mode with nobody asked.
     untestedBuild: {
       file: isUnifiedGrokFile,
       versionLine: isUnifiedGrokVersion,

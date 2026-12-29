@@ -350,7 +350,7 @@ export interface AcpRestriction {
    * never runs on a config it failed open on (ADR-0060, R3).
    */
   check?: { args: readonly string[] };
-  /** A build of the command these controls were never checked on, which the start refuses before the agent runs. */
+  /** A build of the command these controls are not shown to hold on, which the start refuses before the agent runs. */
   untestedBuild?: AcpUntestedBuild;
   /**
    * The restricted start registers Ordewell's tools alone, so the agent's

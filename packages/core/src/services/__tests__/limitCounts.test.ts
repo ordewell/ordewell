@@ -60,9 +60,9 @@ describe('what the limit counts of a recorded turn', () => {
     }
   });
 
-  it.each(['copilot-cli', 'grok-build'])('leaves what %s states as it is', (agent) => {
+  it.each([['copilot-cli', 5], ['grok-build', 5], ['grok-unified', 3]])('leaves what %s states as it is', (agent, more) => {
     const recorded = answers(agent);
-    expect(recorded.length).toBeGreaterThan(5);
+    expect(recorded.length).toBeGreaterThan(more);
     for (const { file, usage } of recorded) {
       const { inputTokens, outputTokens, cachedReadTokens, totalTokens } = usage;
       const record = recordOf(agent, usage);
@@ -85,7 +85,7 @@ describe('what the limit counts of a recorded turn', () => {
   });
 
   it('finds no recorded answer of another agent that states tokens', () => {
-    const known = ['antigravity-cli', 'gemini-cli', 'goose', 'copilot-cli', 'grok-build'];
+    const known = ['antigravity-cli', 'gemini-cli', 'goose', 'copilot-cli', 'grok-build', 'grok-unified'];
     expect(readdirSync(FIXTURES).filter((agent) => !known.includes(agent) && answers(agent).length > 0)).toEqual([]);
   });
 });

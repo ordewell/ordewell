@@ -257,9 +257,9 @@ function makeProcess(): FakeAgentProcess {
  * The fake process boundary both spawns below are built on: every write to a
  * process's stdin is handed to `onWrite` with the argv it was spawned under.
  */
-/** A short-lived check run before a runner starts, not its transport: Codex's sandbox probe, Kimi's doctor, Grok's version. */
+/** A short-lived check run before a runner starts, not its transport: Codex's sandbox probe, Kimi's doctor, Grok's and Cursor's version. */
 export const isProbe = (argv: readonly string[], command = ''): boolean =>
-  argv[0] === 'sandbox' || argv[0] === 'doctor' || (argv.length === 1 && argv[0] === '--version' && /(^|[\\/])grok(\.exe)?$/.test(command));
+  argv[0] === 'sandbox' || argv[0] === 'doctor' || (argv.length === 1 && argv[0] === '--version' && /(^|[\\/])(grok|cursor-agent)(\.exe)?$/.test(command));
 
 function spawner(onWrite: (written: string, proc: FakeAgentProcess, args: string[]) => void, options: FakeSpawnOptions): FakeSpawnResult {
   const processes: FakeAgentProcess[] = [];

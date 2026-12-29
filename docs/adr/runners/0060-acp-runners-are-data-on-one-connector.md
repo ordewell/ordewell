@@ -1606,6 +1606,38 @@ the README was read by a `read_file` the envelope allowed; in `planner` it
 planned through `list_runners`, `list_models` and `submit_plan` from outside
 the repository, and nobody was asked.
 
+## The unified Grok CLI
+
+The vendor replaced the Cursor CLI and the Grok CLI with one build, which
+installs as `grok` and, where the name is free, `cursor-agent`. Both names, and
+both `cursor-agent acp` and `grok agent --no-leader stdio`, reach the same ACP
+server, whose calls and requests are Grok's, not Cursor's. Checked against
+2.0.31 on macOS, under Ordewell's own adapters, with a custom model scripted on
+loopback and no account (`unifiedGrokLive.smoke.test.ts`, recordings in
+`packages/core/src/services/__tests__/fixtures/acp/grok-unified/`). A script
+makes every call whatever a model would choose, so it shows what the CLI does
+with a call. It shows nothing of a signed-in account: its models, its limits, or
+whether the vendor allows the use.
+
+**Writable tasks run** on both profiles. A write and a command ask, the answer is
+kept, and `task_complete` reaches Ordewell (`cursor-task`, `grok-task`). Cursor's
+profile reads Grok's name for Ordewell's tools beside Cursor's
+(`grokOrdewellTool`), or the task's own report would wait for a person; hands over
+a refusal's note (`refusalMeta`), or the CLI ends the turn on it (`cursor-deny`);
+and reads a turn's tokens where Grok puts them (`usage`), or no limit counts them.
+
+**No role is claimed (R3)**, and both profiles refuse the start
+(`untestedBuild`), by the file the command leads to or by its `--version`:
+
+- Cursor's restriction is not read. With its settings denying every read, write
+  and command, `touch` left a file in the workspace and a file was read outside
+  the start directory, with nobody asked (`cursor-restricted`).
+- Grok's agent profile is not applied: the CLI runs its sessions in a background
+  service, which the vendor's guide says skips a profile file, and offered 19
+  tools in place of four. The config's `deny` rules did refuse the write and the
+  command, but the switch to plan mode asked nobody (`grok-restricted`): the
+  adapter ended the session on it, where R3 wants every such switch refused.
+
 ## Kimi Code
 
 Checked against Kimi Code 2.8.1 (`kimi`, Moonshot's `kimi-code` package) and
@@ -2231,3 +2263,4 @@ route's shape.
 - 2026-12-28 — R3: a profile that plans says how its agent names a call of the user's own MCP servers, or why it reads none (`mcpTool`), and is refused at load otherwise. Until now only Antigravity CLI's did (2026-12-27), so a Copilot or Qwen Code planner's call was refused with nobody asked, some with the refusal of a shell or a write by the kind the agent guessed. Both now ask, shown live on Copilot CLI 1.0.129 and Qwen Code 0.26.6 with a scripted model on loopback (`mcp-other.jsonl`). A name that does not say for certain where the server ends is refused, never guessed from a title. Cursor's stay refused, its request not showing the arguments; Gemini CLI's policy denies them and Cline, goose, Grok Build, Kimi Code and DeepSeek Harness start a planner without them. A refused MCP call now says why in place of its kind's refusal, and a server named like Ordewell's own is refused on every agent.
 - 2026-12-28 — a profile declares what its agent says at a limit (`limits`, ADR-0018 U1); a turn Cursor refuses with "Upgrade your plan to continue" fails with those words.
 - 2026-12-28 — Copilot: a refused model is no sign-out (#940): on a plan with the automatic choice alone `auto` is listed by itself (`modelStart.automatic`), and only `-32000` reads signed out. The account's own list is asked first (`accountModels`).
+- 2026-12-29 — The vendor's unified Grok CLI (2.0.31) runs writable tasks under the Cursor and Grok Build profiles, and is refused for planners and read-only tasks on recordings that show neither restriction holding, where it was refused as untested. Cursor's profile reads Grok's names for Ordewell's tools and its tokens, and hands over a refusal's note.
