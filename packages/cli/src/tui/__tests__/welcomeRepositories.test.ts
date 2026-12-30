@@ -31,15 +31,14 @@ describe('the welcome repositories', () => {
     expect(plain).not.toMatch(/repositor|worktree|branch/i);
   });
 
-  it('name the uncommitted changes and the start-time decision a dirty tree waits on', () => {
+  it('name where something is uncommitted, and nothing else about it', () => {
     const out = flat(welcome({
       isolationPreview: preview('dirty', [on('api', 'main', { dirty: true }), on('web', 'main')], { shared: ['web'] }),
     }));
 
-    expect(out).toContain('api · on main (a1b2c3d) · uncommitted changes to tracked files');
-    expect(out).toContain('web · on main (a1b2c3d)');
-    expect(out).toContain('A run asks how to start; with the supervisor at Act it starts from your last commit');
-    expect(out).toContain('Shared live between tasks: web');
+    expect(out).toContain('Uncommitted changes in api.');
+    // The clean one, each commit and what is shared are the plan's own card's to say.
+    expect(out).not.toMatch(/web|a1b2c3d|Shared live/);
   });
 
   it('keep a long repository name and branch whole in a narrow pane, inside its width', () => {
@@ -52,7 +51,7 @@ describe('the welcome repositories', () => {
 
     for (const line of render(state)) expect(width(line)).toBeLessThanOrEqual(cols);
     expect(text(state).replace(/\s+/g, '')).toContain('services/an-extraordinarily-long-repository-name');
-    expect(flat(state)).toContain('You have uncommitted changes.');
+    expect(flat(state)).toContain('Uncommitted changes in');
   });
 
   it('stay inside a short terminal when there are many, and scroll back to what they are about', () => {
@@ -63,7 +62,7 @@ describe('the welcome repositories', () => {
     for (const line of render(state)) expect(width(line)).toBeLessThanOrEqual(32);
     const max = chatScrollMax(state);
     expect(max).toBeGreaterThan(0);
-    const reachable = Array.from({ length: max + 1 }, (_, scroll) => flat({ ...state, scroll })).some((frame) => frame.includes('You have uncommitted changes.'));
+    const reachable = Array.from({ length: max + 1 }, (_, scroll) => flat({ ...state, scroll })).some((frame) => frame.includes('Uncommitted changes in'));
     expect(reachable).toBe(true);
   });
 });

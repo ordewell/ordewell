@@ -101,6 +101,7 @@ export const FIRST_SCREEN = [
         status: 'dirty',
         repos: [{ path: '.', head: { kind: 'branch', branch: 'feat/runners_login', commit: '3a775192' }, dirty: true }],
         shared: ['vendor/wasm', 'bench/live/screenshots'],
+        code: true,
       },
     },
   },
@@ -109,7 +110,7 @@ export const FIRST_SCREEN = [
 /** The same screen with autorun off, which has no note. */
 export const FIRST_SCREEN_AUTORUN_OFF = { post: { type: 'setRunSettings', ...FIRST_SCREEN_RUN, run: { ...FIRST_SCREEN_RUN.run, autorun: false } } };
 
-/** A group of repositories with long paths and a long branch, for the card's wrapping. */
+/** A group of repositories with long paths and a long branch, for the note's wrapping. */
 export const FIRST_SCREEN_LONG_PATHS = {
   post: {
     type: 'isolationPreview',

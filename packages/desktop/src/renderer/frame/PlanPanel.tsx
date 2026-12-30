@@ -78,7 +78,7 @@ export function PlanPanel({ drawer = false, hidden = false }: { drawer?: boolean
       <PlanFilterContext.Provider value={filter}>
         <div className="frame-plan-body" ref={body}>
           {views.length === 0
-            ? <EmptyState icon={PlanGlyph} title="No plan yet." body="Describe a goal to the planner." />
+            ? <EmptyState icon={PlanGlyph} title="No plan yet." />
             : views.map((view) => <div key={view.id} className="frame-plan-view">{view.render()}</div>)}
         </div>
       </PlanFilterContext.Provider>

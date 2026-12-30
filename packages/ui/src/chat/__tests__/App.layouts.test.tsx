@@ -202,7 +202,7 @@ describe('App — the desktop plan panel (docs/desktop/design.md, W4)', () => {
 
   it('says there is no plan yet in the design’s words', () => {
     mount('plan');
-    expect(screen.getByText('No plan yet. Describe a goal to the planner.')).toBeTruthy();
+    expect(screen.getByText('No plan yet.')).toBeTruthy();
   });
 
   it('does not ask for a goal while the planner works on the one just sent', () => {

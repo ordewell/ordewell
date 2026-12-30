@@ -2579,11 +2579,11 @@ before any run: each repo's path, branch (or detached short commit, or no
 commits yet) and whether its tracked files are dirty, with a status — `ready`,
 `dirty`, `disabled`, `git-missing`, `no-commits`, `no-repo` or `failed` — that
 agrees with `isActive` for the same workspace, and whether the folder is empty or
-holds code, which picks the example goals. A first screen shows it only while it
-is `dirty`; a plan's own card shows it always; `failed` means git could not be
+holds code, which picks the example goals. A first screen says it only while it
+is `dirty`, in one line (`uncommittedNotice`); a plan's own card shows it always; `failed` means git could not be
 read and says nothing about whether a repository exists. It uses the same
 discovery as `startRun`, starts no run and writes nothing; `describeIsolationPreview`
-holds the words every surface shares. Only `isActive` at run start is
+holds the words every surface's plan shares. Only `isActive` at run start is
 authoritative: the base branch a run forks from is read again then.
 *Avoid:* "scan" for it — that is the discovery it shares with execution.
 

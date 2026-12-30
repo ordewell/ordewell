@@ -1422,7 +1422,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
         {childChoiceList}
         {plan && plan.tasks.length > 0
           ? renderPlanBody()
-          : <p className="plan-list-empty">{plannerBusy ? 'The planner is drafting the plan.' : 'No plan yet. Describe a goal to the planner.'}</p>}
+          : <p className="plan-list-empty">{plannerBusy ? 'The planner is drafting the plan.' : 'No plan yet.'}</p>}
       </div>
       </OpenPatchContext.Provider>
       </DelegationOfferedContext.Provider>
@@ -1733,6 +1733,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
 
         {emptyStateShown && !touch && (
           <EmptyState
+            typing={!composerEmpty}
             last={{ goal: host.lastGoal, onOpen: handleOpenSession }}
             onLoadSession={handleLoadSession}
             planner={noAgentReady ? undefined : plannerLine}
@@ -1740,7 +1741,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
             autonomous={host.runSettings?.autonomous}
             signedOut={noAgentReady ? signedOutPlanners : signedOutPlanners.filter((row) => row.runner === planner.runner)}
             signInFirst={noAgentReady}
-            examples={noAgentReady ? undefined : { goals: exampleGoalsFor(host.isolationPreview), onChoose: chooseGoal, hidden: !composerEmpty }}
+            examples={noAgentReady ? undefined : { goals: exampleGoalsFor(host.isolationPreview), onChoose: chooseGoal }}
+            supervisorLevel={host.runSettings?.run.supervisorLevel}
             isolationPreview={host.isolationPreview}
           />
         )}

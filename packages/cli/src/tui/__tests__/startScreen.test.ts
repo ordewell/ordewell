@@ -21,23 +21,41 @@ const text = (state: TuiState): string => frame(state).join('\n');
 const key = (name: string, char?: string): Action => ({ type: 'key', key: { name, ...(char ? { char } : {}) } });
 const typed = (state: TuiState, words: string): TuiState => [...words].reduce((next, char) => reduce(next, key('char', char)).state, state);
 const loaded = (last: LastGoal | null): Action => ({ type: 'lastGoalLoaded', last });
-const TRY = 'Or try one: Tab fills it in.';
-const FIRST = 'Review this project and list the five riskiest places. Change no files.';
+const TRY = 'For example · Tab fills one in';
+const FIRST = "List this project's five riskiest places. Change nothing.";
 
 describe('the start screen before any run', () => {
-  it('is the question, who plans, the folder and goals to try, over the invitation to describe one', () => {
+  it('is the question, who plans, goals to try and the folder, over the invitation to describe one', () => {
     const lines = frame(launched()).filter(Boolean);
     expect(lines.slice(lines.indexOf('What would you like to build?'))).toEqual([
       'What would you like to build?',
       'Planner: Claude Code · agent default',
-      expect.stringMatching(/^\/work\/api · v/),
       TRY,
       `  ${FIRST}`,
       '  Add tests for the part of this project that has the fewest',
       '  Bring the README up to date with what the code does',
+      expect.stringMatching(/^\/work\/api · v/),
       '❯   Describe what you want to build, or type / for commands',
       '/help · tab example · ctrl-c quit',
     ]);
+  });
+});
+
+describe('what the start screen says to know', () => {
+  const act = { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'act' as const, autorun: true };
+
+  it('comes below the goals to try, in the words every surface shares', () => {
+    const lines = frame(launched({ isolationPreview: DIRTY, runSettings: act, autonomous: true }));
+    const at = (words: string): number => lines.findIndex((line) => line.includes(words));
+    const warned = at('Autorun and Full autonomy are on: plans start and agents work without asking. Change in /settings.');
+    expect(warned).toBeGreaterThan(at('Bring the README'));
+    expect(at('Uncommitted changes on main. A run starts from your last commit, without them.')).toBeGreaterThan(warned);
+  });
+
+  it('follows the supervisor\'s level, and is quiet about a clean folder', () => {
+    expect(text(launched({ isolationPreview: DIRTY }))).toContain('Uncommitted changes on main. A run asks how to start.');
+    expect(text(launched({ isolationPreview: DIRTY, runSettingsKnown: false }))).not.toContain('A run ');
+    expect(text(launched())).not.toMatch(/Uncommitted|Autorun|autonomy/);
   });
 });
 
@@ -107,9 +125,8 @@ describe('the start screen for someone who comes back', () => {
     const before = reduce(launched(), loaded(LAST)).state;
     const after = typed(before, 'fix');
     const at = (state: TuiState, words: string): number => frame(state).findIndex((line) => line.includes(words));
-    for (const words of ['What would you like', 'Planner: Claude Code', 'Last: Add rate', '/work/api', '/help']) expect(at(after, words)).toBe(at(before, words));
+    for (const words of ['What would you like', 'Planner: Claude Code', 'Last: Add rate', '/work/api', FIRST, 'Bring the README', '/help']) expect(at(after, words)).toBe(at(before, words));
     expect(text(after)).not.toContain('Enter to open');
-    expect(text(after)).not.toContain(TRY);
     expect(reduce(after, key('enter')).effects).toEqual([{ type: 'startConversation', goal: 'fix' }]);
   });
 
@@ -142,7 +159,7 @@ describe('the start screen for someone who comes back', () => {
     const { state } = reduce(launched({ cols, rows, isolationPreview: DIRTY }), loaded(LAST));
     const flat = text(state).replace(/\s+/g, ' ');
     expect(flat).toContain('Enter to open');
-    expect(flat).toContain('uncommitted changes to tracked files');
+    expect(flat).toContain('Uncommitted changes on main.');
   });
 
   it('strips what a goal could draw with', () => {
@@ -181,10 +198,13 @@ describe('the start screen\'s example goals', () => {
     expect(reduce(one.state, key('enter')).effects).toEqual([{ type: 'startConversation', goal: FIRST }]);
   });
 
-  it('goes once the user types or changes one, and Tab then leaves their words alone', () => {
-    expect(text(typed(launched(), 'x'))).not.toContain(TRY);
+  it('stays while the user types, without the key that then leaves their words alone', () => {
+    const typing = text(typed(launched(), 'x'));
+    expect(typing).toContain(FIRST);
+    expect(typing).toContain('For example');
+    expect(typing).not.toContain('Tab fills');
     const changed = typed(reduce(launched(), key('tab')).state, '!');
-    expect(text(changed)).not.toContain(TRY);
+    expect(text(changed)).not.toContain('Tab fills');
     expect(reduce(changed, key('tab')).state.editor.text).toBe(`${FIRST}!`);
   });
 
@@ -197,12 +217,13 @@ describe('the start screen\'s example goals', () => {
     expect(text(launched({ runners: [] }))).not.toContain(TRY);
   });
 
-  it('moves nothing already on the screen when the goals arrive', () => {
+  it('moves nothing above them when the goals arrive', () => {
     for (let rows = 10; rows <= 50; rows += 1) {
       // A session on its way has the same welcome and offers no goals.
       const without = frame(launched({ rows, sessionId: 'session-1' })).slice(0, -3);
       const goals = frame(launched({ rows })).slice(0, -3);
-      without.forEach((line, i) => { if (line) expect(goals[i]).toBe(line); });
+      const planner = without.findIndex((line) => line.startsWith('Planner:'));
+      if (planner >= 0) expect(goals.slice(0, planner + 1)).toEqual(without.slice(0, planner + 1));
     }
   });
 

@@ -1,16 +1,17 @@
 import React from 'react';
-import type { IsolationPreview, LastGoal } from '@ordewell/core';
-import IsolationNotice from './IsolationNotice';
+import type { IsolationPreview, LastGoal, SupervisorLevel } from '@ordewell/core';
+import { EXAMPLES_LEAD, uncommittedNotice } from '@ordewell/core/plan-utils';
 import LastGoalRow from './LastGoalRow';
-import { AutorunWarning, FullAutonomyWarning } from './PlanApprovalNote';
+import { UnaskedWarning } from './PlanApprovalNote';
 import PlannerLoginAction from './PlannerLogin';
 import { CopyCommandButton } from '../../design/agentReady';
+import { useHeldPlace } from '../heldPlace';
 
 export interface SignedOutPlannerRow {
   /** The runner whose login the row's action runs; also the key of its pending and failure state. */
   runner: string;
   label: string;
-  /** The agent's way in, worded by core's one sign-in hint (ADR-0052); absent, the row says only that it is signed out. */
+  /** The agent's way in, worded by core's one sign-in hint (ADR-0052), for a row with no `onLogIn`; absent, the row says only that it is signed out. */
   hint?: string;
   onLogIn?: () => void;
   /** The login is the agent's setup for a key Ordewell reads, not a sign-in, and is named so. */
@@ -22,6 +23,8 @@ export interface SignedOutPlannerRow {
 }
 
 interface EmptyStateProps {
+  /** Something is in the composer: nothing on the page may move until it is empty again. */
+  typing?: boolean;
   /** The session of this folder changed last; `goal` is null while it is read and where there is none. */
   last?: { goal: LastGoal | null; onOpen: (sessionId: string) => void };
   onLoadSession?: () => void;
@@ -41,17 +44,24 @@ interface EmptyStateProps {
   signInFirst?: boolean;
   /** What the host found in the folder. Only uncommitted changes are said here; the plan's own card says the rest. */
   isolationPreview?: IsolationPreview | null;
-  /** Goals to try, each of which only fills the composer. `hidden` once the user writes a goal of their own. */
-  examples?: { goals: readonly string[]; onChoose: (goal: string) => void; hidden: boolean };
+  /** Decides what a run does about those changes; absent until the host has sent the settings. */
+  supervisorLevel?: SupervisorLevel;
+  /** Goals to try, each of which only fills the composer. They stay while the user types. */
+  examples?: { goals: readonly string[]; onChoose: (goal: string) => void };
 }
 
-/** The hint past the agent's name, which the row sets apart; the hint always opens with it. */
+/**
+ * What the row says past the agent's name, which it sets apart; the hint always
+ * opens with it. Beside a button that is the way in, only what is wrong.
+ */
 function afterLabel(row: SignedOutPlannerRow): string {
-  const said = row.hint ?? `${row.label} is not signed in.`;
+  const said = (row.onLogIn ? undefined : row.hint) ?? `${row.label} is not signed in.`;
   return said.startsWith(row.label) ? said.slice(row.label.length) : ` ${said}`;
 }
 
-export default function EmptyState({ last, onLoadSession, planner, autorun, autonomous, signedOut, signInFirst, isolationPreview, examples }: EmptyStateProps) {
+export default function EmptyState({ typing = false, last, onLoadSession, planner, autorun, autonomous, signedOut, signInFirst, isolationPreview, supervisorLevel, examples }: EmptyStateProps) {
+  const { short, ...place } = useHeldPlace(typing);
+  const uncommitted = uncommittedNotice(isolationPreview, supervisorLevel);
   const signIns = signedOut && signedOut.length > 0 && (
     <div className="planner-auth-rows" role="status" aria-live="polite">
       {signedOut.map((row) => (
@@ -64,7 +74,7 @@ export default function EmptyState({ last, onLoadSession, planner, autorun, auto
             {row.failure
               ? <span className="planner-auth-failure" title={row.failure}>{row.failure}</span>
               : (
-                <span className="planner-auth-warning-text">
+                <span className="planner-auth-warning-text" title={row.onLogIn && row.hint}>
                   <span className="planner-auth-warning-agent">{row.label}</span>
                   {afterLabel(row)}
                 </span>
@@ -86,7 +96,7 @@ export default function EmptyState({ last, onLoadSession, planner, autorun, auto
     </div>
   );
   return (
-    <div className="empty-state">
+    <div className={`empty-state${short ? ' short' : ''}`} {...place}>
       <div className="empty-state-logo">
         <svg width="55" height="55" viewBox="0 0 512 512" fill="none">
           <path stroke="currentColor" strokeWidth="26" strokeLinecap="round" strokeLinejoin="round" d="M72 142C190 142 232 256 336 256" />
@@ -133,21 +143,23 @@ export default function EmptyState({ last, onLoadSession, planner, autorun, auto
         <h2>What would you like to build?</h2>
         {planner && <p className="empty-state-planner">Planner: {planner}</p>}
       </div>
-      {last?.goal && <LastGoalRow last={last.goal} onOpen={last.onOpen} />}
       {signInFirst && signIns}
-      {autorun && <AutorunWarning />}
-      {autonomous && <FullAutonomyWarning />}
-      {isolationPreview?.status === 'dirty' && <IsolationNotice preview={isolationPreview} />}
-      {/* Hidden, not removed: the screen is centred, so a list that went would move it under someone typing. */}
       {examples && examples.goals.length > 0 && (
-        <div className={`empty-state-examples${examples.hidden ? ' hidden' : ''}`} role="group" aria-label="Example goals">
-          <p className="empty-state-examples-lead">Or edit an example</p>
+        <div className="empty-state-examples" role="group" aria-label="Example goals">
+          <p className="empty-state-examples-lead">{EXAMPLES_LEAD}</p>
           {examples.goals.map((goal) => (
             <button type="button" className="empty-state-example" key={goal} onClick={() => examples.onChoose(goal)}>{goal}</button>
           ))}
         </div>
       )}
       {!signInFirst && signIns}
+      <UnaskedWarning autorun={autorun} autonomous={autonomous} />
+      {uncommitted && (
+        <div className="plan-approval-note" data-note="uncommitted">
+          <p className="plan-approval-text">{uncommitted}</p>
+        </div>
+      )}
+      {last?.goal && <LastGoalRow last={last.goal} onOpen={last.onOpen} />}
       {onLoadSession && last?.goal && (
         <button className="load-session-btn" onClick={onLoadSession}>
           Load Previous Session

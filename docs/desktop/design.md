@@ -2612,7 +2612,7 @@ are permanent, so findings can cite them.
   side padding. A chat with messages (the planner's, a task's) uses its tab's
   full width at every size, with side padding from the spacing scale; a code
   block or a table scrolls inside its message. The empty first screen keeps its
-  centred column.
+  centred column, and nothing on it moves while a goal is typed.
 
 **Title bar**
 

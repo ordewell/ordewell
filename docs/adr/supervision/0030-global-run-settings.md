@@ -262,7 +262,8 @@ shown, as the first-run feedback notice is (ADR-0075).
 
 They are in `/settings` and the chat's Settings. The first screen says two of
 them, and only while they are on: autorun, since a plan then starts unasked, and
-Full, since agents then ask for no permission. A
+Full, since agents then ask for no permission. One sentence says both when both
+are on (`unaskedNotice`), below the goals to try. A
 status badge shows the values from the first message on, Act and autorun as a
 warning, and during a run shows the run's level
 where it differs from the session's one: `Act → Watch` once the wake-up-rate
@@ -724,3 +725,4 @@ the daemon reads it from there at generation.
 - 2026-12-29: delegation is on by default at 200 million tokens for each main subplanner; a saved 0 stays off, and its row no longer warns (ADR-0055 D21, D22).
 - 2026-12-29: the first screen no longer lists the run settings; it warns while autorun or Full is on.
 - 2026-12-29: Desktop, VS Code and the phone page name the Planned-with line in the first merge's confirmation too; the shared hook was there and no host filled it. A merge asked for with no confirmation names it beside the merge.
+- 2026-12-30: the first screen warns of autorun and Full in one sentence, below the goals to try, in core's words on every surface (`firstScreenText`).
