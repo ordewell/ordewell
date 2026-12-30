@@ -90,6 +90,13 @@ export function changedPaths(status: CheckoutStatus): string[] {
   return [...new Set([...status.staged.map((file) => file.path), ...status.changes.map((file) => file.path), ...status.conflicted.map((file) => file.path)])].sort();
 }
 
+/** Which of `paths` were shown as deleted and are there again: discarding one was to bring it back, and would now write over it. */
+export function backSince(paths: readonly string[], shown: CheckoutStatus, now: CheckoutStatus): string[] {
+  const gone = (status: CheckoutStatus, path: string) => status.changes.some((file) => file.path === path && file.status === 'D');
+  const changed = new Set(changedPaths(now));
+  return paths.filter((path) => gone(shown, path) && changed.has(path) && !gone(now, path));
+}
+
 export function pathsToStage(status: CheckoutStatus): string[] {
   return [...new Set([...status.changes.map((file) => file.path), ...status.conflicted.map((file) => file.path)])].sort();
 }

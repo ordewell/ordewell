@@ -10,6 +10,7 @@ import { createTask, type LegacyPlanState } from '../../models/Task';
 import { saveSession } from '../../utils/sessionStore';
 import { createWorktreeIsolation } from '../GitWorktreeIsolation';
 import type { LandingRun } from '../landingInterlock';
+import { defaultExecFile, type GitExecFn } from '../gitExec';
 import { createUserGit, type UserGitDeps } from '../userGitActions';
 import { createWorkspaceReader } from '../workspaceReader';
 
@@ -771,6 +772,25 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
         expect(git(sub, 'show', 'HEAD:f.txt')).toBe('2\n');
       });
 
+      /** Git, on a system that takes no command line longer than Windows does. */
+      const shortLines: GitExecFn = async (file, args, opts) => {
+        if (args.join(' ').length > 32_000) throw Object.assign(new Error('spawn E2BIG'), { code: 'E2BIG' });
+        return defaultExecFile(file, args, opts);
+      };
+
+      // Bug: the new file was deleted, then the names of the others did not fit in one command and they stayed.
+      it('discards more files than one command line can name', async () => {
+        const many = Array.from({ length: 300 }, (_, i) => `${'n'.repeat(120)}${i}.txt`);
+        write(workspace, Object.fromEntries(many.map((file) => [file, 'x\n'])));
+        git(workspace, 'add', '-A');
+        git(workspace, 'commit', '-q', '-m', 'many');
+        write(workspace, { ...Object.fromEntries(many.map((file) => [file, 'y\n'])), 'added.txt': 'n\n' });
+        git(workspace, 'add', 'added.txt');
+        const files = ['added.txt', ...many];
+        await createUserGit({ ...deps(), exec: shortLines }).discard(at(), { paths: files, confirm: { files } });
+        expect(porcelain(workspace)).toEqual([]);
+      });
+
       it('discards what is staged and what is marked with `git add -N` before the first commit', async () => {
         const fresh = path.join(tmp, 'fresh');
         fs.mkdirSync(fresh);
@@ -1164,6 +1184,21 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
         expect([text('b.txt'), text('sub/f.txt')]).toEqual(['B\n', '1\n']);
       });
 
+      // Bug: git made the stash, failed on the ignored file, and left the changes in place and staged.
+      it('refuses an ignored file in place of the folder of a deleted one', async () => {
+        write(workspace, { 'dist/x.txt': 'x\n' });
+        git(workspace, 'add', '-A');
+        git(workspace, 'commit', '-q', '-m', 'dist');
+        fs.writeFileSync(path.join(workspace, '.git', 'info', 'exclude'), 'dist\n');
+        fs.rmSync(path.join(workspace, 'dist'), { recursive: true });
+        write(workspace, { dist: 'mine\n', 'a.txt': 'A\n' });
+        const before = porcelain(workspace);
+        await expect(userGit().stash(at(), {})).rejects.toMatchObject({ code: 'refused', message: expect.stringMatching(/^Nothing was stashed: "dist" /) });
+        expect(porcelain(workspace)).toEqual(before);
+        expect(text('dist')).toBe('mine\n');
+        expect(git(workspace, 'stash', 'list')).toBe('');
+      });
+
       // Bug: git made the stash, then failed and left everything in place, and each try left another stash.
       it.skipIf(!ignoresCase)('refuses a rename to other letters', async () => {
         git(workspace, 'mv', 'b.txt', 'B.txt');
@@ -1229,6 +1264,61 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
         const { stash } = await userGit().stash(at(), {});
         write(workspace, { 'm.txt': 'other\n' });
         await refuses(stash!.sha, 'm.txt');
+      });
+
+      // Bug: git takes an ignored file for one nobody wants, and the stash's was written over it.
+      it.each(['a staged new file', 'a file taken out of git since', 'a folder'])('refuses where an ignored file is in the way of %s', async (what) => {
+        const [file, mine] = what === 'a folder' ? ['n.txt', 'n.txt/keep.txt'] : what === 'a staged new file' ? ['n.txt', 'n.txt'] : ['b.txt', 'b.txt'];
+        write(workspace, { 'a.txt': 'A\n', [file]: 'stashed\n' });
+        git(workspace, 'add', '-A');
+        const { stash } = await userGit().stash(at(), {});
+        if (file === 'b.txt') { git(workspace, 'rm', '-q', '--cached', file); git(workspace, 'commit', '-q', '-m', 'untrack'); }
+        fs.writeFileSync(path.join(workspace, '.git', 'info', 'exclude'), `${file}\n`);
+        write(workspace, { [mine]: 'mine\n' });
+        await refuses(stash!.sha, mine);
+        expect([text(mine), text('a.txt')]).toEqual(['mine\n', 'a\n']);
+      });
+
+      // Bug: git refused the edited file under its new name and brought the new one back all the same.
+      it('refuses where a file of the stash was renamed and edited since, with a new file in it', async () => {
+        const lines = 'one\ntwo\nthree\nfour\nfive\n';
+        write(workspace, { 'b.txt': lines });
+        git(workspace, 'commit', '-q', '-am', 'lines');
+        write(workspace, { 'b.txt': `${lines}six\n`, 'n.txt': 'mine\n' });
+        const { stash } = await userGit().stash(at(), {});
+        git(workspace, 'mv', 'b.txt', 'c.txt');
+        git(workspace, 'commit', '-q', '-m', 'renamed');
+        write(workspace, { 'c.txt': 'later\n' });
+        await refuses(stash!.sha, 'c.txt');
+        expect(text('c.txt')).toBe('later\n');
+      });
+
+      it('gives back some of the files beside another that is staged and edited still', async () => {
+        write(workspace, { 'a.txt': 'staged\n', 'n.txt': 'mine\n' });
+        git(workspace, 'add', 'a.txt');
+        write(workspace, { 'a.txt': 'edited\n' });
+        const { stash } = await userGit().stash(at(), { paths: ['n.txt'] });
+        await userGit().stashPop(at(), { stash: stash!.sha });
+        expect(porcelain(workspace)).toEqual(['?? n.txt', 'MM a.txt'].sort());
+        expect([text('a.txt'), text('n.txt')]).toEqual(['edited\n', 'mine\n']);
+      });
+
+      // Bug: the stash was found by its place in the list, where the other one stood by then.
+      it('gives back the stash asked for when another window stashes meanwhile', async () => {
+        write(workspace, { 'b.txt': 'mine\n' });
+        const { stash } = await userGit().stash(at(), {});
+        let other = '';
+        const exec: GitExecFn = async (file, args, opts) => {
+          if (other === '' && args[0] === 'diff') {
+            write(workspace, { 'a.txt': 'other\n' });
+            git(workspace, 'stash', 'push', '-q');
+            other = git(workspace, 'rev-parse', 'stash@{0}').trim();
+          }
+          return defaultExecFile(file, args, opts);
+        };
+        await createUserGit({ ...deps(), exec }).stashPop(at(), { stash: stash!.sha });
+        expect([text('a.txt'), text('b.txt')]).toEqual(['a\n', 'mine\n']);
+        expect(git(workspace, 'stash', 'list', '--format=%H').trim()).toBe(other);
       });
 
       it('gives back a new file in place of a folder', async () => {

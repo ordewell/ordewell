@@ -187,7 +187,8 @@ A refusal is one of `landing_branch_held`, `confirm_stale`, `stale`,
 top by position: it names the stash it made, and pop and drop take that name, so
 a stash that has moved is refused `stale` rather than taking another's changes.
 A stash git could not give back whole, and a pop that would bring back only some
-of it, are `refused` before anything moves; a pop that fails names the stash that
+of it or write over a file git does not track, ignored ones too, are `refused`
+before anything moves; a pop that fails names the stash that
 still holds the edits.
 
 ## Testing decisions

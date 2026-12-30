@@ -16,8 +16,8 @@ import {
 } from './checkoutData';
 import { onCheckoutChange, notifyCheckoutChange } from './checkoutEvents';
 import {
-  canAmend, changedPaths, checkoutRepoLabel, liveLandingBranch, pathsToStage,
-  type CheckoutFile, type RepoCheckout,
+  backSince, canAmend, changedPaths, checkoutRepoLabel, liveLandingBranch, pathsToStage,
+  type CheckoutFile, type CheckoutStatus, type RepoCheckout,
 } from './checkoutModel';
 import { checkoutDiffTabId, checkoutDiffTitle } from './checkoutTabs';
 import { fetchRepo, popStash, pullBranch, pushBranch, stashChanges, type GitContext } from '../git/gitActions';
@@ -214,24 +214,38 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
   const discard = (paths: string[]): void => {
     void (async () => {
       let shown = paths;
+      let seen = status;
+      const askAgain = async (fresh: CheckoutStatus | undefined): Promise<boolean> => {
+        await onRefresh();
+        const still = fresh ? changedPaths(fresh).filter((path) => paths.includes(path)) : [];
+        if (still.length === 0) { api.announce('Nothing is left to discard.'); return false; }
+        shown = still;
+        seen = fresh ?? null;
+        return true;
+      };
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const answer = await askInWindow(discardChangesConfirmation(shown));
         if (answer !== 'discard') return;
         setBusy('discard');
         setProblem(undefined);
         try {
+          if (seen?.changes.some((file) => file.status === 'D' && shown.includes(file.path))) {
+            const now = await readStatus(api.workspace, repo.info.repo);
+            const [back] = backSince(shown, seen, now);
+            if (back !== undefined) {
+              if (attempt === 0 && await askAgain(now)) continue;
+              if (attempt > 0) setProblem(`Nothing was discarded: "${back}" was deleted when you were asked, and is there again.`);
+              return;
+            }
+          }
           await discardPaths(api.workspace, repo.info.repo, shown);
           api.announce('Discarded.');
           notifyCheckoutChange();
           return;
         } catch (error) {
           if (error instanceof DaemonRefusal && error.code === 'confirm_stale' && attempt === 0) {
-            await onRefresh();
-            const fresh = await readStatus(api.workspace, repo.info.repo).catch(() => undefined);
-            const still = fresh ? changedPaths(fresh).filter((path) => paths.includes(path)) : [];
-            if (still.length === 0) { api.announce('Nothing is left to discard.'); return; }
-            shown = still;
-            continue;
+            if (await askAgain(await readStatus(api.workspace, repo.info.repo).catch(() => undefined))) continue;
+            return;
           }
           setProblem(describeGitError(error));
           return;

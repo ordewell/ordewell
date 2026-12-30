@@ -56,6 +56,9 @@ const SUBMODULE = '160000';
 /** Back to HEAD. The edits in a submodule are not shown, so `submodule.recurse` must not check it out over them. */
 const TO_HEAD = ['restore', '--no-recurse-submodules', '--source=HEAD', '--staged', '--worktree', '--'];
 
+/** What one git command is given in file names: Windows takes no command line above 32767 characters. */
+const MAX_NAMES = 24_000;
+
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 const ORDEWELL_BRANCH = /^ordewell(-preserved)?\//;
 const WORKTREES = `${path.sep}.ordewell${path.sep}worktrees${path.sep}`;
@@ -80,6 +83,22 @@ function refName(name: string, what: string): string {
 
 function list(files: readonly string[]): string {
   return files.length <= 3 ? files.join(', ') : `${files.slice(0, 3).join(', ')} and ${files.length - 3} more`;
+}
+
+/** `files` in runs short enough for one command line each. */
+function batches(files: readonly string[]): string[][] {
+  const runs: string[][] = [];
+  let length = Infinity;
+  for (const file of files) {
+    const size = Buffer.byteLength(literal(file)) + 3;
+    if (length + size > MAX_NAMES) {
+      runs.push([]);
+      length = 0;
+    }
+    runs[runs.length - 1].push(file);
+    length += size;
+  }
+  return runs;
 }
 
 /** Whether nothing stands where git would write `file`: at its name, or in place of a folder above it. Links are not followed, as git replaces the link itself. */
@@ -232,6 +251,13 @@ export function createUserGit(deps: UserGitDeps) {
     return result;
   }
 
+  /** `args` on `files`, however many. */
+  async function runOn(cwd: string, args: readonly string[], files: readonly string[]): Promise<string> {
+    let out = '';
+    for (const some of batches(files)) out += (await run(cwd, [...args, ...some.map(literal)])).stdout;
+    return out;
+  }
+
   async function maybe(cwd: string, args: string[]): Promise<string | null> {
     const result = await tryGit(invoker, cwd, args);
     return result.ok ? result.stdout.trim() : null;
@@ -320,8 +346,7 @@ export function createUserGit(deps: UserGitDeps) {
 
   /** What HEAD holds at each of `files`; one it lacks is left out. */
   async function inHead(checkout: CheckoutScope, files: readonly string[]): Promise<Map<string, { mode: string; sha: string }>> {
-    if (files.length === 0) return new Map();
-    const entries = (await run(checkout.root, ['ls-tree', '-z', 'HEAD', '--', ...files.map(literal)])).stdout.split('\0').filter(Boolean);
+    const entries = (await runOn(checkout.root, ['ls-tree', '-z', 'HEAD', '--'], files)).split('\0').filter(Boolean);
     return new Map(entries.map((entry) => {
       const [mode, , sha] = entry.slice(0, entry.indexOf('\t')).split(' ');
       return [entry.slice(entry.indexOf('\t') + 1), { mode, sha }];
@@ -456,6 +481,13 @@ export function createUserGit(deps: UserGitDeps) {
       const file = folders.find((f) => !submodules.has(f));
       if (file !== undefined) refused(`Nothing was stashed: "${file}" was a file and is a folder now, which git cannot bring back from a stash. Commit your changes instead.`);
     }
+    const leaving = new Set(files.map(folded));
+    for (const file of files) {
+      if (standsAs(root, file) !== undefined) continue;
+      for (const found of inTheWay(root, file, false)) {
+        if (!leaving.has(folded(found))) refused(`Nothing was stashed: "${found}" is where "${file}" would go back, and is not among the changes to stash. Move it away first.`);
+      }
+    }
     for (const [from, to] of renames) {
       if (folded(from) === folded(to) && twins(root, from, to)) refused(`Nothing was stashed: "${from}" is now "${to}", and git cannot stash a rename that only changes letter case on this disk. Commit your changes instead.`);
     }
@@ -466,26 +498,32 @@ export function createUserGit(deps: UserGitDeps) {
   const keptIn = (ref: string, sha: string) => `Your stashed edits are safe: they are kept in ${ref} (${sha.slice(0, 12)}).`;
 
   /**
-   * Refuses a pop that would bring back only some of the stash. Git checks the tracked files before it touches one, but brings the
-   * new files back all the same where it refused those, and only up to the first with something in its place.
+   * Refuses a pop that would bring back only some of the stash, or write over a file git does not track. Git checks the tracked files
+   * before it touches one, but brings the new files back all the same where it refused those, and only up to the first with something in
+   * its place. And it takes a file it ignores for one nobody wants, and writes over it.
    */
   async function mayPop(checkout: CheckoutScope, sha: string, kept: string): Promise<void> {
     const top = await topOf(checkout);
     const names = async (...args: string[]): Promise<string[]> => (await run(top, args)).stdout.split('\0').filter(Boolean);
     const differ = (...args: string[]) => names('diff', '--no-ext-diff', '--no-renames', '--ignore-submodules', '--name-only', '-z', ...args);
-    const touched = await differ(`${sha}^1`, sha);
+    // A stash of some files holds what was staged of the others too: what is staged so still is left as it is.
+    const unlike = new Set(await differ('--cached', sha));
+    const touched = (await differ(`${sha}^1`, sha)).filter((f) => unlike.has(f));
     const fresh = (await maybe(top, ['rev-parse', '--verify', '-q', `${sha}^3`])) === null ? [] : await names('ls-tree', '-r', '--name-only', '-z', `${sha}^3`);
     if (fresh.length > 0) {
       const touching = new Set(touched);
+      // The edits to a file renamed since go to its new name.
+      const moved = await names('diff', '--no-ext-diff', '--cached', '--find-renames', '--diff-filter=R', '--name-status', '-z', `${sha}^1`);
+      for (let i = 0; i < moved.length; i += 3) if (touching.has(moved[i + 1])) touching.add(moved[i + 2]);
       const edited = (await differ()).find((f) => touching.has(f));
       if (edited !== undefined) refused(`Nothing was brought back: "${edited}" has been edited since. Commit or discard those edits first. ${kept}`);
-      const leaving = new Set(await differ('--diff-filter=D', `${sha}^1`, sha));
-      const added = await differ('--diff-filter=A', `${sha}^1`, sha);
-      const tracked = new Set(added.length > 0 ? await names('ls-files', '-z', '--', ...added.map(literal)) : []);
-      for (const file of [...fresh, ...added.filter((f) => !tracked.has(f))]) {
-        const found = blocking(top, file, leaving);
-        if (found !== undefined) refused(`Nothing was brought back: "${found}" is where ${found === file ? 'a file of the stash' : `"${file}"`} would go. Move it away first. ${kept}`);
-      }
+    }
+    const untracked = new Set(await differ('--cached', '--diff-filter=D', sha));
+    const tracked = new Set(await differ('--cached', '--diff-filter=A', sha));
+    const leaving = new Set((await differ('--diff-filter=D', `${sha}^1`, sha)).filter((f) => tracked.has(f)));
+    for (const file of [...fresh, ...touched.filter((f) => untracked.has(f))]) {
+      const found = blocking(top, file, leaving);
+      if (found !== undefined) refused(`Nothing was brought back: "${found}" is where ${found === file ? 'a file of the stash' : `"${file}"`} would go. Move it away first. ${kept}`);
     }
     writableAll(top, [...touched, ...fresh], 'Nothing was brought back', ` ${kept}`);
   }
@@ -652,15 +690,15 @@ export function createUserGit(deps: UserGitDeps) {
       // Put back under its committed name, the one file two rows named is not a new one to remove any more.
       const spellings = new Map(tracked.map((f) => [folded(f), f]));
       const loose = now.filter((f) => isNew(f) && !replaced.has(f) && !twins(checkout.root, f, spellings.get(folded(f)) ?? ''));
-      if (missing.length > 0) await run(checkout.root, ['rm', '--cached', '-f', '-q', '--', ...missing.map(literal)]);
+      await runOn(checkout.root, ['rm', '--cached', '-f', '-q', '--'], missing);
       for (const file of spare) fs.rmSync(path.join(checkout.root, file), { recursive: true, force: true });
-      if (present.length > 0) await run(checkout.root, ['rm', '-f', '-q', '--', ...present.map(literal)]);
-      if (tracked.length > 0) await run(checkout.root, [...TO_HEAD, ...tracked.map(literal)]);
+      await runOn(checkout.root, ['rm', '-f', '-q', '--'], present);
+      await runOn(checkout.root, TO_HEAD, tracked);
       for (const file of loose) fs.rmSync(reader.entryOf(checkout.root, file), { force: true });
       // A rename goes back whole, or the file would be left under neither name. Anything made since at the old one is not the rename's to replace, ignored or not;
       // looked for only now, as on a Mac `B.txt` answers for `b.txt` until it is gone.
       const before = now.flatMap((f) => movedFrom.get(f) ?? []).filter((f) => vacant(checkout.root, f) && staged(f) === undefined);
-      if (before.length > 0) await run(checkout.root, [...TO_HEAD, ...before.map(literal)]);
+      await runOn(checkout.root, TO_HEAD, before);
       record(scope, checkout, `discarded changes to ${list(now)}`);
       return answer(checkout, scope.workspace);
     },
@@ -748,15 +786,24 @@ export function createUserGit(deps: UserGitDeps) {
           ? `The stash and your checkout both changed ${list(now)}, which is in a conflict now: choose what to keep between the marks. ${kept}`
           : `${result.stderr.trim() || result.stdout.trim() || 'git stash failed'}\n${kept}`);
       };
+      // Applied by its commit and only then dropped: another window's stash may have taken its place in the list since.
+      const drop = async (): Promise<void> => {
+        const now = await stashIndex(checkout, request.stash).catch(() => undefined);
+        if (now !== undefined) await run(checkout.root, ['stash', 'drop', '-q', now]);
+      };
       // A plain pop brings it all back unstaged. `--index` does not, but where it fails it unstages whatever else is staged.
       if ((await tryGit(invoker, checkout.root, ['diff', '--cached', '--quiet'])).ok) {
-        const whole = await tryGit(invoker, checkout.root, ['stash', 'pop', '--index', ref]);
-        if (whole.ok) return answer(checkout, scope.workspace);
+        const whole = await tryGit(invoker, checkout.root, ['stash', 'apply', '--index', request.stash]);
+        if (whole.ok) {
+          await drop();
+          return answer(checkout, scope.workspace);
+        }
         if ((await unmerged()).length > 0) return failed(whole);
       }
       const lost = await stagedOnlyIn(checkout, request.stash);
-      const plain = await tryGit(invoker, checkout.root, ['stash', lost.length > 0 ? 'apply' : 'pop', ref]);
+      const plain = await tryGit(invoker, checkout.root, ['stash', 'apply', request.stash]);
       if (!plain.ok) return failed(plain);
+      if (lost.length === 0) await drop();
       return answer(checkout, scope.workspace, lost.length > 0
         ? { warning: `Your files are back, but not what you had staged of ${list(lost)} before you edited it again: that is kept in stash ${request.stash.slice(0, 12)}.` }
         : {});
