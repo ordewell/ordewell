@@ -1,6 +1,6 @@
-- If the connection drops while you send a message, your words are kept. If they did not reach your computer, they are back in the message box when you open the session again.
-- Running sessions still show as running while the app reconnects, and the list no longer gets stuck on "Connecting".
-- While the connection to your computer is down, a notification now shows even if you have its session open.
-- If the app never asked you about notifications, it now offers them once.
-- The Face ID and Touch ID lock is more reliable.
-- The Plan is tidier: the total cost moved to the usage details in the chat.
+- What you type is safe: if a message to a task, an answer or a new goal did not reach your computer, your words are back where you wrote them.
+- Work that still waits to be merged is counted under Needs you, also after your computer restarts.
+- The note about uncommitted changes is right again when you come back to the app.
+- While an agent works, the folded line shows its latest thought, so you can see what it is doing.
+- A folder with many sessions is no longer given up while its list is still arriving, and an upload always shows when it is done.
+- Line breaks in replies are shown as line breaks, also in tables.
