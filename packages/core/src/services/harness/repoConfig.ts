@@ -65,8 +65,15 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** A file's text, at most its first `maxBytes`, or undefined when it is not a readable file. */
+/**
+ * A file's text, at most its first `maxBytes`, or undefined when it is not a readable file.
+ * Without the byte-order mark Windows editors may start one with, which no parser here takes.
+ */
 export function readText(file: string, maxBytes = Infinity): string | undefined {
+  return readHead(file, maxBytes)?.replace(/^\uFEFF/, '');
+}
+
+function readHead(file: string, maxBytes: number): string | undefined {
   try {
     const stat = statSync(file);
     if (!stat.isFile()) return undefined;

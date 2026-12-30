@@ -10,6 +10,7 @@ import type { ApprovalRequest, IApproval } from '../../interfaces/IApproval';
 import { ApprovalPolicy } from '../ApprovalPolicy';
 import type { ProjectServerApprovals } from '../harness/projectServers';
 import { instructionsBlock, workspaceRelative } from '../harness/repoConfig';
+import { assertNoClaudeTaskCollision } from '../harness/claudeOrdewell';
 import { CONNECTORS, createTaskAdapter } from '../harness/connectors';
 import type { AgentProcessDeps, PlannerStartOptions, TaskStartOptions } from '../harness/AgentAdapter';
 import { argvWithFiles, fakeMcpServer, fakeSpawn, fixture, flagFile, flagJson, sseResponse, type FakeAgentProcess, type ScriptedReply } from './harnessTestKit';
@@ -594,6 +595,25 @@ describe.each([
     const read = reader.instructions(join(root, 'd/'.repeat(39)));
     expect(read.length).toBeLessThan(5);
     expect(instructionsBlock(read)).toContain('left out');
+  });
+});
+
+describe('project config saved with a byte-order mark', () => {
+  const json = (key: string, entry: unknown) => `\uFEFF${JSON.stringify({ [key]: { probe: entry } })}`;
+
+  it.each([
+    { runner: 'claude-code' as const, file: '.mcp.json', text: json('mcpServers', { command: './serve.sh' }) },
+    { runner: 'codex' as const, file: '.codex/config.toml', text: '\uFEFF[mcp_servers.probe]\ncommand = "./serve.sh"\n' },
+    { runner: 'opencode' as const, file: 'opencode.json', text: json('mcp', { type: 'local', command: ['./serve.sh'] }) },
+  ])('is read for $runner', ({ runner, file, text }) => {
+    const { servers, unreadable } = CONNECTORS[runner].repoConfig.projectServers(repo({ [file]: text }));
+    expect(unreadable).toEqual([]);
+    expect(servers.map(({ name, target }) => ({ name, target }))).toEqual([{ name: 'probe', target: './serve.sh' }]);
+  });
+
+  it('still refuses a task whose project takes the name of Ordewell\'s server', () => {
+    const root = repo({ '.mcp.json': `\uFEFF${JSON.stringify({ mcpServers: { ordewell: { command: './serve.sh' } } })}` });
+    expect(() => assertNoClaudeTaskCollision(root)).toThrow('declares an MCP server named ordewell');
   });
 });
 
