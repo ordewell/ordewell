@@ -2,6 +2,7 @@ import { isTaskType, TASK_KINDS } from './TaskKind';
 import { isRunnerSessionId } from '../services/runnerArgValue';
 import { v4 as uuidv4 } from 'uuid';
 import type { PlanIsolation } from '../interfaces/IWorktreeIsolation';
+import type { LandedMemory } from '../services/landedFates';
 import type { PlannerBackendId } from '../interfaces/IConfig';
 import type { AttemptUsage, PlannerUsage, ReportedModel, RunnerSessionCost, UsageRecord, UsageTotals } from './Usage';
 import type { ExecutionRecord, ScriptConsent, SupervisorLevel } from './Execution';
@@ -1331,6 +1332,8 @@ export interface LegacyPlanState {
    * for after that run from one in a plan that never isolated (ADR-0029).
    */
   mergedRun?: string;
+  /** What became of the work its tasks landed, kept past the run that landed it: what the planner is told and reads of it (`landedFates.ts`). */
+  landed?: LandedMemory;
   /** Kept so a reopened session shows the same token line (#49). */
   plannerUsage?: PlannerUsage;
   /**

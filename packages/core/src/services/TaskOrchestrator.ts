@@ -1194,6 +1194,11 @@ export class TaskOrchestrator {
     else this.tell('warn', `${what} stopped. ${after}.`);
   }
 
+  /** Look for landed work the user merged by hand or took back out, for a planner turn about to be told of it. */
+  async lookAtLanded(): Promise<void> {
+    if (await this.runs.refreshInHead()) this.forgetMergeStop();
+  }
+
   /** Nothing stops automatic merging any more: a merge went ahead, by itself or the user's, or a new run began. */
   private forgetMergeStop(): void {
     this.autoMergeBlocked = false;

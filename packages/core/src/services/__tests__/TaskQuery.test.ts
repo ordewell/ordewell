@@ -290,6 +290,14 @@ describe('one read of a task, for both channels', () => {
     ];
   }
 
+  it('says where a completed task\'s landed work is on both channels, and nothing for one that landed none or runs again', () => {
+    const plan = [createTask({ id: 'a', order: 1, title: 'A', status: 'completed' }), createTask({ id: 'b', order: 2, title: 'B', status: 'completed' }), createTask({ id: 'c', order: 3, title: 'C', status: 'pending' })];
+    const fates = { a: 'discarded', c: 'merged' } as const;
+    expect(plan.map((task) => taskReadDetail(readTask(plan, task, [], fates)).landed)).toEqual(['discarded', undefined, undefined]);
+    const text = renderTaskQueryAnswer({ tasks: ['#1', '#2'], fields: ['description'], catalog: false }, plan, catalog, undefined, undefined, { a: 'waiting' });
+    expect(text.split('\n').filter((l) => l.startsWith('#'))).toEqual(['#1 id=a "A" [completed] type:AI landed:waits to be merged', '#2 id=b "B" [completed] type:AI']);
+  });
+
   it('states the loop position once, and each channel words it for its reader', () => {
     const plan = loopPlan();
     const check = readTask(plan, plan[0], ['description']);

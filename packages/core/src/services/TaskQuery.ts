@@ -2,6 +2,7 @@ import type { DiscoveredModel, RunnerId, Task, Verdict } from '../models/Task';
 import { extractObjectsWithKey, stripTrailingCommas, escapeControlCharsInStrings, PlanParseError, TASK_QUERY_ENVELOPE_KEY } from './JsonExtractor';
 import { readOnlyMode, type RunnerModeInfo } from './ModeResolver';
 import type { LiveTail, LiveTailOptions } from '../interfaces/TaskOutputSource';
+import type { LandedFate, LandedFates } from './landedFates';
 import { goneTaskText, type TaskNumbers } from './TaskNumbers';
 import { resolveTaskRef, taskRefOf } from './TaskRefs';
 import { commandLine, scriptBodyOf, type ScriptBody } from '../models/ScriptTask';
@@ -346,6 +347,8 @@ export interface TaskRead {
   title: string;
   status: Task['status'];
   type: Task['type'];
+  /** Where a finished task's landed work is; absent for one that landed none. */
+  landed?: string;
   /** Where the task stands in a loop; absent for a task in none. */
   loop?: TaskLoopRead;
   /** The fields asked for, in the order asked: what each channel renders. */
@@ -365,9 +368,11 @@ export interface TaskRead {
 }
 
 /** One task's read, its rules applied once for both channels. */
-export function readTask(plan: readonly Task[], task: Task, fields: readonly TaskQueryField[]): TaskRead {
+export function readTask(plan: readonly Task[], task: Task, fields: readonly TaskQueryField[], fates: LandedFates = {}): TaskRead {
   const wants = (field: TaskQueryField) => fields.includes(field);
   const loop = loopRead(plan, task);
+  const known = task.status === 'completed' ? fates[task.id] : undefined;
+  const fate = known === 'gone' ? undefined : known;
   return {
     ref: taskRefOf(plan, task.id) ?? `#${task.order}`,
     id: task.id,
@@ -375,6 +380,7 @@ export function readTask(plan: readonly Task[], task: Task, fields: readonly Tas
     status: task.status,
     type: task.type,
     fields,
+    ...(fate ? { landed: LANDED_WORDS[fate] } : {}),
     ...(loop ? { loop } : {}),
     ...(wants('description') ? { description: task.description || null } : {}),
     ...(wants('prompt') ? (task.type === 'script' ? { body: scriptBodyOf(task) } : { prompt: task.prompt || task.goal || null }) : {}),
@@ -386,6 +392,9 @@ export function readTask(plan: readonly Task[], task: Task, fields: readonly Tas
     ...(wants('skills') ? { skills: task.skills?.length ? task.skills : null } : {}),
   };
 }
+
+/** A fate as a read states it, so it says the same as the line a turn carries (`landedLine`). */
+const LANDED_WORDS: Record<Exclude<LandedFate, 'gone'>, string> = { waiting: 'waits to be merged', merged: 'merged', discarded: 'discarded', reverted: 'reverted', undone: 'merged, then taken out of the branch or rewritten' };
 
 function loopRead(plan: readonly Task[], task: Task): TaskLoopRead | undefined {
   if (task.loop) {
@@ -463,6 +472,7 @@ export function taskReadDetail(read: TaskRead) {
     title: read.title,
     status: read.status,
     type: read.type,
+    ...(read.landed ? { landed: read.landed } : {}),
     ...(read.loop ? { loop: loopDetail(read.loop) } : {}),
     ...(wants('description') ? { description: read.description ?? null } : {}),
     // A script task's body is what it runs, as a prompt is what a runner is told (ADR-0035).
@@ -557,7 +567,7 @@ function renderTask(read: TaskRead, ctx: OutputRenderContext): string[] {
   // blank, so its budget is computed against everything already committed —
   // including this task's own bounded fields.
   const lines = [
-    `${read.ref} id=${read.id} "${read.title}" [${read.status}] type:${TYPE_LABELS[read.type]}`,
+    `${read.ref} id=${read.id} "${read.title}" [${read.status}] type:${TYPE_LABELS[read.type]}${read.landed ? ` landed:${read.landed}` : ''}`,
     ...loopLines(read.loop),
     ...read.fields.filter((f) => f !== 'output').flatMap((f) => renderField(read, f, ctx)),
     ...(read.fields.includes('output') ? renderLiveOutput(read.id, ctx) : []),
@@ -596,6 +606,7 @@ export function renderTaskQueryAnswer(
   catalog: TaskQueryCatalog,
   liveOutput?: LiveOutputLookup,
   numbers?: TaskNumbers,
+  fates?: LandedFates,
 ): string {
   const fields = query.fields ?? TASK_QUERY_FIELDS;
   const ctx: OutputRenderContext = {
@@ -612,7 +623,7 @@ export function renderTaskQueryAnswer(
       tasks,
       // A miss is answered, not swallowed: silence reads to the planner as a
       // transport failure and it asks again, burning the same budget twice.
-      (ref, task) => (task ? renderTask(readTask(tasks, task, fields), ctx) : [goneTaskText(numbers, tasks, ref) ?? `${ref}: no task matches this reference in the current plan.`, '']),
+      (ref, task) => (task ? renderTask(readTask(tasks, task, fields, fates), ctx) : [goneTaskText(numbers, tasks, ref) ?? `${ref}: no task matches this reference in the current plan.`, '']),
       (lines) => lines.reduce((n, line) => n + line.length + 1, 0),
     );
     blocks.push(['<task_detail>', ...reads.flat(), ...(ctx.handoffs ? ['(Each whole handoff, report and all, is in its attempt\'s log.)'] : []), ...(unread ? [unread] : []), '</task_detail>'].join('\n'));

@@ -496,7 +496,8 @@ nothing is held between the call and the plan.
 **Planner briefing** (`PlannerBriefing`) — what the planner is told once per
 change rather than in every turn: that autorun was switched (ADR-0030), that
 the user changed the runners or allowlist it may assign, the run updates no
-turn has carried yet (ADR-0029), a **Level brief**, and the **SURFACE AND
+turn has carried yet (ADR-0029), what became of landed work (merged, discarded
+or reverted, as one line of counts; ADR-0013), a **Level brief**, and the **SURFACE AND
 SETTINGS** block: the user's surface, automatic merging, autorun, the supervisor
 level, the Parallel limit and the **Surface controls**, sent on the first turn
 of each live context and again when one of them changes (ADR-0030). The next turn carries

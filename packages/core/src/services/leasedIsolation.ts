@@ -32,7 +32,7 @@ export function leasedIsolation(isolation: IWorktreeIsolation, held: () => Sessi
     underWay.add(ended);
     return changed;
   };
-  const { commitRefusal, configWatch, repairPaths, taskDiff, landedDiff, takenOut, blobOn, branchConflicts, mergeBlocks, checkedOutHeads, uncommittedOverlap } = isolation;
+  const { commitRefusal, configWatch, repairPaths, taskDiff, landedDiff, takenOut, landingsOut, blobOn, branchConflicts, mergeBlocks, checkedOutHeads, uncommittedOverlap } = isolation;
   // Every method is named here, the optional ones too: a caller asks those with `?.`, so one left out would never run and nobody would hear of it.
   const forwarded: { [K in keyof Required<IWorktreeIsolation>]: IWorktreeIsolation[K] } = {
     isActive: (root) => isolation.isActive(root),
@@ -71,6 +71,7 @@ export function leasedIsolation(isolation: IWorktreeIsolation, held: () => Sessi
     taskDiff: taskDiff && ((run, taskId, options) => taskDiff.call(isolation, run, taskId, options)),
     landedDiff: landedDiff && ((root, landings, options) => landedDiff.call(isolation, root, landings, options)),
     takenOut: takenOut && ((root, landings) => takenOut.call(isolation, root, landings)),
+    landingsOut: landingsOut && ((root, landings) => landingsOut.call(isolation, root, landings)),
     blobOn: blobOn && ((root, branch, file) => blobOn.call(isolation, root, branch, file)),
     findInHead: (run) => isolation.findInHead(run),
     snapshotTree: (root, exclude) => isolation.snapshotTree(root, exclude),
