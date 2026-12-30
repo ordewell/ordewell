@@ -398,8 +398,8 @@ everything below applies per repo of the group.
 - **`node_modules` is mirrored entry by entry.** It is a real directory in the
   worktree, for the repo root and for each workspace package the root
   `package.json` lists under `workspaces`, or `pnpm-workspace.yaml` under
-  `packages` (the same single-segment globs as `worktreeLinks`), that the main
-  checkout has installed and the worktree has the folder for. Its entries are linked one by one, going one level into `@scope`
+  `packages` (the globs of `worktreeLinks`, and `**` for any number of folders),
+  that the main checkout has installed and the worktree has the folder for. Its entries are linked one by one, going one level into `@scope`
   directories and `.bin`. A real package is linked to the main checkout's copy,
   so the install stays shared. Tools' own caches at its top level (`.cache`,
   `.vite`, `.vite-temp`, `.vitest`) are not linked, so each tool makes its own
@@ -1038,3 +1038,4 @@ literal git command lines or private fields.
 - 2026-12-29 — a start no longer offers to stash: the edits left the folder and nothing brought them back or reminded the user, while a start from the last commit isolates from the same commit and leaves them. The check for a git identity reaches a Session's run, which its lease wrapper had kept it from since it was made, so no released build refused; and an identity an agent writes to the shared git config is put back, by its own calls as the evidence, while the user's own change stays. Seen in 0.20.0 on Linux: an agent's made-up name and address stayed in the user's repository.
 - 2026-12-29 — a reopened run keeps the worktree of a task it can continue even with nothing written in it, as a Stop does. Seen live: it was dropped, and with it the run, so the task was continued in a new folder its runner's session did not belong to.
 - 2026-12-30 — the first screen says what is uncommitted in one line (`uncommittedNotice`): the branch, or the repositories of a group, and what a run does about it at the supervisor's level as it is set. It named both levels' answers, the commit and the ops rule before; those stay on the plan's own card.
+- 2026-12-30 — `**` in the workspace globs takes in packages at any depth, as in npm and pnpm: it was read like `*`, so a task found no dependencies of a package in a deeper folder.
