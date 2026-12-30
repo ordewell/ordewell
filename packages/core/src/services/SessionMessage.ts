@@ -212,7 +212,7 @@ export type SurfaceTask<T extends Task = Task> = Omit<T, 'attemptSkills' | 'subt
  * state, minus every skill body, and minus its planner choice, which a client
  * reads from the settings it asks for that session (ADR-0085).
  */
-export type SurfacePlan = Omit<LegacyPlanState, 'tasks' | 'conversationHistory' | 'pendingTurns' | 'queuedMessages' | 'plannerSession' | 'planner' | 'enabledRunners'> & {
+export type SurfacePlan = Omit<LegacyPlanState, 'tasks' | 'conversationHistory' | 'pendingTurns' | 'queuedMessages' | 'plannerSession' | 'planner' | 'enabledRunners' | 'landed'> & {
   tasks: SurfaceTask[];
   conversationHistory?: SerializedConversationMessage[];
   pendingTurns?: SerializedPendingTurn[];
@@ -749,7 +749,7 @@ function surfaceRecord(record: readonly DecisionRecordEntry[]): DecisionRecordEn
 }
 
 /** The one place a plan's skill bodies come off before it leaves the session: every wire path that carries plan state goes through here. */
-export function surfacePlan({ queuedMessages: _carriedOverAtLoad, plannerSession: _hint, planner: _sessionOwn, enabledRunners: _sessionList, ...plan }: LegacyPlanState): SurfacePlan {
+export function surfacePlan({ queuedMessages: _carriedOverAtLoad, plannerSession: _hint, planner: _sessionOwn, enabledRunners: _sessionList, landed: _plannersOwn, ...plan }: LegacyPlanState): SurfacePlan {
   return {
     ...plan,
     ...(plan.decisionRecord ? { decisionRecord: surfaceRecord(plan.decisionRecord) } : {}),

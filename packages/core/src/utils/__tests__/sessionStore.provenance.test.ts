@@ -147,6 +147,7 @@ describe('a session file Ordewell did not write on this machine', () => {
       queuedMessages: [{ id: 'queued-1', text: 'Run it.', timestamp: '2026-11-01T10:00:03.000Z' }] as unknown as LegacyPlanState['queuedMessages'] & object,
       isolation: { run: { id: 'run-1', session: SESSION_ID } } as unknown as LegacyPlanState['isolation'] & object,
       mergedRun: 'run-0',
+      landed: { run: 'run-1', tasks: { 'task-setup': 'merged' } },
       plannerUsage: {} as LegacyPlanState['plannerUsage'] & object,
       contextWindows: [],
       plannerResend: {} as LegacyPlanState['plannerResend'] & object,

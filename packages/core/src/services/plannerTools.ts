@@ -27,6 +27,7 @@ import type { TaskDiffRead, TaskDiffResult } from './taskDiffRead';
 import type { BashOptions, ToolOutcome } from '../interfaces/IFileSystem';
 import type { CommandOutcome, ExecutionCommand } from './ExecutionCommands';
 import { goneTaskText, type TaskNumbers } from './TaskNumbers';
+import type { LandedFates } from './landedFates';
 import { resolveTaskRef, taskRefOf } from './TaskRefs';
 import { chainReviewNote, longestChain, TOOL_CHAIN_REVIEW_MIN } from './PlanChainReview';
 
@@ -79,6 +80,8 @@ export interface PlannerToolsHost {
   tasks(): readonly Task[];
   /** The numbers the plan gave, to say what became of a task that left it. */
   numbers?(): TaskNumbers;
+  /** What became of the work each task landed. */
+  landed?(): LandedFates;
   /** Spend one read of the open turn's budget, shared with the envelope's reads, and answer it. */
   read<T>(signature: string, answer: () => Promise<T>): Promise<ToolRead<T>>;
   /** The orchestrator's live capture for a task's latest attempt. */
@@ -288,7 +291,7 @@ export function plannerToolHandler(host: PlannerToolsHost): PlannerToolHandler {
       let said: string[] = [];
       const reply = await read(host, taskQuerySignature(query), async () => {
         const plan = host.tasks();
-        const { reads, unread } = readsInCap(query.tasks, plan, (ref, task) => ({ ...taskDetail(plan, ref, task, query.fields ?? [], host.numbers?.()), ...askedBy(host, task) }), (detail) => JSON.stringify(detail).length);
+        const { reads, unread } = readsInCap(query.tasks, plan, (ref, task) => ({ ...taskDetail(plan, ref, task, query.fields ?? [], host.numbers?.(), host.landed?.()), ...askedBy(host, task) }), (detail) => JSON.stringify(detail).length);
         said = reads.flatMap((one) => ('question' in one && 'id' in one ? host.waitAsked?.(one.id)?.asked ?? [] : []));
         return {
           tasks: reads,
@@ -515,8 +518,8 @@ function askedBy(host: PlannerToolsHost, task: Task | undefined): { question?: s
 }
 
 /** A task read as the tool answers it: the rules are {@link readTask}'s, so both channels state them once. */
-function taskDetail(plan: readonly Task[], ref: string, task: Task | undefined, fields: readonly TaskQueryField[], numbers?: TaskNumbers) {
-  return task ? taskReadDetail(readTask(plan, task, fields)) : { ref, error: goneTaskText(numbers, plan, ref) ?? 'no task matches this reference in the current plan.' };
+function taskDetail(plan: readonly Task[], ref: string, task: Task | undefined, fields: readonly TaskQueryField[], numbers?: TaskNumbers, fates?: LandedFates) {
+  return task ? taskReadDetail(readTask(plan, task, fields, fates)) : { ref, error: goneTaskText(numbers, plan, ref) ?? 'no task matches this reference in the current plan.' };
 }
 
 function catalogDetail(catalog: TaskQueryCatalog) {

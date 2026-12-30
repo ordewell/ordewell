@@ -260,6 +260,7 @@ export function distrustPlan(plan: LegacyPlanState, warn: (claimed: string) => v
   delete plan.plannerResend;
   delete plan.plannerContextPause;
   delete plan.plannerSession;
+  delete plan.landed;
   // Adopted over the user's own settings on load: a supervisor at Act runs scripts with no card.
   delete plan.runSettings;
   delete plan.planner;

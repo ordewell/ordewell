@@ -34,6 +34,7 @@ import { SessionOverlap, type OverlapLine } from './SessionOverlap';
 import { delegationOffered, rememberDelegationBudget } from './runSettingsText';
 import { WAITS_AT_THE_LIMIT } from './TreeLedger';
 import { limitIsTheirs } from './limitQuestion';
+import { discardedLanded, observeLanded, type LandedFates } from './landedFates';
 import { SURFACE_CONTROLS, UserSurface, surfaceSettingsBlock, type ClientSurface, type SurfaceSettings } from './surfaceControls';
 import { checksDelegatedTask, type DelegatedRow } from '../models/Delegation';
 import type { SlotPool } from './SlotPool';
@@ -131,7 +132,7 @@ import type { IWebFetcher } from '../interfaces/IWebFetcher';
 import type { INotification } from '../interfaces/INotification';
 import type { IRunner } from '../interfaces/IRunner';
 import type { TaskOutputSource } from '../interfaces/TaskOutputSource';
-import type { IsolationHandoff, IsolationMergeResult, IsolationView, IWorktreeIsolation } from '../interfaces/IWorktreeIsolation';
+import type { IsolationRun, IsolationHandoff, IsolationMergeResult, IsolationView, IWorktreeIsolation } from '../interfaces/IWorktreeIsolation';
 import type { IsolationRunController } from './IsolationRunController';
 import { PlanEditor, type PlanEditRevision, type TaskEditOptions } from './PlanEditor';
 import { cardEditPatch, type CardEdit } from './CardEdit';
@@ -907,6 +908,8 @@ export class Session {
   private readonly ignoredEffectRules = new Set<string>();
   /** The run was forgotten and no surface has been told yet; see {@link announceClosed}. */
   private closedUnannounced = false;
+  /** The run and the commits checked out when landed work was last looked for in the user's branch. */
+  private landedLookedAt: string | null = null;
   private readonly notifications: INotification;
   private readonly onNotice?: (notice: SessionNotice) => void;
   private readonly onDeletedElsewhere?: () => void;
@@ -1023,6 +1026,7 @@ export class Session {
     decisionRecord: () => this.planState?.decisionRecord ?? [],
     tasks: () => this.store.planTasks,
     numbers: () => this.store.numbers,
+    landed: () => this.landedFates(),
     read: (signature, answer) => this.conversation.read(signature, answer),
     liveOutput: (taskId, opts) => this.orchestrator.attemptReads.liveTail(taskId, opts),
     lastAttempt: (taskId) => lastAttemptDigest(this.taskLogLocation, taskId),
@@ -1149,6 +1153,8 @@ export class Session {
         const facts = this.surfaceSettings();
         return facts ? surfaceSettingsBlock(facts) : null;
       },
+      landed: () => ({ fates: this.landedFates(), into: this.position.mergeTarget() }),
+      lookAtLanded: () => this.lookAtLanded(),
       delegationSetting: () => this.delegationSetting(),
       delegationTold: parts.onDelegationTold,
       rules: () => this.ownRules().map(({ name }) => name),
@@ -2650,11 +2656,40 @@ export class Session {
     if (this.plan) this.store.writeTo(this.plan);
   }
 
+  /** What became of the work the plan's tasks landed, read off its run as it stands now; see {@link observeLanded}. */
+  private landedFates(): LandedFates {
+    const { plan } = this;
+    if (!plan) return {};
+    const seen = observeLanded(plan.landed, this.runs.planIsolation?.run ?? null, this.runs.mergedRun);
+    if (seen) plan.landed = seen;
+    return seen?.tasks ?? {};
+  }
+
+  /**
+   * Work merged by hand is git's to tell, and nothing says when. Asked before a
+   * planner turn only where a commit the user has checked out moved since the
+   * last look: each landed task costs git a few calls. Undefined with nothing
+   * landed, so such a turn waits for nothing.
+   */
+  private lookAtLanded(): Promise<void> | undefined {
+    const run = this.runs.planIsolation?.run;
+    return run && Object.values(run.tasks).some((record) => record.status === 'merged') ? this.lookInUserBranch(run) : undefined;
+  }
+
+  private async lookInUserBranch(run: IsolationRun): Promise<void> {
+    const heads = await this.runs.checkedOutHeads().catch((): null => null);
+    const at = heads && JSON.stringify([run.id, heads]);
+    if (at !== null && at === this.landedLookedAt) return;
+    await this.orchestrator.lookAtLanded();
+    this.landedLookedAt = at;
+  }
+
   /** Persists PlanStore state to disk, through {@link SessionSaves}: PlanStore is the single authority. */
   private write(plan: LegacyPlanState): void {
     this.syncPlanTasks();
     plan.isolation = this.runs.planIsolation ?? undefined;
     plan.mergedRun = this.runs.mergedRun ?? undefined;
+    this.landedFates();
     plan.plannerUsage = this.usage.snapshot();
     plan.contextWindows = this.windows.snapshot();
     // What supervision remembers is read here, at the one save seam, so it is
@@ -4013,7 +4048,11 @@ export class Session {
     this.requireSettledRun();
     await this.saves.control(async () => {
       await this.discardChildren();
+      const { plan } = this;
+      const waited = this.landedFates();
       await this.runs.discard();
+      if (this.runs.planIsolation) await this.runs.refreshInHead();
+      if (plan?.landed) plan.landed = discardedLanded(plan.landed, waited, this.runs.planIsolation?.run ?? null);
       await this.orchestrator.reclaimLeases();
     });
     this.announceClosed();
@@ -4322,8 +4361,11 @@ export class Session {
    * Starts nothing (ADR-0044).
    */
   private async adoptRun(plan: LegacyPlanState, persists: boolean): Promise<void> {
+    const saved = plan.isolation !== undefined;
     const outcome = await this.runs.adopt(plan.isolation ?? null, plan.mergedRun);
     if (this.closed || this.plan !== plan) return;
+    // Another session's run was left to it, so what waits there is not this plan's to call discarded.
+    if (saved && !this.runs.planIsolation && !this.runs.mergedRun) delete plan.landed;
     if (outcome !== 'unchanged') {
       plan.isolation = this.runs.planIsolation ?? undefined;
       plan.mergedRun = this.runs.mergedRun ?? undefined;

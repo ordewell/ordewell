@@ -21,6 +21,7 @@ import { PLANNER_RECORD } from './mcp/tools';
 import type { ContextCheckpoint, ConversationMessage, DecisionRecordEntry, LegacyPlanState, PlannerCompactionOutcome, PlannerContextPause, ReplyRun, ResearchLogEntry, ResearchProgress, RunnerId, SkillLoad, Task } from '../models/Task';
 import { flattenTasksWithParents, isUserMessage, repeatsUnansweredOpening } from '../models/Task';
 import type { ExecutionActor, ExecutionRecord } from '../models/Execution';
+import type { LandedFates } from './landedFates';
 import { plannerMessage, plannerTranscript, skillLoadLabel, type SkillInvocation } from './skillInvocation';
 import { attachedNames, skillLoadNotice, surfaceStep } from '../conversation/records';
 import { planChangeErrorText, type CheckedChange, type PassedChange, type PlanChangeCheck, type PlanChangeError } from './PlanChangeCheck';
@@ -403,6 +404,10 @@ export interface PlannerConversationHost {
   autorun(): boolean;
   /** The SURFACE AND SETTINGS block as it stands now (ADR-0030); none for a planner with no user, which is told no controls. */
   surfaceFacts?(): string | null;
+  /** What became of the work the plan's tasks landed, as last looked at, and the branch a merge puts it in. */
+  landed?(): { fates: LandedFates; into: string };
+  /** Look again for landed work merged by hand, or taken back out, before a turn is told of it; undefined with nothing to look for. */
+  lookAtLanded?(): Promise<void> | undefined;
   /**
    * What a conversation opened now would be told of the Subplanners setting,
    * to compare with what the open one was (ADR-0055 D21). Absent for a planner
@@ -793,6 +798,7 @@ export class PlannerConversation {
       plannerTools: () => host.aiService().plannerToolsAttached?.() ?? false,
       compactions: () => host.aiService().compactions?.() ?? 0,
       surfaceFacts: () => host.surfaceFacts?.() ?? null,
+      ...(host.landed ? { landed: () => host.landed!() } : {}),
       above: () => host.above?.(),
     });
     this.blocks = new PromptBlocks({
@@ -1582,6 +1588,7 @@ export class PlannerConversation {
    */
   recordExecution(record: ExecutionRecord, text: string): void {
     this.appendEntries([{ role: 'assistant', content: text, timestamp: record.at, kind: 'execution', execution: record }]);
+    if (record.command === 'merge_all' && record.outcome === 'done' && (record.actor === 'supervisor' || record.actor === 'planner-turn')) this.briefing.landedKnown();
   }
 
   /**
@@ -1708,8 +1715,9 @@ export class PlannerConversation {
     this.replayCut = new Set(skillsNamed(priorHistory).filter((name) => !whole.has(name)));
     const replay = reopened && !native ? this.briefing.replayed(bounded) : priorHistory;
     const looking = this.overlapFor();
-    if (looking) {
-      userTurn.overlap = await looking;
+    const landed = this.host.lookAtLanded?.();
+    if (looking || landed) {
+      [userTurn.overlap] = await Promise.all([looking, landed]);
       this.assertCurrent(userTurn);
     }
     const overlap = userTurn.overlap?.text;
@@ -2213,7 +2221,7 @@ export class PlannerConversation {
    * later turn is exactly the cost this channel exists to avoid.
    */
   private taskQueryAnswer(query: TaskQuery): string {
-    return renderTaskQueryAnswer(query, this.host.tasks(), this.host.catalog(), this.host.liveOutput, this.host.numbers?.());
+    return renderTaskQueryAnswer(query, this.host.tasks(), this.host.catalog(), this.host.liveOutput, this.host.numbers?.(), this.host.landed?.().fates);
   }
 
   /**
