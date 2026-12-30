@@ -11,7 +11,8 @@ const MAX_ROWS = 200;
 /** `path:line:text` rows from rg or grep, as `relative/path:line: text`. */
 function formatRows(rows: string[], context: ToolContext): string[] {
   return rows.map((row) => {
-    const match = row.match(/^(.*?):(\d+):(.*)$/);
+    // `s`: a line may hold a lone `\r` or U+2028, which `.` leaves out.
+    const match = row.match(/^(.*?):(\d+):(.*)$/s);
     if (!match) return row;
     // Both programs were given an absolute root; the model sees paths it can hand back to read.
     const file = path.isAbsolute(match[1]) ? display(context, match[1]) : match[1];
