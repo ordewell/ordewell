@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -661,6 +661,208 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       });
     });
 
+    describe('decides everything before it touches a file', () => {
+      const ignoresCase = fs.existsSync(__filename.toUpperCase()) && fs.existsSync(__filename.toLowerCase());
+      const text = (file: string) => fs.readFileSync(path.join(workspace, file), 'utf8');
+      const exclude = (pattern: string) => fs.writeFileSync(path.join(workspace, '.git', 'info', 'exclude'), `${pattern}\n`);
+      const discard = (...files: string[]) => userGit().discard(at(), { paths: files, confirm: { files } });
+
+      /** Refused in a sentence naming `named`, with the status and every file of `kept` as they were. */
+      async function refuses(files: string[], named: string, kept: Record<string, string>): Promise<void> {
+        const before = porcelain(workspace);
+        await expect(discard(...files)).rejects.toMatchObject({ code: 'refused', message: expect.stringMatching(/^Nothing was discarded: /) });
+        await expect(discard(...files)).rejects.toMatchObject({ message: expect.stringContaining(`"${named}"`) });
+        expect(porcelain(workspace)).toEqual(before);
+        for (const [file, content] of Object.entries(kept)) expect(text(file)).toBe(content);
+      }
+
+      // Bug: the deletion's row says nothing of the edits, and the committed version was written over them.
+      it('refuses a staged deletion whose file, ignored now, is still there with edits', async () => {
+        git(workspace, 'rm', '-q', '--cached', 'b.txt');
+        exclude('b.txt');
+        write(workspace, { 'a.txt': 'A\n', 'b.txt': 'mine\n' });
+        await refuses(['a.txt', 'b.txt'], 'b.txt', { 'a.txt': 'A\n', 'b.txt': 'mine\n' });
+      });
+
+      // Bug: the file was deleted, and its deletion stayed staged.
+      it('refuses a staged deletion whose file is listed as new too, and takes it once unstaged', async () => {
+        git(workspace, 'rm', '-q', '--cached', 'b.txt');
+        write(workspace, { 'b.txt': 'mine\n' });
+        await refuses(['b.txt'], 'b.txt', { 'b.txt': 'mine\n' });
+        await userGit().unstage(at(), { paths: ['b.txt'] });
+        expect(porcelain(workspace)).toEqual([' M b.txt']);
+        await discard('b.txt');
+        expect(porcelain(workspace)).toEqual([]);
+        expect(text('b.txt')).toBe('b\n');
+      });
+
+      it('refuses a staged deletion whose file was marked with `git add -N` since', async () => {
+        git(workspace, 'rm', '-q', '--cached', 'b.txt');
+        write(workspace, { 'b.txt': 'mine\n' });
+        git(workspace, 'add', '-N', 'b.txt');
+        await refuses(['b.txt'], 'b.txt', { 'b.txt': 'mine\n' });
+      });
+
+      it('refuses a staged deletion whose file is a link now', async () => {
+        git(workspace, 'rm', '-q', '--cached', 'b.txt');
+        fs.rmSync(path.join(workspace, 'b.txt'));
+        fs.symlinkSync('a.txt', path.join(workspace, 'b.txt'));
+        await refuses(['b.txt'], 'b.txt', {});
+        expect(fs.readlinkSync(path.join(workspace, 'b.txt'))).toBe('a.txt');
+      });
+
+      it('refuses the old name of a rename where an ignored file stands', async () => {
+        git(workspace, 'mv', 'b.txt', 'moved.txt');
+        exclude('b.txt');
+        write(workspace, { 'b.txt': 'mine\n' });
+        await refuses(['b.txt'], 'b.txt', { 'b.txt': 'mine\n', 'moved.txt': 'b\n' });
+      });
+
+      it.each([false, true])('puts a staged deletion back whose file is still there as committed (ignored: %j)', async (ignored) => {
+        const name = 'dir/two "words"\u00e9.txt';
+        write(workspace, process.platform === 'win32' ? { 'dir/two.txt': 'b\n' } : { [name]: 'b\n' });
+        const file = process.platform === 'win32' ? 'dir/two.txt' : name;
+        git(workspace, 'add', '-A');
+        git(workspace, 'commit', '-q', '-m', 'dir');
+        git(workspace, 'rm', '-q', '--cached', file);
+        if (ignored) exclude('dir/');
+        await userGit().discard({ workspace: path.join(workspace, 'dir') }, { paths: [path.basename(file)], confirm: { files: [path.basename(file)] } });
+        expect(porcelain(workspace)).toEqual([]);
+        expect(text(file)).toBe('b\n');
+      });
+
+      // Bug: the files before it in the list were discarded, then it failed on the folder, and the rest stayed.
+      it('refuses a repository of its own among the files, and does nothing to the others', async () => {
+        write(workspace, { 'a.txt': 'A\n', 'new.txt': 'n\n', 'z.txt': 'z\n' });
+        repo(path.join(workspace, 'sub'), { 'f.txt': '1\n' });
+        expect(porcelain(workspace)).toContain('?? sub/');
+        await refuses(['a.txt', 'new.txt', 'sub/', 'z.txt'], 'sub/', { 'a.txt': 'A\n', 'new.txt': 'n\n', 'sub/f.txt': '1\n', 'z.txt': 'z\n' });
+        await discard('a.txt', 'new.txt', 'z.txt');
+        expect(porcelain(workspace)).toEqual(['?? sub/']);
+      });
+
+      it('refuses a file in a conflict that the last commit does not have, and does nothing to the others', async () => {
+        git(workspace, 'switch', '-q', '-c', 'side');
+        write(workspace, { 'a.txt': 'side\n' });
+        git(workspace, 'commit', '-q', '-am', 'side');
+        git(workspace, 'switch', '-q', 'main');
+        git(workspace, 'rm', '-q', 'a.txt');
+        git(workspace, 'commit', '-q', '-m', 'gone');
+        expect(() => git(workspace, 'merge', '-q', 'side')).toThrow();
+        write(workspace, { 'm.txt': 'm\n' });
+        git(workspace, 'add', 'm.txt');
+        expect(porcelain(workspace)).toEqual(['A  m.txt', 'DU a.txt']);
+        await refuses(['a.txt', 'm.txt'], 'a.txt', { 'a.txt': 'side\n', 'm.txt': 'm\n' });
+      });
+
+      // Bug: with `submodule.recurse` on, git checked the submodule out again over the edits in it.
+      it('leaves the edits in a submodule alone, whatever `submodule.recurse` says', async () => {
+        repo(path.join(tmp, 'source'), { 'f.txt': '1\n' });
+        git(workspace, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', path.join(tmp, 'source'), 'sub');
+        git(workspace, 'commit', '-q', '-m', 'sub');
+        git(workspace, 'config', 'submodule.recurse', 'true');
+        const sub = path.join(workspace, 'sub');
+        configure(sub);
+        write(sub, { 'f.txt': '2\n' });
+        git(sub, 'commit', '-q', '-am', 'two');
+        write(sub, { 'f.txt': 'mine\n' });
+        await discard('sub');
+        expect(text('sub/f.txt')).toBe('mine\n');
+        expect(git(sub, 'show', 'HEAD:f.txt')).toBe('2\n');
+      });
+
+      it('discards what is staged and what is marked with `git add -N` before the first commit', async () => {
+        const fresh = path.join(tmp, 'fresh');
+        fs.mkdirSync(fresh);
+        git(fresh, 'init', '-q', '-b', 'main');
+        configure(fresh);
+        write(fresh, { 'a.txt': 'a\n', 'b.txt': 'b\n' });
+        git(fresh, 'add', 'a.txt');
+        git(fresh, 'add', '-N', 'b.txt');
+        await userGit().discard({ workspace: fresh }, { paths: ['a.txt', 'b.txt'], confirm: { files: ['a.txt', 'b.txt'] } });
+        expect(porcelain(fresh)).toEqual([]);
+        expect(fs.readdirSync(fresh)).toEqual(['.git']);
+      });
+
+      describe.skipIf(!ignoresCase)('for one file listed under two letter cases', () => {
+        beforeEach(() => {
+          git(workspace, 'config', 'core.ignorecase', 'false');
+          fs.renameSync(path.join(workspace, 'b.txt'), path.join(workspace, 'B.txt'));
+          write(workspace, { 'B.txt': 'mine\n' });
+          expect(porcelain(workspace)).toEqual([' M b.txt', '?? B.txt']);
+        });
+
+        it('refuses the new name alone', () => refuses(['B.txt'], 'b.txt', { 'B.txt': 'mine\n' }));
+
+        it('goes back to the committed file with both', async () => {
+          await discard('B.txt', 'b.txt');
+          expect(porcelain(workspace)).toEqual([]);
+          expect(text('b.txt')).toBe('b\n');
+        });
+      });
+
+      // POSIX file modes; and root writes anywhere.
+      describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('with a folder that cannot be written to', () => {
+        const locked = () => path.join(workspace, 'locked');
+        beforeEach(() => {
+          write(workspace, { 'locked/x.txt': 'x\n' });
+          git(workspace, 'add', '-A');
+          git(workspace, 'commit', '-q', '-m', 'locked');
+          write(workspace, { 'a.txt': 'A\n' });
+        });
+        afterEach(() => fs.chmodSync(locked(), 0o755));
+
+        it('refuses an edited, a deleted and a new file in it, and does nothing to the others', async () => {
+          write(workspace, { 'locked/x.txt': 'mine\n', 'locked/new.txt': 'n\n' });
+          fs.chmodSync(locked(), 0o555);
+          await refuses(['a.txt', 'locked/x.txt'], 'locked/x.txt', { 'a.txt': 'A\n', 'locked/x.txt': 'mine\n' });
+          await refuses(['a.txt', 'locked/new.txt'], 'locked/new.txt', { 'a.txt': 'A\n', 'locked/new.txt': 'n\n' });
+          fs.chmodSync(locked(), 0o755);
+          fs.rmSync(path.join(locked(), 'x.txt'));
+          fs.chmodSync(locked(), 0o555);
+          await refuses(['a.txt', 'locked/x.txt'], 'locked/x.txt', { 'a.txt': 'A\n' });
+        });
+
+        it('refuses the hunks of a file in it with those of another', async () => {
+          write(workspace, { 'locked/x.txt': 'mine\n' });
+          const hunks = git(workspace, 'diff');
+          fs.chmodSync(locked(), 0o555);
+          await expect(userGit().discard(at(), { hunks, confirm: { files: ['a.txt', 'locked/x.txt'] } })).rejects.toMatchObject({ code: 'refused' });
+          expect([text('a.txt'), text('locked/x.txt')]).toEqual(['A\n', 'mine\n']);
+        });
+
+        it('refuses to stash or pop a file in it, and does nothing to the others', async () => {
+          write(workspace, { 'locked/x.txt': 'mine\n' });
+          fs.chmodSync(locked(), 0o555);
+          await expect(userGit().stash(at(), {})).rejects.toMatchObject({ code: 'refused', message: expect.stringContaining('"locked/x.txt"') });
+          expect(git(workspace, 'stash', 'list')).toBe('');
+          expect(porcelain(workspace)).toEqual([' M a.txt', ' M locked/x.txt']);
+          fs.chmodSync(locked(), 0o755);
+          const { stash } = await userGit().stash(at(), {});
+          fs.chmodSync(locked(), 0o555);
+          await expect(userGit().stashPop(at(), { stash: stash!.sha })).rejects.toMatchObject({ code: 'refused', message: expect.stringContaining('stash@{0}') });
+          expect(porcelain(workspace)).toEqual([]);
+        });
+      });
+
+      // Windows alone keeps a file another program has open from being replaced.
+      it.skipIf(process.platform !== 'win32')('refuses a file another program holds open, and does nothing to the others', async () => {
+        write(workspace, { 'a.txt': 'A\n', 'b.txt': 'mine\n' });
+        const script = "$f = [IO.File]::Open($env:HELD, 'Open', 'Read', 'Read'); [Console]::Out.WriteLine('held'); [void][Console]::In.ReadLine(); $f.Close()";
+        const holder = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { env: { ...process.env, HELD: path.join(workspace, 'b.txt') }, stdio: ['pipe', 'pipe', 'inherit'] });
+        const closed = new Promise((resolve) => holder.once('close', resolve));
+        try {
+          await new Promise((resolve, reject) => { holder.stdout.once('data', resolve); holder.once('error', reject); holder.once('exit', reject); });
+          await refuses(['a.txt', 'b.txt'], 'b.txt', { 'a.txt': 'A\n', 'b.txt': 'mine\n' });
+        } finally {
+          holder.stdin.end('\n');
+          await closed;
+        }
+        await discard('a.txt', 'b.txt');
+        expect(porcelain(workspace)).toEqual([]);
+      });
+    });
+
     it('refuses when the confirmation names other files', async () => {
       write(workspace, { 'a.txt': 'A\n', 'b.txt': 'B\n' });
       await expect(userGit().discard(at(), { paths: ['a.txt', 'b.txt'], confirm: { files: ['a.txt'] } }))
@@ -932,6 +1134,133 @@ describe.skipIf(!hasGit)('user git actions (ADR-0062)', () => {
       expect(before).toEqual(['D  b.txt', 'UU a.txt']);
       await expect(userGit().stash(at(), {})).rejects.toMatchObject({ code: 'git_failed' });
       expect(porcelain(workspace)).toEqual(before);
+    });
+
+    describe('that git could not give back whole', () => {
+      const ignoresCase = fs.existsSync(__filename.toUpperCase()) && fs.existsSync(__filename.toLowerCase());
+      const text = (file: string) => fs.readFileSync(path.join(workspace, file), 'utf8');
+
+      // Bug: the stash was made, and its pop brought back the other files and stopped at the folder.
+      it.each(['new', 'staged', 'ignored'])('refuses a file that became a folder, and stashes nothing (its file %s)', async (state) => {
+        if (state === 'ignored') fs.writeFileSync(path.join(workspace, '.git', 'info', 'exclude'), 'inner.txt\n');
+        fs.rmSync(path.join(workspace, 'a.txt'));
+        write(workspace, { 'a.txt/inner.txt': 'mine\n', 'b.txt': 'B\n' });
+        if (state === 'staged') git(workspace, 'add', '-A');
+        const before = porcelain(workspace);
+        await expect(userGit().stash(at(), {})).rejects.toMatchObject({ code: 'refused', message: expect.stringMatching(/^Nothing was stashed: "a\.txt" .*folder.*[Cc]ommit/) });
+        expect(porcelain(workspace)).toEqual(before);
+        expect([text('a.txt/inner.txt'), text('b.txt')]).toEqual(['mine\n', 'B\n']);
+        expect(git(workspace, 'stash', 'list')).toBe('');
+      });
+
+      it('still stashes a submodule taken out of the index, whose folder stays', async () => {
+        repo(path.join(workspace, 'sub'), { 'f.txt': '1\n' });
+        git(workspace, 'add', 'sub');
+        git(workspace, 'commit', '-q', '-m', 'sub');
+        git(workspace, 'rm', '-q', '--cached', 'sub');
+        write(workspace, { 'b.txt': 'B\n' });
+        const { stash } = await userGit().stash(at(), {});
+        await userGit().stashPop(at(), { stash: stash!.sha });
+        expect([text('b.txt'), text('sub/f.txt')]).toEqual(['B\n', '1\n']);
+      });
+
+      // Bug: git made the stash, then failed and left everything in place, and each try left another stash.
+      it.skipIf(!ignoresCase)('refuses a rename to other letters', async () => {
+        git(workspace, 'mv', 'b.txt', 'B.txt');
+        write(workspace, { 'B.txt': 'mine\n' });
+        const before = porcelain(workspace);
+        await expect(userGit().stash(at(), {})).rejects.toMatchObject({ code: 'refused', message: expect.stringContaining('"B.txt"') });
+        expect(porcelain(workspace)).toEqual(before);
+        expect(text('B.txt')).toBe('mine\n');
+        expect(git(workspace, 'stash', 'list')).toBe('');
+      });
+    });
+
+    describe('a pop that cannot bring everything back', () => {
+      const text = (file: string) => fs.readFileSync(path.join(workspace, file), 'utf8');
+
+      /** The pop is refused naming `named` and the stash, which stays; nothing else moved. */
+      async function refuses(sha: string, named: string): Promise<void> {
+        const before = porcelain(workspace);
+        const refusal = await userGit().stashPop(at(), { stash: sha }).then(() => undefined, (error: unknown) => error);
+        expect(refusal).toMatchObject({ code: 'refused' });
+        const { message } = refusal as Error;
+        expect(message).toMatch(/^Nothing was brought back: /);
+        for (const said of [`"${named}"`, 'safe', 'stash@{0}', sha.slice(0, 12)]) expect(message).toContain(said);
+        expect(porcelain(workspace)).toEqual(before);
+        expect(git(workspace, 'stash', 'list', '--format=%H').trim()).toBe(sha);
+      }
+
+      // Made by hand or by an earlier version, such a stash still exists.
+      it('refuses a stash of a file that became a folder, then gives it back once the file is away', async () => {
+        fs.rmSync(path.join(workspace, 'a.txt'));
+        write(workspace, { 'a.txt/inner.txt': 'mine\n', 'b.txt': 'B\n' });
+        git(workspace, 'stash', 'push', '-q', '--include-untracked');
+        const sha = git(workspace, 'rev-parse', 'stash@{0}').trim();
+        await refuses(sha, 'a.txt');
+        git(workspace, 'rm', '-q', 'a.txt');
+        git(workspace, 'commit', '-q', '-m', 'away');
+        await userGit().stashPop(at(), { stash: sha });
+        expect([text('a.txt/inner.txt'), text('b.txt')]).toEqual(['mine\n', 'B\n']);
+      });
+
+      // Bug: the edits to b.txt came back, the new file did not.
+      it.each(['new', 'committed', 'a folder'])('refuses where something else is at a new file of the stash (%s)', async (what) => {
+        write(workspace, { 'b.txt': 'B\n', 'n.txt': 'mine\n' });
+        const { stash } = await userGit().stash(at(), {});
+        write(workspace, what === 'a folder' ? { 'n.txt/other.txt': 'other\n' } : { 'n.txt': 'other\n' });
+        if (what === 'committed') { git(workspace, 'add', '-A'); git(workspace, 'commit', '-q', '-m', 'n'); }
+        await refuses(stash!.sha, what === 'a folder' ? 'n.txt/other.txt' : 'n.txt');
+        expect(text('b.txt')).toBe('b\n');
+      });
+
+      // Bug: git refused the edited file and brought the new one back all the same.
+      it('refuses where a file of the stash was edited again, with a new file in it', async () => {
+        write(workspace, { 'b.txt': 'B\n', 'n.txt': 'mine\n' });
+        const { stash } = await userGit().stash(at(), {});
+        write(workspace, { 'b.txt': 'later\n' });
+        await refuses(stash!.sha, 'b.txt');
+        expect(text('b.txt')).toBe('later\n');
+      });
+
+      it('refuses where a staged new file of the stash is there again', async () => {
+        write(workspace, { 'm.txt': 'm\n', 'n.txt': 'mine\n' });
+        git(workspace, 'add', 'm.txt');
+        const { stash } = await userGit().stash(at(), {});
+        write(workspace, { 'm.txt': 'other\n' });
+        await refuses(stash!.sha, 'm.txt');
+      });
+
+      it('gives back a new file in place of a folder', async () => {
+        write(workspace, { 'dir/a.ts': 'a\n' });
+        git(workspace, 'add', '-A');
+        git(workspace, 'commit', '-q', '-m', 'dir');
+        fs.rmSync(path.join(workspace, 'dir'), { recursive: true });
+        write(workspace, { dir: 'mine\n' });
+        const { stash } = await userGit().stash(at(), {});
+        await userGit().stashPop(at(), { stash: stash!.sha });
+        expect(text('dir')).toBe('mine\n');
+      });
+
+      it.each([false, true])('says which file is in a conflict, and that the stash is kept (something staged: %j)', async (staged) => {
+        write(workspace, { 'b.txt': 'mine\n' });
+        const { stash } = await userGit().stash(at(), {});
+        write(workspace, { 'b.txt': 'theirs\n' });
+        git(workspace, 'commit', '-q', '-am', 'theirs');
+        if (staged) { write(workspace, { 'a.txt': 'A\n' }); git(workspace, 'add', 'a.txt'); }
+        const refusal = await userGit().stashPop(at(), { stash: stash!.sha }).then(() => undefined, (error: unknown) => error);
+        expect(refusal).toMatchObject({ code: 'git_failed' });
+        for (const said of ['b.txt', 'conflict', 'safe', 'stash@{0}', stash!.sha.slice(0, 12)]) expect((refusal as Error).message).toContain(said);
+        expect(git(workspace, 'stash', 'list', '--format=%H').trim()).toBe(stash!.sha);
+      });
+
+      it('names the stash after git\'s own words where git refuses it', async () => {
+        write(workspace, { 'b.txt': 'mine\n' });
+        const { stash } = await userGit().stash(at(), {});
+        write(workspace, { 'b.txt': 'later\n' });
+        await expect(userGit().stashPop(at(), { stash: stash!.sha })).rejects.toMatchObject({ code: 'git_failed', message: expect.stringMatching(/b\.txt[^]*safe[^]*stash@\{0\}/) });
+        expect(text('b.txt')).toBe('later\n');
+      });
     });
 
     it('refuses a stash with nothing to stash', async () => {
