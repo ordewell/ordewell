@@ -156,6 +156,34 @@ describe('the checkout group', () => {
     off();
   });
 
+  // Bug: the confirmation was to bring the deleted file back, and the new one was written over.
+  it('asks again when a file shown as deleted is there again by the time of the yes', async () => {
+    const gone = { ...STATUS, unstaged: [{ path: 'src/app.ts', status: 'D' }] };
+    let now = gone;
+    const { daemon, off } = await mounted({ 'git.status': () => ok(now) });
+    const yes = async () => fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes to src/app.ts' }));
+    await screen.findByRole('dialog');
+    now = STATUS;
+    const reads = daemon.calls('git.status').length;
+    await yes();
+    await waitFor(() => expect(daemon.calls('git.status').length).toBeGreaterThan(reads + 1));
+    expect(daemon.calls('git.discard')).toHaveLength(0);
+    await yes();
+    await waitFor(() => expect(daemon.calls('git.discard')).toHaveLength(1));
+    off();
+  });
+
+  it('brings a deleted file back after one question', async () => {
+    const { daemon, off } = await mounted({ 'git.status': ok({ ...STATUS, unstaged: [{ path: 'src/app.ts', status: 'D' }] }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes to src/app.ts' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(daemon.calls('git.discard')).toHaveLength(1));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    off();
+  });
+
   it("puts the cursor in the commit box from Merge all's Commit first command", async () => {
     const { store, off } = await mounted();
     act(() => store.api.runCommand('checkout.focusCommit'));

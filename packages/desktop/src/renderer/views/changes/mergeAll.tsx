@@ -56,7 +56,10 @@ async function restore(api: FrameApi, stashes: Array<{ repo: string; sha: string
       const answer = await callDaemon('git.stashPop', {}, { workspace: api.workspace, repo, stash: sha });
       if (answer.warning) said.push(answer.warning);
     } catch (error) {
-      said.push(`${repoName(repo)}: ${messageOf(error)} Your changes are kept in stash ${sha.slice(0, 12)}.`);
+      const message = messageOf(error);
+      const stash = sha.slice(0, 12);
+      // The daemon names the stash itself; a lost connection or an older daemon does not.
+      said.push(`${repoName(repo)}: ${message}${message.includes(stash) ? '' : ` Your changes are kept in stash ${stash}.`}`);
     }
   }
   return said;

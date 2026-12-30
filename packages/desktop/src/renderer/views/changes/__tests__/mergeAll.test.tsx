@@ -160,6 +160,17 @@ describe('Merge all', () => {
     expect(banner(store, 'changes.restoreStash')).toBeUndefined();
   });
 
+  it.each([
+    ['Nothing was brought back. Your stashed edits are safe: they are kept in stash@{0} (' + SHA.slice(0, 12) + ').', ''],
+    ['The connection was lost.', ` Your changes are kept in stash ${SHA.slice(0, 12)}.`],
+  ])('names the stash once when it cannot be restored (%s)', async (error, added) => {
+    const { store, run } = await setup(OVERLAP, 'stash', { 'git.stashPop': { ok: false, status: 409, error } });
+    await run();
+    await act(async () => { await banner(store, 'changes.restoreStash')!.actions![0]!.run(); });
+    expect(banner(store, 'changes.restoreStash')?.body).toMatch(/: /);
+    expect(banner(store, 'changes.restoreStash')?.body?.endsWith(`: ${error}${added}`)).toBe(true);
+  });
+
   it('stops before the merge when the stash fails, and says so', async () => {
     const { daemon, store, run } = await setup(OVERLAP, 'stash', { 'git.stash': { ok: false, status: 500, error: 'index.lock exists' } });
     await run();

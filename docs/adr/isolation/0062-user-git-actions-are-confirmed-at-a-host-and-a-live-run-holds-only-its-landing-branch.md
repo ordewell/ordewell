@@ -74,7 +74,9 @@ start below Act stays the existing escalation (G9). Editing is confined to the c
   implied by a flag the surface sets on its own. A discard that would remove a
   file its confirmation does not name, such as a new or ignored one in a folder
   made where a deleted file goes back, or one that is only staged there, is refused
-  before it touches anything.
+  before it touches anything. So is one that would lose what no chosen row shows
+  (a file staged as deleted but still there with edits, a repository of its own),
+  or that git would stop half way through.
 - **Amend only while unpushed (G4).** Amend is offered, and accepted, only when
   `HEAD` is on no remote-tracking branch. Rewriting a pushed commit is out of
   scope.
@@ -184,6 +186,10 @@ A refusal is one of `landing_branch_held`, `confirm_stale`, `stale`,
 `git_failed` with git's text. The stash route never stashes the whole stack's
 top by position: it names the stash it made, and pop and drop take that name, so
 a stash that has moved is refused `stale` rather than taking another's changes.
+A stash git could not give back whole, and a pop that would bring back only some
+of it or write over a file git does not track, ignored ones too, are `refused`
+before anything moves; a pop that fails names the stash that
+still holds the edits.
 
 ## Testing decisions
 
@@ -261,3 +267,4 @@ a stash that has moved is refused `stale` rather than taking another's changes.
 - 2026-11-03 — implemented in full: the routes, interlock, preflight, save and terminal above are built, and dropping a stash is in the action set and the route table.
 - 2026-12-02 — G9 holds below Act; at Act a dirty tree does not block a start ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-27 — a dirty start below Act has a third answer, Start from my last commit (ADR-0013).
+- 2026-12-30 — a discard, stash or pop that would lose something or stop half way is refused whole, and a failed pop names its stash.
