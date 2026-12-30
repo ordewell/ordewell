@@ -64,6 +64,10 @@ coverage/
 # A coverage shard's results and coverage, which `test:coverage:merge` reads
 .vitest-reports/
 
+# The `result` symlink nix build leaves in the root, pointing into the local store
+/result
+/result-*
+
 # Python bytecode — regenerated on import, pinned to one interpreter version
 __pycache__/
 *.py[cod]
