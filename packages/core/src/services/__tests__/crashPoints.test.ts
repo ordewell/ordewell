@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeRunnerSession, makeSession, taskOf } from './sessionTestKit';
-import { fakeConfig, FakeWorktreeIsolation } from '../../testing';
+import { DIRTY_CHECKOUT, fakeConfig, FakeWorktreeIsolation } from '../../testing';
 import { createTask, flattenTasks, type LegacyPlanState, type Task } from '../../models/Task';
 import { resumeOwed, resumePlan } from '../resumeRun';
 import { SessionNotResumable } from '../harness/ordewellBinding';
@@ -703,6 +703,31 @@ describe('Resume run after a crash', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(after.spawned()).toEqual([]);
+    after.session.destroy();
+  });
+
+  it.each([
+    ['the user starts from their last commit', async (after: ReturnType<typeof host>) => { await after.session.continueFromLastCommit(); }],
+    ['the checkout is clean and Resume run is asked again', async (after: ReturnType<typeof host>, dirty: FakeWorktreeIsolation) => { dirty.availability = { active: true }; await resume(after); }],
+  ])('continues what the crash cut in its session once %s, after a dirty checkout held the run', async (_when, goOn) => {
+    const before = await running([task('t1', 1), task('t2', 2, { dependencies: ['t1'] })], new FakeWorktreeIsolation());
+    before.latest('t1').sessionId = 'native-t1';
+    before.latest('t1').emitEvent({ type: 'assistant_text_delta', runId: 'r1', text: 'Reading the code' });
+    await vi.waitFor(() => expect(savedSessionId(before, 't1')).toBe('native-t1'), { timeout: 1500 });
+    before.crash();
+    // The run's record is gone, as where it held nothing: the next start decides a run, and the checkout holds it.
+    const saved = loadSession(before.session.sessionId, workspace)!;
+    delete saved.plan.isolation;
+    saveSession(saved.plan, 'goal', workspace, before.session.sessionId);
+    const dirty = new FakeWorktreeIsolation();
+    dirty.availability = DIRTY_CHECKOUT;
+    const after = restarted(before, dirty);
+
+    expect(await resume(after)).toMatchObject({ payload: { result: { continued: [], started: [], blocked: expect.stringContaining('uncommitted changes') } } });
+    expect(after.spawns).toEqual([]);
+    await goOn(after, dirty);
+
+    await vi.waitFor(() => expect(after.spawns.map((s) => [s.taskId, s.resumeSessionId])).toEqual([['t1', 'native-t1']]));
     after.session.destroy();
   });
 
