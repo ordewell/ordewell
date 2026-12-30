@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { addCodeTools } from '@ordewell/ui';
 import type { FileBytes } from '../../../../files/api';
 import type { ViewerProps } from '../types';
 import MarkdownViewer from '../viewers/markdown';
@@ -117,11 +118,32 @@ describe('nothing in the file runs or loads', () => {
     ['mXSS through a select', '<select><template><style><!--</style><a rel="--></style></template></select><img src=x onerror=window.ran()>">', 'select, template, style, [onerror]'],
   ];
 
+  /**
+   * The drawn document without the preview's own code tools (ui codeTools.ts),
+   * each first checked to be exactly the markup the preview makes, so nothing
+   * of the file is in it.
+   */
+  function withoutCodeTools(): HTMLElement {
+    const made = document.createElement('div');
+    made.innerHTML = '<pre></pre>';
+    addCodeTools(made);
+    const tools = made.querySelector('.code-tools')!.outerHTML;
+    const copy = doc().cloneNode(true) as HTMLElement;
+    for (const block of [...copy.querySelectorAll('.code-block')]) {
+      expect(block.children).toHaveLength(2);
+      expect(block.firstElementChild!.outerHTML).toBe(tools);
+      expect(block.lastElementChild!.localName).toBe('pre');
+      block.replaceWith(block.lastElementChild!);
+    }
+    return copy;
+  }
+
   /** No running, loading or clobbering thing in the drawn document, whatever the attack. */
   function assertInert(): void {
+    const drawn = withoutCodeTools();
     const forbidden = 'script, style, iframe, frame, object, embed, applet, link, meta, base, svg, math, form, button, textarea, select, video, audio, template, noscript';
-    expect(doc().querySelector(forbidden)).toBeNull();
-    for (const element of doc().querySelectorAll('*')) {
+    expect(drawn.querySelector(forbidden)).toBeNull();
+    for (const element of drawn.querySelectorAll('*')) {
       for (const { name, value } of element.attributes) {
         expect(name).not.toMatch(/^(on|style$|id$|name$|target$|action$|formaction$|srcdoc$|xlink:)/i);
         // As the loosest reader would read it: decoded, without the whitespace and controls a URL parser skips.
@@ -142,7 +164,7 @@ describe('nothing in the file runs or loads', () => {
     (window as unknown as { ran: () => void }).ran = ran;
     draw(`Before\n\n${attack}\n\nInline ${attack} too\n`);
     await waitFor(() => expect(doc().querySelectorAll('.md-image:not([data-md-state])')).toHaveLength(0));
-    expect(doc().querySelector('article')?.querySelector(absent)).toBeNull();
+    expect(withoutCodeTools().querySelector('article')?.querySelector(absent)).toBeNull();
     assertInert();
     expect(ran).not.toHaveBeenCalled();
   });

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { MermaidDiagram } from '@ordewell/ui';
+import { copyCodeBlock, MermaidDiagram } from '@ordewell/ui';
 import { Button } from '@ordewell/ui/design';
 import { renderMermaid } from '@ordewell/ui/mermaid';
 import { loadMonaco, type MonacoApi } from '../../../../monaco';
@@ -271,6 +271,8 @@ export default function MarkdownViewer({ path, fileKey, file, readBytes, openFil
   const onClick = (event: MouseEvent<HTMLDivElement>): void => {
     const target = event.target as Element;
     if (target.closest('.md-mermaid-slot')) return;
+    // Its source, not the coloured text: Monaco's spaces are no-break ones.
+    if (copyCodeBlock(target, (code) => sources.get(code) ?? code.textContent ?? '')) return;
     const link = target.closest('a');
     if (!link || !event.currentTarget.contains(link)) return;
     event.preventDefault();

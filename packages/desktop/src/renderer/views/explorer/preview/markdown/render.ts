@@ -1,6 +1,7 @@
 import MarkdownIt from 'markdown-it';
 import type { StateCore, Token } from 'markdown-it';
 import footnote from 'markdown-it-footnote';
+import { addCodeTools } from '@ordewell/ui';
 import { MARK, sanitize, schemeOf } from './sanitize';
 
 /**
@@ -274,6 +275,9 @@ function decorate(body: HTMLElement, nonce: string): void {
   }
   for (const source of [...body.querySelectorAll('source')]) source.remove();
   for (const image of [...body.querySelectorAll('img')]) image.replaceWith(slotFor(image, []));
+
+  // A Mermaid block becomes a diagram with its own tools (viewers/markdown.tsx).
+  addCodeTools(body, (pre) => (pre.querySelector(':scope > code[data-md-lang]')?.getAttribute('data-md-lang') ?? '').toLowerCase() === 'mermaid');
 }
 
 let instance: MarkdownIt | undefined;

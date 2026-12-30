@@ -108,6 +108,9 @@
   white-space: pre;
 }
 .md-body pre code { padding: 0; background: none; font-size: 13px; }
+/* The block around a <pre> (its copy and wrap tools, ui styles.css) takes the spacing. */
+.md-body .code-block { margin: 0 0 1em; }
+.md-body .code-block > pre { margin: 0; }
 
 /* Mermaid diagrams share the block rhythm of .md-body without overflowing the column. */
 .md-body .md-mermaid-slot { max-width: 100%; margin: 0 0 1em; }
