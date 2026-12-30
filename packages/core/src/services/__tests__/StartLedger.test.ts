@@ -519,6 +519,36 @@ describe('StartLedger continues (ADR-0081)', () => {
     expect(ledger.pendingUnasked(() => false)).toBe(true);
   });
 
+  it('goes past one that waits for something else, and does not make one that is over or was asked anew since the drain began', async () => {
+    const again = { message: 'go on, once more', origin: 'user' };
+    const made: string[] = [];
+    const offered: string[] = [];
+    const ledger: StartLedger<string> = new StartLedger<string>({
+      ...claimant().stub,
+      continues: (id) => {
+        offered.push(id);
+        if (id === 'waits') return 'waits';
+        if (id === 'over') return 'ends';
+        return { start: async () => { made.push(id); ledger.oweContinue('anew', again); } };
+      },
+    });
+    for (const id of ['waits', 'over', 'made', 'anew']) ledger.oweContinue(id, OWED);
+    await ledger.offer('now');
+    expect(offered).toEqual(['waits', 'over', 'made']);
+    expect(made).toEqual(['made']);
+    expect(['waits', 'over', 'made', 'anew'].map((id) => ledger.owesContinue(id))).toEqual([true, false, false, true]);
+  });
+
+  it('is dropped where its run came to nothing, and with its task where the plan has it no more', () => {
+    const { ledger } = ledgerOf();
+    ledger.oweContinue('a', OWED);
+    ledger.oweContinue('b', OWED);
+    ledger.dropContinue('a');
+    expect(ledger.owesContinue('a')).toBe(false);
+    ledger.planLoaded(planOf((id) => id !== 'b'), { keepsChosen: true, edited: true });
+    expect(ledger.owesContinue('b')).toBe(false);
+  });
+
   it('outlasts the load its run begins with, and neither another plan nor the user\'s Stop', () => {
     const { ledger } = ledgerOf();
     ledger.oweContinue('a', OWED);
