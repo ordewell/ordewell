@@ -1054,6 +1054,7 @@ export class DaemonSessionHost {
             idleSince: task?.idleSince ?? null,
             continuable: task?.continuable === true,
             approvals: task?.awaitingApproval ?? 0,
+            ...(this.snapshot.behind ? { behind: true } : {}),
             ...(task?.isolation?.state === 'conflict' && task.isolation.repairWaits ? { repairWaits: task.isolation.repairWaits } : {}),
           };
         },
@@ -3004,7 +3005,9 @@ export class DaemonSessionHost {
   private redrawn = false;
 
   private catchUp(): void {
-    if (this.snapshot.behind && this.redrawn && !this.parts?.owes) this.update({ behind: undefined });
+    if (!this.snapshot.behind || !this.redrawn || this.parts?.owes) return;
+    this.update({ behind: undefined });
+    for (const log of this.taskLogs.values()) log.refresh();
   }
 
   private planState(): Pick<SessionSnapshotView, 'planRead' | 'progress'> {

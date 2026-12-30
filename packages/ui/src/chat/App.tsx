@@ -149,7 +149,6 @@ export default function App({ layout = 'chat', selection, readBack }: {
   const [childChoice, setChildChoice] = useState<string | null>(null);
   const [childNotice, setChildNotice] = useState<ChildNotice>(NO_CHILD_NOTICE);
   const childComposer = useChildDrafts(bridge, setChildNotice);
-  const childAnswers = useChildAnswers(bridge, setChildNotice);
   const [boxWords] = useState(() => new BoxWords());
   useEffect(() => bridge.subscribe(boxWords.receive), [bridge, boxWords]);
   // A childView on its way when the person left, of any child, is one the host
@@ -188,6 +187,10 @@ export default function App({ layout = 'chat', selection, readBack }: {
     runnerDiscoveryErrors, plannerDiscoveryErrors, modelDiscovery,
     skills, taskSkills, checkpoint, taskOutput, run, activity, starting, dockExpanded, dockHeight, settingsRequest, accountLimits, plannerTurnStartedAt,
   } = host;
+  /** The questions the plan's rows have a form for. */
+  const offeredHere = useMemo(() => offeredQuestions(plan, run.tasks), [plan, run.tasks]);
+  // Only the plan's rows have forms on such a surface, and its chat is drawn beside them.
+  const childAnswers = useChildAnswers(bridge, setChildNotice, undefined, layout === 'plan' ? touch?.answers : undefined, plan && !touch?.behind ? offeredHere : undefined);
   const setPlan = useCallback((v: Updatable<HostState['plan']>) => dispatch({ type: 'patchPlan', plan: v }), []);
   const setError = useCallback((v: string) => dispatch({ type: 'patchError', error: v }), []);
   const setIsReady = useCallback((v: boolean) => dispatch({ type: 'patchReady', ready: v }), []);
@@ -874,9 +877,6 @@ export default function App({ layout = 'chat', selection, readBack }: {
     const timer = setTimeout(() => setStopArmed(false), STOP_ARM_MS);
     return () => clearTimeout(timer);
   }, [stopArmed, plannerBusy]);
-
-  /** The questions the plan's rows have a form for. */
-  const offeredHere = useMemo(() => offeredQuestions(plan, run.tasks), [plan, run.tasks]);
 
   // Kept with the children's answers, not in the row: a refusal can come when
   // the row has moved on, or its question has.

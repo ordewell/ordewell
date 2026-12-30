@@ -75,6 +75,8 @@ export type HostToTaskLog =
    */
   | { type: 'accountLimits'; limits: readonly AccountLimitSnapshot[] }
   | { type: 'attachmentsRemoved' }
+  /** Words a page before this one sent and the task did not get, for the box. */
+  | { type: 'giveBack'; draft: string; attachments?: Attachment[] }
   /**
    * A refused control. `draft` is what the box gave up to send, handed back;
    * `takeBack` names the queued message whose take-back the runner beat, so
