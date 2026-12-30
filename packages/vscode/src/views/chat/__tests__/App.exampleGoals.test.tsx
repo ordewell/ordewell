@@ -6,7 +6,7 @@ import App from '../App';
 import { api, hostBridge, post } from './hostBridge';
 
 const READY: IsolationPreview = { status: 'ready', code: true, shared: [], repos: [{ path: '.', head: { kind: 'branch', branch: 'main', commit: 'a1b2c3d' }, dirty: false }] };
-const REVIEW = 'Review this project and list the five riskiest places. Change no files.';
+const REVIEW = "List this project's five riskiest places. Change nothing.";
 const composer = (): HTMLTextAreaElement => document.querySelector('textarea')!;
 const choose = (): Promise<void> => act(async () => { fireEvent.click(screen.getByRole('button', { name: REVIEW })); });
 const examples = (): Element | null => document.querySelector('.empty-state-examples');

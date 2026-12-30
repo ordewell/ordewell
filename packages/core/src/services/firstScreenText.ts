@@ -34,7 +34,7 @@ export function uncommittedNotice(preview: IsolationPreview | null | undefined, 
   if (preview?.status !== 'dirty') return null;
   const found = `Uncommitted changes${where(preview.repos.filter((repo) => repo.dirty))}.`;
   if (level === undefined) return found;
-  return `${found} ${actsForUser(level) ? 'A run starts from your last commit, without them.' : 'A run will ask you how to start.'}`;
+  return `${found} ${actsForUser(level) ? 'A run starts from your last commit, without them.' : 'A run asks how to start.'}`;
 }
 
 /** What goes ahead without asking once a goal is sent (ADR-0030); null where everything asks. */

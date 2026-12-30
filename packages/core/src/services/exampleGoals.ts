@@ -1,15 +1,15 @@
 import type { IsolationPreview } from '../interfaces/IWorktreeIsolation';
 
-/** For a folder with code in it. The first only reads, so a first try changes nothing. */
+/** For a folder with code in it. The first only reads, so a first try changes nothing. Every goal here fits one line of the first screen. */
 const FOR_CODE = [
-  'Review this project and list the five riskiest places. Change no files.',
+  "List this project's five riskiest places. Change nothing.",
   'Add tests for the part of this project that has the fewest',
   'Bring the README up to date with what the code does',
 ] as const;
 
 /** For a folder of documents or data. The first only reads here too. */
 const FOR_FILES = [
-  'List what is unclear or out of date in these files. Change no files.',
+  'List what is unclear or outdated here. Change nothing.',
   'Write a one-page summary of what is in this folder',
   'Build a one-page website from what is in this folder',
 ] as const;

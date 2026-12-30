@@ -22,7 +22,7 @@ const key = (name: string, char?: string): Action => ({ type: 'key', key: { name
 const typed = (state: TuiState, words: string): TuiState => [...words].reduce((next, char) => reduce(next, key('char', char)).state, state);
 const loaded = (last: LastGoal | null): Action => ({ type: 'lastGoalLoaded', last });
 const TRY = 'For example · Tab fills one in';
-const FIRST = 'Review this project and list the five riskiest places. Change no files.';
+const FIRST = "List this project's five riskiest places. Change nothing.";
 
 describe('the start screen before any run', () => {
   it('is the question, who plans, goals to try and the folder, over the invitation to describe one', () => {
@@ -53,7 +53,7 @@ describe('what the start screen says to know', () => {
   });
 
   it('follows the supervisor\'s level, and is quiet about a clean folder', () => {
-    expect(text(launched({ isolationPreview: DIRTY }))).toContain('Uncommitted changes on main. A run will ask you how to start.');
+    expect(text(launched({ isolationPreview: DIRTY }))).toContain('Uncommitted changes on main. A run asks how to start.');
     expect(text(launched({ isolationPreview: DIRTY, runSettingsKnown: false }))).not.toContain('A run ');
     expect(text(launched())).not.toMatch(/Uncommitted|Autorun|autonomy/);
   });

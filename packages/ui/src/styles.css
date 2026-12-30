@@ -2364,6 +2364,10 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   display: none;
 }
 
+.empty-state.short .empty-state-examples {
+  margin-block: 0;
+}
+
 .empty-state-logo {
   display: flex;
   align-items: center;
@@ -2493,6 +2497,7 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   gap: 2px;
   width: 100%;
   max-width: var(--first-screen-column);
+  margin-block: 8px;
   text-align: left;
 }
 

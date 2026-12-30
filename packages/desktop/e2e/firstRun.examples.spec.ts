@@ -26,6 +26,9 @@ test('the examples stay and hold still under a growing goal, and undo brings tha
   await expect(example).toBeVisible();
   const places = (): Promise<number[]> => editor.locator('.empty-state').evaluate((page) =>
     [...page.querySelectorAll('h2, .empty-state-planner, .empty-state-examples > *')].map((el) => el.getBoundingClientRect().top));
+  // One line each at the page's normal width: the lead above them is one.
+  const heights = await editor.locator('.empty-state-example').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height));
+  expect(Math.max(...heights)).toBeLessThan(40);
   const before = await places();
   const height = (await composer.boundingBox())!.height;
 

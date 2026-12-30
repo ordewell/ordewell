@@ -8,7 +8,7 @@ const dirty = (...repos: PreviewRepo[]): IsolationPreview => ({ status: 'dirty',
 describe('uncommittedNotice', () => {
   it('names the branch, and says what a run does about it at the level set now', () => {
     const preview = dirty(repo('.', true));
-    const asks = 'Uncommitted changes on main. A run will ask you how to start.';
+    const asks = 'Uncommitted changes on main. A run asks how to start.';
     expect(uncommittedNotice(preview, 'watch')).toBe(asks);
     expect(uncommittedNotice(preview, 'off')).toBe(asks);
     expect(uncommittedNotice(preview, 'act')).toBe('Uncommitted changes on main. A run starts from your last commit, without them.');
