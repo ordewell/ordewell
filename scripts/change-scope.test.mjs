@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { after, describe, it } from 'node:test';
+import { load } from 'js-yaml';
 import {
   ALWAYS_STEPS,
   BUILD_OUTPUTS,
@@ -83,37 +84,37 @@ describe('a change inside workspaces', () => {
     const scope = selected('packages/core/src/services/createSession.ts');
     assert.equal(scope.mode, 'selected');
     assert.deepEqual(scope.suites, { [CORE]: 'full', [UI]: 'quick', [VSCODE]: 'quick', [CLI]: 'quick', [WEB]: 'quick', [DESKTOP]: 'quick' });
-    assert.deepEqual(offChecks(scope), ['ios', 'relay', 'tour']);
+    assert.deepEqual(offChecks(scope), ['ios', 'nix', 'relay', 'tour']);
   });
 
   it('takes the cli and desktop with web, drives the app on the daemon, and leaves core, vscode and what only they prove', () => {
     const scope = selected('packages/web/server/routes/settings.ts');
     assert.deepEqual([...scope.workspaces].sort(), [CLI, DESKTOP, WEB]);
-    assert.deepEqual(offChecks(scope), ['engine', 'integration', 'ios', 'merge', 'planner', 'relay', 'sandbox', 'tour']);
+    assert.deepEqual(offChecks(scope), ['engine', 'integration', 'ios', 'merge', 'nix', 'planner', 'relay', 'sandbox', 'tour']);
   });
 
   it('keeps a cli change to the cli', () => {
     const scope = selected('packages/cli/src/tui/view.ts');
     assert.deepEqual(scope.workspaces, [CLI]);
-    assert.deepEqual(offChecks(scope), ['desktop', 'engine', 'integration', 'ios', 'merge', 'planner', 'relay', 'sandbox', 'tour']);
+    assert.deepEqual(offChecks(scope), ['desktop', 'engine', 'integration', 'ios', 'merge', 'nix', 'planner', 'relay', 'sandbox', 'tour']);
   });
 
   it('takes vscode and desktop with ui, and runs the real VS Code and the app for it: both draw from ui\'s dist', () => {
     const scope = selected('packages/ui/src/chat/App.tsx');
     assert.deepEqual(scope.workspaces, [UI, VSCODE, DESKTOP]);
-    assert.deepEqual(offChecks(scope), ['binary', 'engine', 'ios', 'merge', 'planner', 'relay', 'sandbox']);
+    assert.deepEqual(offChecks(scope), ['binary', 'engine', 'ios', 'merge', 'nix', 'planner', 'relay', 'sandbox']);
   });
 
   it('runs the real VS Code for a vscode change, and no container or app', () => {
     const scope = selected('packages/vscode/src/extension.ts');
     assert.deepEqual(scope.workspaces, [VSCODE]);
-    assert.deepEqual(offChecks(scope), ['binary', 'desktop', 'engine', 'ios', 'merge', 'planner', 'relay', 'sandbox', 'tour']);
+    assert.deepEqual(offChecks(scope), ['binary', 'desktop', 'engine', 'ios', 'merge', 'nix', 'planner', 'relay', 'sandbox', 'tour']);
   });
 
   it('keeps a desktop change to desktop and drives the app for it: nothing is built on it, and no container or VS Code proves it', () => {
     const scope = selected('packages/desktop/src/main/daemon/DaemonManager.ts');
     assert.deepEqual(scope.workspaces, [DESKTOP]);
-    assert.deepEqual(offChecks(scope), ['binary', 'engine', 'integration', 'ios', 'merge', 'planner', 'relay', 'sandbox', 'windows']);
+    assert.deepEqual(offChecks(scope), ['binary', 'engine', 'integration', 'ios', 'merge', 'nix', 'planner', 'relay', 'sandbox', 'windows']);
     assert.equal(scope.checks.desktop, true);
     assert.equal(scope.checks.tour, true);
   });
@@ -235,7 +236,7 @@ describe('what a pull request owes, diff by diff', () => {
     const tiers = (suites) => Object.fromEntries(Object.entries(suites).map(([dir, tier]) => [dir.split('/').at(-1), tier]));
     return { mode: scope.mode, linux: tiers(scope.suites), windows: tiers(scope.windowsSuites), off: offChecks(scope) };
   };
-  const ALL_OFF = ['bench', 'binary', 'desktop', 'engine', 'harness', 'integration', 'ios', 'lint', 'merge', 'package', 'planner', 'relay', 'sandbox', 'suites', 'tour', 'typecheck', 'windows'];
+  const ALL_OFF = ['bench', 'binary', 'desktop', 'engine', 'harness', 'integration', 'ios', 'lint', 'merge', 'nix', 'package', 'planner', 'relay', 'sandbox', 'suites', 'tour', 'typecheck', 'windows'];
   const nothing = { mode: 'docs', linux: {}, windows: {}, off: ALL_OFF };
   const everything = (mode) => ({
     mode,
@@ -261,7 +262,7 @@ describe('what a pull request owes, diff by diff', () => {
       mode: 'selected',
       linux: { core: 'full', ui: 'quick', vscode: 'quick', cli: 'full', web: 'quick', desktop: 'quick' },
       windows: { core: 'full', vscode: 'quick', cli: 'full', web: 'quick' },
-      off: ['ios', 'relay', 'tour'],
+      off: ['ios', 'nix', 'relay', 'tour'],
     }],
     ['a README alone: nothing past the checks every change owes', ['README.md'], nothing],
     ['translated READMEs alone: docs, as README.md is', ['README.zh-CN.md', 'README.ja.md', 'README.ko.md'], nothing],
@@ -270,30 +271,30 @@ describe('what a pull request owes, diff by diff', () => {
       mode: 'selected', linux: { ui: 'quick' }, windows: {}, off: ALL_OFF.filter((c) => !['lint', 'suites'].includes(c)),
     }],
     ['vitest.setup.ts: every suite in full, everywhere vitest runs', ['vitest.setup.ts'], {
-      mode: 'selected', ...everything('selected'), off: ['bench', 'binary', 'desktop', 'harness', 'integration', 'ios', 'package', 'planner', 'relay', 'tour', 'typecheck'],
+      mode: 'selected', ...everything('selected'), off: ['bench', 'binary', 'desktop', 'harness', 'integration', 'ios', 'nix', 'package', 'planner', 'relay', 'tour', 'typecheck'],
     }],
     ['.gitattributes: the Windows suites and harness, whose checkouts it changes', ['.gitattributes'], {
       mode: 'selected', linux: {}, windows: { core: 'full', vscode: 'full', cli: 'full', web: 'full' },
       off: ALL_OFF.filter((c) => !['windows', 'harness'].includes(c)),
     }],
     ['a desktop change: desktop in full, its drive and tour, no Windows suite', ['packages/desktop/src/main/index.ts'], {
-      mode: 'selected', linux: { desktop: 'full' }, windows: {}, off: ['binary', 'engine', 'integration', 'ios', 'merge', 'planner', 'relay', 'sandbox', 'windows'],
+      mode: 'selected', linux: { desktop: 'full' }, windows: {}, off: ['binary', 'engine', 'integration', 'ios', 'merge', 'nix', 'planner', 'relay', 'sandbox', 'windows'],
     }],
     ['a ui change: ui in full, vscode and desktop quick, the tour', ['packages/ui/src/chat/App.tsx'], {
       mode: 'selected', linux: { ui: 'full', vscode: 'quick', desktop: 'quick' }, windows: { vscode: 'quick' },
-      off: ['binary', 'engine', 'ios', 'merge', 'planner', 'relay', 'sandbox'],
+      off: ['binary', 'engine', 'ios', 'merge', 'nix', 'planner', 'relay', 'sandbox'],
     }],
     ['a web change: web in full, cli and desktop quick, no tour', ['packages/web/server/routes/settings.ts'], {
       mode: 'selected', linux: { cli: 'quick', web: 'full', desktop: 'quick' }, windows: { cli: 'quick', web: 'full' },
-      off: ['engine', 'integration', 'ios', 'merge', 'planner', 'relay', 'sandbox', 'tour'],
+      off: ['engine', 'integration', 'ios', 'merge', 'nix', 'planner', 'relay', 'sandbox', 'tour'],
     }],
     ['a core-internal change: core in full, its dependents quick, the app\'s drive but no tour', ['packages/core/src/services/PlanPrompts.ts'], {
       mode: 'selected',
       linux: { core: 'full', ui: 'quick', vscode: 'quick', cli: 'quick', web: 'quick', desktop: 'quick' },
       windows: { core: 'full', vscode: 'quick', cli: 'quick', web: 'quick' },
-      off: ['ios', 'relay', 'tour'],
+      off: ['ios', 'nix', 'relay', 'tour'],
     }],
-    ['a change to core\'s exports: every dependent in full, still no tour', ['packages/core/src/index.ts'], { ...everything('selected'), off: ['ios', 'relay', 'tour'] }],
+    ['a change to core\'s exports: every dependent in full, still no tour', ['packages/core/src/index.ts'], { ...everything('selected'), off: ['ios', 'nix', 'relay', 'tour'] }],
     ['package-lock.json: everything but ios, which installs nothing from it', ['package-lock.json'], { ...everything('full'), off: ['ios'] }],
     ['the CLI installer and its docs: the bench step, here and on Windows, and no suite or tour', [
       'scripts/install/cli.sh', 'scripts/install/cli.test.mjs', 'docs/troubleshooting.md', 'CHANGELOG.md',
@@ -303,7 +304,7 @@ describe('what a pull request owes, diff by diff', () => {
       'packages/cli/src/main.ts', 'packages/cli/src/utils/longDash.ts', 'packages/cli/src/utils/__tests__/longDash.test.ts',
     ], {
       mode: 'selected', linux: { cli: 'full' }, windows: { cli: 'full' },
-      off: ['desktop', 'engine', 'integration', 'ios', 'merge', 'planner', 'relay', 'sandbox', 'tour'],
+      off: ['desktop', 'engine', 'integration', 'ios', 'merge', 'nix', 'planner', 'relay', 'sandbox', 'tour'],
     }],
   ]) {
     it(title, () => assert.deepEqual(owed(selected(...paths)), expected));
@@ -623,8 +624,8 @@ describe('a path outside the workspaces that only some checks read', () => {
     ['scripts/test-temp.mjs', ALL, WINDOWS_ALL, ['bench', 'desktop', 'engine', 'harness', 'merge', 'planner', 'sandbox', 'suites', 'windows']],
     ['scripts/test-temp.test.mjs', {}, {}, ['bench', 'harness']],
     ['.gitattributes', {}, WINDOWS_ALL, ['harness', 'windows']],
-    ['flake.nix', {}, {}, []],
-    ['flake.lock', {}, {}, []],
+    ['flake.nix', {}, {}, ['nix']],
+    ['flake.lock', {}, {}, ['nix']],
     ['bench/README.md', {}, {}, []],
     ['bench/scale/README.md', {}, {}, []],
     ['bench/live/.gitignore', {}, {}, []],
@@ -793,7 +794,9 @@ describe('the full fallback', () => {
       const scope = selected('packages/cli/src/main.ts', path);
       assert.equal(scope.mode, 'full');
       assert.ok(scope.reason.includes(path), scope.reason);
-      assert.deepEqual(offChecks(scope), NOT_IOS.includes(path) ? ['ios'] : []);
+      // What the flake reads, so only these of them build it.
+      const builds = ['package-lock.json', 'package.json', 'packages/web/package.json'].includes(path);
+      assert.deepEqual(offChecks(scope), [...(NOT_IOS.includes(path) ? ['ios'] : []), ...(builds ? [] : ['nix'])]);
       assert.deepEqual([...scope.workspaces].sort(), [CLI, CORE, DESKTOP, UI, VSCODE, WEB]);
     });
   }
@@ -2533,8 +2536,9 @@ describe('every CI job', () => {
 
   it('sets Node up through the setup action, straight after checkout', () => {
     // The relay installs relay/ itself, on the Node 22.19 wrangler needs, and not
-    // the root's workspaces; the ios job installs nothing and runs node only to confirm.
-    const own = ['relay', 'ios'];
+    // the root's workspaces; the ios job installs nothing and runs node only to
+    // confirm, and so does the nix job, whose build fetches for itself.
+    const own = ['relay', 'ios', 'nix'];
     const others = jobs.filter((job) => !own.some((name) => job.startsWith(`${name}:\n`))).join('');
     assert.doesNotMatch(others, /actions\/setup-node|run: npm ci/);
     for (const job of nodeJobs.filter((name) => !own.includes(name))) {
@@ -2544,5 +2548,49 @@ describe('every CI job', () => {
       assert.match(jobSteps[0], /^uses: actions\/checkout@/, job);
       assert.match(jobSteps[1], /^\s+uses: \.\/\.github\/actions\/setup$/m, job);
     }
+  });
+});
+
+describe('the nix job', () => {
+  const scoped = (...paths) => selectScope(paths, workspaces);
+
+  it('builds the flake for a change to what it reads, alone or in a full run', () => {
+    for (const path of ['flake.nix', 'flake.lock', 'package-lock.json', 'package.json', 'packages/cli/package.json', 'packages/ui/package.json']) {
+      assert.equal(scoped(path).checks.nix, true, path);
+      assert.equal(scoped('packages/cli/src/main.ts', path).checks.nix, true, path);
+      assert.equal(scoped('.github/workflows/ci.yml', path).checks.nix, true, path);
+    }
+  });
+
+  it('is left out of every other pull request, a full one included', () => {
+    for (const path of ['packages/cli/src/main.ts', 'README.md', '.github/workflows/ci.yml', 'scripts/change-scope.mjs', 'relay/package.json', 'relay/package-lock.json', 'tsconfig.json']) {
+      assert.equal(scoped(path).checks.nix, false, path);
+    }
+  });
+
+  it('is run again by a push and every night, and not by the merge queue', () => {
+    for (const event of ['push', 'schedule', 'workflow_dispatch']) assert.equal(scopeForEvent(event, '.', workspaces).checks.nix, true, event);
+    assert.equal(scopeForEvent('merge_group', '.', workspaces).checks.nix, false);
+  });
+
+  it('fails Required checks when a pull request that owes it did not pass it', () => {
+    const needs = (scope, nix) => ({
+      scope: { result: 'success', outputs: { scope: JSON.stringify(scope) } },
+      ...Object.fromEntries(Object.keys(STEPS_BY_JOB).map((job) => [job, { result: 'success', outputs: { confirmed: 'true' } }])),
+      ...Object.fromEntries(['real-engine', ...Object.keys(WINDOWS_JOBS)].map((job) => [job, { result: 'success', outputs: {} }])),
+      ...Object.fromEntries(SEED_JOBS.map((job) => [job, { result: 'skipped', outputs: {} }])),
+      nix: { result: nix, outputs: {} },
+    });
+    for (const result of ['failure', 'cancelled', 'skipped']) {
+      assert.deepEqual(gateFailures('pull_request', needs(scoped('flake.nix'), result)), [`nix: ${result}`]);
+    }
+    assert.deepEqual(gateFailures('pull_request', needs(scoped('README.md'), 'skipped')), []);
+  });
+
+  it('is one of the jobs Required checks waits for, and confirms the steps it ran', () => {
+    const ci = load(readFileSync('.github/workflows/ci.yml', 'utf8'));
+    assert.ok(ci.jobs['required-checks'].needs.includes('nix'));
+    assert.equal(ci.jobs.nix.if, "${{ !cancelled() && needs.scope.outputs.nix != 'false' }}");
+    assert.deepEqual(ci.jobs.nix.steps.map((step) => step.id).filter((id) => STEPS_BY_JOB.nix.nix.includes(id)), STEPS_BY_JOB.nix.nix);
   });
 });

@@ -44,8 +44,9 @@ the update line, and decides only where they appear.
   ([ADR-0063](../surfaces/0063-the-desktop-app-is-an-electron-client-of-the-shared-daemon.md)
   H9); a copy no command
   updates in place is told what would instead: "`npx ordewell@latest` runs it"
-  for an npx run, "pull and rebuild this checkout" for a source checkout or a
-  development build. Only a 200 whose JSON object names a version says
+  for an npx run, "update it with `nix profile upgrade ordewell` or
+  `nix flake update ordewell`" for a Nix install, "pull and rebuild this
+  checkout" for a source checkout or a development build. Only a 200 whose JSON object names a version says
   anything; a 204, a 200 naming none, any other status, a body that is not a
   JSON object, a network failure or no answer within three seconds is no
   answer at all, since a cold server can answer 204 for a release it knows.
@@ -195,6 +196,7 @@ never pings: the tool it runs knows which version is the latest.
 | A Homebrew binary | `brew upgrade ordewell`. |
 | A global npm install of `ordewell` or `@ordewell/cli` | `npm install -g <that package>@latest`; on Windows `npm.cmd`, through a shell. |
 | An npx run | Nothing: it says `npx ordewell@latest` runs the latest. |
+| A Nix install (its script is under `/nix/store/`) | Nothing: it says Nix updates it, with `nix profile upgrade ordewell` for a profile install and `nix flake update ordewell` for a flake input. |
 | A project's own npm install | Nothing: it names the project and `npm install ordewell@latest` there. |
 | A source checkout or a development build | Nothing: it says to pull and rebuild. |
 
@@ -351,4 +353,5 @@ still running afterwards, and one with the same contract is driven.
 - 2026-11-17 — every answer's version is kept for every copy and never cleared by no news; the hourly timer re-reads it, in the process that showed the notice too.
 - 2026-12-02 — `ordewell demo` starts no version check ([ADR-0079](../surfaces/0079-ordewell-demo-runs-the-real-engine-with-scripted-runners-in-a-throwaway-repository.md)).
 - 2026-12-23: only installs are counted: a source checkout, a development run of the desktop app or the VS Code extension, and CI send nothing.
+- 2026-12-30 — a Nix install is told to update with Nix. It is an install, so it sends the check.
 - 2026-12-30 — a ping that got no answer is remembered (`unanswered`), so the desktop app's "Check for Updates…" no longer calls the running version the latest with no network. It sends no second ping for it.

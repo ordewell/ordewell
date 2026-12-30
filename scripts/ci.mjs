@@ -278,6 +278,8 @@ const CI_ONLY = {
   'Generate the Xcode project': 'needs XcodeGen on macOS: ios/README.md',
   'Test OrdewellKit on a simulator': 'needs macOS with Xcode: `swift test` in ios/OrdewellKit (ios/README.md)',
   'Build the app for the simulator': 'needs macOS with Xcode: ios/README.md',
+  'Install Nix': 'it installs Nix system-wide, which a local run does not do for you',
+  'Build the Nix flake': 'needs Nix on Linux: `nix build .#ordewell`',
   'Install dependencies': 'the first step checks node_modules against the lockfile: run `npm ci` yourself when it does not match',
   'Install bubblewrap, zsh, ripgrep and pytest if the image lacks them': 'the sandbox step installs the first three itself where sudo does not prompt; pytest is named as unverified where it is missing',
   'Install dependencies and build every package': 'the first job’s two build steps build the same packages',

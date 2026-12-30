@@ -4,8 +4,9 @@
 // Selection only ever narrows from everything: a path no owner here claims, a
 // git failure and every event but a pull request all mean the full run, less,
 // in the merge queue, the checks QUEUE_MAY_SKIP names. So a new root config or
-// a new package costs time, never a missed check. The one check a full run of
-// a change may leave out is ios, for files its job never has (IOS_NEVER_HAS).
+// a new package costs time, never a missed check. The checks a full run of a
+// pull request may leave out are ios, for files its job never has
+// (IOS_NEVER_HAS), and nix, for a change to nothing the flake reads (NIX_INPUTS).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
@@ -24,7 +25,7 @@ const DOCS = /^(docs\/.+|(README(\.[^/]+)?|CHANGELOG|CONTEXT|CONTRIBUTING|AGENTS
  */
 export const CHECKS = [
   'suites', 'merge', 'typecheck', 'lint', 'package', 'bench', 'windows', 'harness',
-  'sandbox', 'planner', 'integration', 'desktop', 'tour', 'engine', 'binary', 'relay', 'ios',
+  'sandbox', 'planner', 'integration', 'desktop', 'tour', 'engine', 'binary', 'relay', 'ios', 'nix',
 ];
 
 /**
@@ -68,21 +69,24 @@ export const STEPS_BY_JOB = {
   // The iOS app (ios/), on a macOS runner: the generated Xcode project,
   // OrdewellKit's tests on a simulator, and a simulator build of the app.
   ios: { ios: ['ios-project', 'ios-kit-tests', 'ios-app-build'] },
+  // The Nix flake's build of the terminal app (flake.nix).
+  nix: { nix: ['nix-install', 'nix-build'] },
 };
 
 /** Step ids that every change owes, all in build-and-test. */
 export const ALWAYS_STEPS = STEPS_BY_JOB['build-and-test'].always;
 
 /**
- * The checks a merge-queue run leaves out; it runs every other one. ios alone:
- * its job needs a macOS runner, and when GitHub has none the job fails without
- * starting, which threw the entry out of the queue. Nothing goes unproven for
- * long: a pull request the change can break it by ran it before it was queued
- * (`Required checks`), the nightly run covers what only a combination of merged
- * pull requests breaks, and app-store-update.yml, which sends a release's iOS
- * app to Apple, builds it first.
+ * The checks a merge-queue run leaves out; it runs every other one. ios: its job
+ * needs a macOS runner, and when GitHub has none the job fails without
+ * starting, which threw the entry out of the queue. nix: it builds only for a
+ * change to what the flake reads, which a queue run does not work out. Nothing
+ * goes unproven for long: a pull request whose change can break either ran it
+ * before it was queued (`Required checks`), the nightly run covers what only a
+ * combination of merged pull requests breaks, and app-store-update.yml, which
+ * sends a release's iOS app to Apple, builds it first.
  */
-export const QUEUE_MAY_SKIP = ['ios'];
+export const QUEUE_MAY_SKIP = ['ios', 'nix'];
 
 /** The step ids each check stands for, whichever job runs them. */
 export const STEPS_BY_CHECK = Object.fromEntries(CHECKS.flatMap((check) => {
@@ -261,7 +265,8 @@ const owes = (...checks) => () => ({ checks });
  * IOS_NEVER_HAS names what still cannot reach the ios job.
  */
 const ROOT_OWNERS = [
-  // The Nix flake (packaging only): no workspace build, test or CI job reads it.
+  // The Nix flake (packaging only): no workspace build or test reads it, and
+  // the nix job is turned on by NIX_INPUTS, not here.
   [/^flake\.(nix|lock)$/, owes()],
   // Root lint (`eslint . --ext .ts,.tsx`) reads it, and so does ui's
   // webviewImports.lint.test.ts, which lints with its overrides. No other
@@ -463,6 +468,15 @@ const ROOT_OWNERS = [
  */
 const IOS_NEVER_HAS = /^(packages\/[^/]+\/)?(package\.json|AUTHORS\.md)$|^package-lock\.json$/;
 
+/**
+ * What the Nix flake builds from that a change can break it by: itself, its
+ * pinned nixpkgs, the lockfile it reads each dependency from and the manifests.
+ * The sources it compiles are proved by the other jobs' builds.
+ */
+const NIX_INPUTS = /^(flake\.(nix|lock)|package-lock\.json|(packages\/[^/]+\/)?package\.json)$/;
+
+const owesNix = (paths) => paths.some((path) => NIX_INPUTS.test(path));
+
 /** What a path owes, or nothing when only the full run can judge it. */
 function ownerOf(path, workspaces) {
   if (DOCS.test(path)) return {};
@@ -478,12 +492,14 @@ function leavesIosAlone(path, workspaces) {
   return owner !== undefined && !owner.checks?.includes('ios');
 }
 
-/** The full run for a change holding `path`, which no owner judges, less ios when the whole change leaves it alone. */
+/** The full run for a change holding `path`, which no owner judges, less ios and nix where the whole change leaves them alone. */
 function unjudgedScope(path, paths, workspaces) {
   const reason = `${path} is outside what selection can judge`;
-  if (!paths.every((each) => leavesIosAlone(each, workspaces))) return fullScope(reason, workspaces);
-  const scope = fullScope(`${reason}; ios left out: nothing it reads changed`, workspaces);
-  return { ...scope, checks: { ...scope.checks, ios: false } };
+  const ios = !paths.every((each) => leavesIosAlone(each, workspaces));
+  const nix = owesNix(paths);
+  const left = [...(ios ? [] : ['ios']), ...(nix ? [] : ['nix'])];
+  const scope = fullScope(left.length ? `${reason}; ${left.join(' and ')} left out: nothing read there changed` : reason, workspaces);
+  return { ...scope, checks: { ...scope.checks, ios, nix } };
 }
 
 function merge(into, suites = {}, dirs) {
@@ -533,6 +549,7 @@ export function selectScope(paths, workspaces) {
     // windows-harness runs the bench step, the planner loop and the VS Code
     // integration test on Windows, so it is owed when any of them is.
     harness: owed.has('harness') || owed.has('bench') || owed.has('planner') || owed.has('integration'),
+    nix: owesNix(paths),
   };
   const checks = checksFor((check) => on[check] === true);
   const owesAny = CHECKS.some((check) => checks[check]);

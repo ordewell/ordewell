@@ -12,7 +12,7 @@ import { cliVersion } from './version';
  * the tool asked knows which is the latest.
  *
  * A copy no command can update in place (an npx run, a project's own install,
- * a source checkout) is told what would, and nothing runs.
+ * a Nix install, a source checkout) is told what would, and nothing runs.
  */
 
 /** The installer every release publishes, which `install.sh` on the site also serves. */
@@ -141,6 +141,7 @@ export function planUpdate(deps: SelfUpdateDeps = {}): UpdatePlan {
 
 type NodeCopy =
   | { kind: 'npx' }
+  | { kind: 'nix' }
   | { kind: 'source'; dir: string }
   | { kind: 'npm'; entry: string; modules: string; pkg: string };
 
@@ -151,6 +152,8 @@ function nodeCopy(deps: SelfUpdateDeps, sea: SeaDeps): NodeCopy {
   const entry = realPath(deps.entry ?? process.argv[1] ?? '', sea);
   // npm exec keeps what it fetches in its cache's _npx/, and fetches anew when asked for @latest.
   if (slashed(entry).toLowerCase().includes('/_npx/')) return { kind: 'npx' };
+  // Nix's store is read-only and only Nix fills it, whichever way the package in it is laid out.
+  if (slashed(entry).startsWith('/nix/store/')) return { kind: 'nix' };
   const installed = /^(.*?\/node_modules)\/(ordewell|@ordewell\/cli)\//.exec(slashed(entry));
   if (!installed) return { kind: 'source', dir: dirname(entry) };
   return { kind: 'npm', entry, modules: installed[1], pkg: installed[2] };
@@ -175,6 +178,7 @@ export function updateHint(command: string, deps: Pick<SelfUpdateDeps, 'sea' | '
   if (isSea(sea)) return command;
   const copy = nodeCopy(deps, sea);
   if (copy.kind === 'npx') return '`npx ordewell@latest` runs it';
+  if (copy.kind === 'nix') return 'update it with `nix profile upgrade ordewell` or `nix flake update ordewell`';
   if (copy.kind === 'source') return 'pull and rebuild this checkout';
   return command;
 }
@@ -213,6 +217,10 @@ function planNodeUpdate(deps: SelfUpdateDeps, sea: SeaDeps): UpdatePlan {
   const copy = nodeCopy(deps, sea);
   if (copy.kind === 'npx') {
     return nothing('This copy runs through npx, so there is no install to update: `npx ordewell@latest` runs the latest.');
+  }
+  if (copy.kind === 'nix') {
+    return nothing('Nix installed this copy, so Nix updates it: `nix profile upgrade ordewell` for a profile install, '
+      + 'or `nix flake update ordewell` and a rebuild where Ordewell is a flake input, as on NixOS.');
   }
   if (copy.kind === 'source') {
     return nothing(`This copy runs from a source checkout or a development build (${copy.dir}): pull and rebuild it to update.`);

@@ -1,3 +1,5 @@
+# CI's `nix` job builds this when it, flake.lock, package-lock.json or a
+# package.json changes (.github/workflows/ci.yml).
 {
   description = "Ordewell's terminal app";
 

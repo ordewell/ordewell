@@ -84,8 +84,8 @@ Options:
 
 Update Ordewell the way it was installed: the installer for a standalone
 binary, \`brew upgrade ordewell\` for Homebrew, \`npm install -g\` for an npm copy.
-A copy no command can update in place (npx, a project's own install, a source
-checkout) is told what would, and nothing runs.
+A copy no command can update in place (npx, a project's own install, Nix, a
+source checkout) is told what would, and nothing runs.
 
 Options:
   --dry-run   Print the command that would run; run nothing

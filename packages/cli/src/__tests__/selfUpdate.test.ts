@@ -283,6 +283,8 @@ describe('ordewell update', () => {
       ['an npx run', '/home/me/.npm/_npx/0a1b2c/node_modules/ordewell/bin/ordewell.js', 'npx ordewell@latest'],
       ['an npx run on Windows', 'C:\\Users\\me\\AppData\\Local\\npm-cache\\_npx\\0a1b2c\\node_modules\\ordewell\\bin\\ordewell.js', 'npx ordewell@latest'],
       ['a project’s own install', '/home/me/app/node_modules/ordewell/bin/ordewell.js', 'npm install ordewell@latest'],
+      ['a Nix install', '/nix/store/0c1f9zq2-ordewell-0.20.0/lib/ordewell/packages/cli/dist/main.js', '`nix profile upgrade ordewell`'],
+      ['a Nix package laid out as an npm one', '/nix/store/0c1f9zq2-ordewell-0.20.0/lib/node_modules/@ordewell/cli/dist/main.js', '`nix flake update ordewell`'],
       ['a source checkout', '/home/me/src/ordewell/packages/cli/dist/main.js', 'pull'],
     ])('runs nothing for %s and says what would', async (_, entry, advice) => {
       const m = machine({ sea: node, entry, outputs: { 'npm root -g': '/usr/lib/node_modules' } });
