@@ -62,6 +62,7 @@ function fakeChat() {
   const view = Object.assign(new SessionView(() => {}), { conversation, run });
   const provider = {
     onMessage: messages.event,
+    onShown: () => ({ dispose() {} }),
     view,
     conversation,
     run,
@@ -1643,10 +1644,14 @@ function liveChat() {
   const provider = new RealChatViewProvider({ toString: () => 'file:///ext' } as unknown as vscode.Uri);
   const posted: HostToWebview[] = [];
   let receive: (msg: WebviewToHost) => void = () => {};
+  let visibility: () => void = () => {};
+  const view = { visible: true };
   const open = (): void => {
     provider.resolveWebviewView({
+      get visible() { return view.visible; },
       show: vi.fn(),
       onDidDispose: () => ({ dispose() {} }),
+      onDidChangeVisibility: (fn: () => void) => { visibility = fn; return { dispose() {} }; },
       webview: {
         options: {}, html: '', cspSource: 'vscode-resource:', asWebviewUri: (u: unknown) => u,
         onDidReceiveMessage: (fn: (msg: WebviewToHost) => void) => { receive = fn; return { dispose() {} }; },
@@ -1662,6 +1667,8 @@ function liveChat() {
     /** The webview is torn down and comes back, as on a window reload: it says `ready`. */
     reload: () => { open(); receive({ type: 'ready' }); },
     send: (msg: WebviewToHost) => receive(msg),
+    /** Another view of the side bar takes its place, or it comes back. */
+    visible: (visible: boolean) => { view.visible = visible; visibility(); },
     cards: () => provider.conversation.blocks.flatMap((b) => (b.type === 'approval' ? [[b.approvalId, b.status]] : [])),
   };
 }
@@ -2495,6 +2502,31 @@ describe('the last session on the empty screen', () => {
       chat.send({ type: 'openSession', sessionId: 'session-old' });
       await vi.waitFor(() => expect(run).toHaveBeenCalledWith('ordewell.loadSessionById', 'session-old'));
     } finally { end(); }
+  });
+});
+
+describe('the repositories notice once the view is back from behind Source Control', () => {
+  it('is read again though the window kept the focus, with the last answer left on screen', async () => {
+    const chat = liveChat();
+    const at = (commit: string, dirty: boolean): IsolationPreview => ({ status: dirty ? 'dirty' : 'ready', shared: [], repos: [{ path: '.', head: { kind: 'branch', branch: 'main', commit }, dirty }] });
+    let checkout = at('ae063b1', true);
+    const preview = vi.fn(async () => checkout);
+    const h = harness({ chatProvider: chat.provider, isolationPreview: { preview } });
+    const sent = () => chat.posted.flatMap((m) => (m.type === 'isolationPreview' ? [m.preview] : []));
+    try {
+      await h.host.start();
+      await vi.waitFor(() => expect(sent()).toEqual([at('ae063b1', true)]));
+
+      chat.visible(false);
+      checkout = at('8039f1a', false);
+      expect(preview).toHaveBeenCalledTimes(1);
+      chat.visible(true);
+
+      await vi.waitFor(() => expect(sent()).toEqual([at('ae063b1', true), at('8039f1a', false)]));
+    } finally {
+      h.host.dispose();
+      fs.rmSync(h.workspace, { recursive: true, force: true });
+    }
   });
 });
 

@@ -20,6 +20,7 @@ function providerWithCapture(): { provider: ChatViewProvider; posted: { type: st
   const provider = new ChatViewProvider({ toString: () => 'file:///ext' } as unknown as vscode.Uri);
   const posted: { type: string }[] = [];
   const fakeView = {
+    onDidChangeVisibility: () => ({ dispose() {} }),
     show: vi.fn(),
     onDidDispose: (fn: () => void) => { onDispose = fn; return { dispose() {} }; },
     webview: {
@@ -222,6 +223,7 @@ describe('ChatViewProvider.showPlanStatus', () => {
     const { posted } = (() => {
       const next: { type: string }[] = [];
       first.provider.resolveWebviewView({
+        onDidChangeVisibility: () => ({ dispose() {} }),
         show: vi.fn(), onDidDispose: () => ({ dispose() {} }),
         webview: { options: {}, html: '', cspSource: '', asWebviewUri: (u: unknown) => u, onDidReceiveMessage: () => ({ dispose() {} }), postMessage: (msg: { type: string }) => { next.push(msg); return Promise.resolve(true); } },
       } as unknown as vscode.WebviewView, {} as never, {} as never);

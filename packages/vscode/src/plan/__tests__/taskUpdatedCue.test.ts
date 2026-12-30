@@ -26,6 +26,7 @@ function setup() {
   const provider = new ChatViewProvider({ toString: () => 'file:///ext' } as unknown as vscode.Uri);
   const posted: Array<{ type: string; [key: string]: unknown }> = [];
   provider.resolveWebviewView({
+    onDidChangeVisibility: () => ({ dispose() {} }),
     show: vi.fn(), onDidDispose: () => ({ dispose() {} }),
     webview: { options: {}, html: '', cspSource: '', asWebviewUri: (u: unknown) => u, onDidReceiveMessage: () => ({ dispose() {} }), postMessage: (msg: { type: string }) => { posted.push(msg); return Promise.resolve(true); } },
   } as unknown as vscode.WebviewView, {} as never, {} as never);

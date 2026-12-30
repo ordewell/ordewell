@@ -40,7 +40,12 @@ function phoneEnv(bridge: PhoneBridge): HostEnv {
     openExternal: (url) => { void bridge.openLink(url).catch(() => undefined); },
     // Nothing of a session is kept on the phone.
     storage: { get: () => null, set: () => undefined },
-    onFocus: () => () => undefined,
+    // The page is told nothing by the app: the web view says when it is in front again.
+    onFocus: (listener) => {
+      const shown = (): void => { if (document.visibilityState === 'visible') listener(); };
+      document.addEventListener('visibilitychange', shown);
+      return () => document.removeEventListener('visibilitychange', shown);
+    },
   };
 }
 
@@ -51,7 +56,7 @@ export class PhoneSessionHost extends DaemonSessionHost {
   constructor(private readonly start: PhoneSessionStart, private readonly phone: PhoneTransport, private readonly bridge: PhoneBridge, options: DaemonSessionHostOptions = {}) {
     super(start.workspace, phone, phoneEnv(bridge), { tellRestored: false, rereadOnRejoin: true, inParts: true, startOnce: true, ...(start.start ? { newSessionId: start.sessionId } : {}), ...options });
     this.memory = start.memory;
-    this.offStatus = phone.onStatus((status) => { if (status.state !== 'connected') return; this.sending?.connected(); void this.show(); });
+    this.offStatus = phone.onStatus((status) => { if (status.state !== 'connected') return; this.sending?.connected(); void this.show(); this.checkoutChanged(); });
   }
 
   /** Whether the session itself is on screen, and not the blank one every host starts with. */

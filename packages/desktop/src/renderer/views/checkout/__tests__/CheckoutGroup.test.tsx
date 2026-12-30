@@ -78,6 +78,33 @@ describe('the checkout group', () => {
     off();
   });
 
+  it('tells the first screen when a look of its own finds the checkout moved in a terminal, and not when it did not', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      let head = 'abc123';
+      const { daemon, off } = await mounted({ 'git.repos': () => ok({ repos: [repo({ head })] }), 'workspaces.isolationPreview': ok({ preview: { status: 'ready', repos: [], shared: [] } }) });
+      const reads = () => daemon.calls('workspaces.isolationPreview').length;
+      const looks = () => daemon.calls('git.repos').length;
+      await act(() => daemonHost(WORKSPACE).handle({ type: 'ready' }));
+      const look = async () => {
+        const before = looks();
+        await act(async () => { vi.advanceTimersByTime(5000); });
+        await waitFor(() => expect(looks()).toBe(before + 1));
+        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+      };
+      const before = reads();
+
+      await look();
+      expect(reads()).toBe(before);
+      head = 'def456';
+      await look();
+      expect(reads()).toBe(before + 1);
+      off();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('stages and unstages one file and all changes through the daemon routes', async () => {
     const { daemon, off } = await mounted();
 

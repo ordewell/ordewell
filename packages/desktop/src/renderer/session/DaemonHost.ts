@@ -3,6 +3,7 @@ import { confirm as askInWindow } from './ConfirmDialog';
 import { desktopHostEnv, type DesktopDialogs } from './desktopHostEnv';
 import { electronTransport } from './electronTransport';
 import { revealTask as revealInPlan } from './selection';
+import { onCheckoutChange } from '../views/checkout/checkoutEvents';
 
 // The session logic is ui's, shared with every host; the frame's views read these names from here.
 export type { Confirm, HeldLink, Reviewer, SessionNavigator, SessionSnapshotView, TakeOverOutcome } from '@ordewell/ui/host';
@@ -19,6 +20,8 @@ const LOST_WAIT_MS = 30_000;
  * plan panel's selection, which is the frame's.
  */
 export class DaemonHost extends DaemonSessionHost {
+  private readonly offCheckout: () => void;
+
   constructor(workspace: string, ask: Confirm = askInWindow, options: DaemonHostOptions = {}) {
     const { askForKey, openLogin, ...timings } = options;
     super(workspace, electronTransport, desktopHostEnv({
@@ -26,6 +29,12 @@ export class DaemonHost extends DaemonSessionHost {
       ...(askForKey ? { askForKey } : {}),
       ...(openLogin ? { openLogin } : {}),
     }), { lostWaitMs: LOST_WAIT_MS, ...timings });
+    this.offCheckout = onCheckoutChange(() => this.checkoutChanged());
+  }
+
+  override release(): void {
+    this.offCheckout();
+    super.release();
   }
 
   // Declared again one prototype up from an instance: vitest's spy on a getter looks for it only there, and restores it wrongly otherwise.

@@ -111,3 +111,15 @@ describe('the welcome preview discards a stale read', () => {
     expect(next.effects).toEqual([{ type: 'loadIsolationPreview' }]);
   });
 });
+
+describe('the welcome preview when the terminal comes back to the front', () => {
+  it('is read again with the last answer left on screen, and only on the start screen', () => {
+    const state = welcome({ isolationPreview: preview('dirty', [on('.', 'main', { dirty: true })]) });
+
+    const back = reduce(state, { type: 'windowFocused' });
+    expect(back.effects).toEqual([{ type: 'loadIsolationPreview', quiet: true }]);
+    expect(back.state).toBe(state);
+
+    expect(reduce(welcome({ sessionId: 's1' }), { type: 'windowFocused' }).effects).toEqual([]);
+  });
+});
