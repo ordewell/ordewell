@@ -42,6 +42,7 @@
 | Desktop app | [Download for macOS, Windows or Linux](https://ordewell.ai/download) |
 | Terminal | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS and Linux; on Windows, [use npm](#install-the-terminal-app)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| Nix | `nix profile install github:ordewell/ordewell` ([terminal app, Linux](#nix)) |
 | iPhone | [App Store](https://apps.apple.com/app/id6852482132): follow and steer the agents on your own computer |
 
 **You need** a coding agent you already use, such as Claude Code or Codex,
@@ -145,6 +146,20 @@ installer's options, such as another folder or uninstalling, run
 type `npm.cmd` and `ordewell.cmd`, or use Command Prompt. [Git for Windows](https://gitforwindows.org/)
 is required. The terminal UI runs natively; its mouse and paste need Node.js
 22.17 or newer. See the [platform notes](https://ordewell.ai/docs#platforms).
+
+### Nix
+
+The flake builds the terminal app from source on Linux:
+
+```bash
+nix run github:ordewell/ordewell -- demo       # try it
+nix profile install github:ordewell/ordewell   # install it
+```
+
+On NixOS, add `github:ordewell/ordewell` as a flake input and put
+`ordewell.packages.${system}.default` in `environment.systemPackages`.
+This follows `main`, not the latest release.
+Update with `nix profile upgrade ordewell` or `nix flake update ordewell`, not `ordewell update`.
 
 ### VS Code
 
