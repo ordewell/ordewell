@@ -91,8 +91,9 @@ describe('selecting a child plan', () => {
     release('a');
     await vi.waitFor(() => expect(parent.planTasks[0].status).toBe('completed'), WAIT);
 
-    expect(said).toContain('Everything this run landed is merged into its delegated task\'s branch already.');
-    expect(said).not.toContain('Everything this run landed is merged into your branch already.');
+    // The merge's own line says where the work went, and the close does not say it again.
+    await vi.waitFor(() => expect(said).toContainEqual(expect.stringMatching(/^Merged \S+ into its delegated task's branch\.$/)), WAIT);
+    expect(said.filter((line) => /already\.$|your (checked-out )?branch/.test(line))).toEqual([]);
     expect(existsSync(join(root, 'a.txt'))).toBe(false);
     parent.destroy();
   });

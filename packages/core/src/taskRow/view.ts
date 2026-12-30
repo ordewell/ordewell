@@ -1,3 +1,4 @@
+import { INTERRUPTED_REASON } from '../models/cutReasons';
 import { taskUsageSummary, type AttemptUsage, type TaskUsageSummary } from '../models/Usage';
 import type { AwaitingReason, TaskType, Verdict } from '../models/Task';
 import type { FindingSeverity, HandoffCommit, HandoffDigest } from '../models/Handoff';
@@ -251,6 +252,8 @@ export interface TaskRowView {
   skipReason: string | null;
   /** Why a failed task failed: its verdict's first sentence, which says it for the user; null for any other, or one failed with no reason. */
   failure: string | null;
+  /** Its `failed` is a restart's doing, not its own: Ordewell stopped under it, and Resume run or a retry takes it up (ADR-0081). */
+  interrupted?: true;
   /** An ops task changed tracked files in the user's checkout and nothing was committed. */
   opsChangedFiles: boolean;
   /** The ancestors, by title, a force start went past the merge gate of. */
@@ -491,6 +494,7 @@ export function taskRowView(task: TaskRowSubject, context: TaskRowContext = {}):
     redoneBy: redoneBy(task, reading, blocked.length > 0),
     skipReason: task.status === 'skipped' ? task.skipReason ?? null : null,
     failure: task.status === 'failed' ? firstSentence(task.verdict?.reason) : null,
+    ...(task.status === 'failed' && task.verdict?.reason === INTERRUPTED_REASON ? { interrupted: true as const } : {}),
     opsChangedFiles: task.status === 'awaiting_user' && task.awaitingReason === 'files-changed',
     forcedPastGate: task.forcedPastGate?.length ? task.forcedPastGate : null,
     loop,

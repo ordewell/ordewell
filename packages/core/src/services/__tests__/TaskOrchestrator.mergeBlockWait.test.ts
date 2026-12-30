@@ -221,7 +221,7 @@ describe('an automatic merge that stopped, while the user turns automatic mergin
     isolation.mergeIntoCheckedOut = async (run) => { settings.mergeAtGatesAutomatically = false; return merge(run); };
     await vi.advanceTimersByTimeAsync(MINUTE);
     expect(ops('mergeIntoCheckedOut')).toBe(2);
-    expect(notifications.warn).toHaveBeenLastCalledWith('Automatic Merge all for task 2 stopped. The merge gate is waiting for you.');
+    expect(notifications.warn).toHaveBeenLastCalledWith(expect.stringMatching(/^Automatic Merge all for task 2 stopped: merging into your branch conflicts in README\.md: .*\. The merge gate is waiting for you\.$/));
 
     delete (isolation as { mergeIntoCheckedOut?: unknown }).mergeIntoCheckedOut;
     settings.mergeAtGatesAutomatically = true;

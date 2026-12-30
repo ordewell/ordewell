@@ -41,7 +41,7 @@ import { LimitPauses, type LimitWait, type ResumeNow } from './LimitPauses';
 import { TurnRetries, type RetryWait } from './TurnRetries';
 import { MergeBlockWait, blocksThatClear, stopKey, type MergeWaiting } from './MergeBlockWait';
 import { BranchRepairs } from './BranchRepairs';
-import { blockNotices, branchWords, checkoutWords, retriesWhen, stoppedForYou } from './mergeResultNotice';
+import { blockNotices, branchWords, checkoutWords, landedNotice, retriesWhen, stoppedForYou, type MergeWording } from './mergeResultNotice';
 import { IDLE_RUN, heldFrom, nextRunState, type RunEvent, type RunState } from './runState';
 import { Attempts, type Admitted, type AttemptReads, type AttemptEnvironment, type AttemptEnded, type EndedAttempt } from './Attempts';
 import { TaskControlError } from './TaskControlError';
@@ -680,6 +680,10 @@ export class TaskOrchestrator {
         const task = store.get(taskId);
         return !!task && continuability(task).ok;
       },
+      goesOn: (taskId) => {
+        const task = store.get(taskId);
+        return !!task && (resumesOnItsOwn(task) || resumePlan(store.planTasks, () => false).resume.some(({ id }) => id === taskId));
+      },
       landedOn: (taskId) => landedOnOf(taskId, store.allTasks),
       ...(options.sessionId ? { sessionId: options.sessionId } : {}),
       ...(options.actsForUser ? { actsForUser: options.actsForUser } : {}),
@@ -1069,6 +1073,11 @@ export class TaskOrchestrator {
     return this.mergeLanded(undefined, options.besideOps === true);
   }
 
+  /** The words the command seam tells a merge by, asked for before it is made. */
+  mergeWords(): MergeWording {
+    return this.runs.mergeWords();
+  }
+
   /** The tasks whose live attempts work in the user's checkout, which hold every Merge all but the one the user confirms (ADR-0020). */
   get opsInCheckout(): readonly Task[] {
     return this.attempts.excludingMergeAll().flatMap((id) => this.store.get(id) ?? []);
@@ -1094,8 +1103,12 @@ export class TaskOrchestrator {
       lease = reserved.lease;
       // What the user acts on to free a merge that stops is measured from here: a move while it runs counts.
       if (trigger) headsBefore = await this.runs.checkedOutHeads().catch((): null => null);
-      // An automatic merge that stops as it last stopped is no news, in the run's words or the merge's.
-      result = await this.runs.merge((r) => !trigger || r.outcome === 'merged' || stopKey(r) !== this.mergeStopSaid, (r) => this.followMerge(r));
+      // Each merge is one line: the command seam's for one that was asked for, the transcript's for an automatic one that landed, and
+      // `autoMergeEnded`'s for one that stopped. Left to the run's own words is what none of them says, a child plan's branch among it.
+      result = await this.runs.merge((r) => {
+        if (r.outcome === 'merged') return r.nothing || (trigger && this.runs.inChildPlan) ? 'all' : trigger ? 'repairs' : 'none';
+        return trigger && r.repairedBy && stopKey(r) !== this.mergeStopSaid ? 'all' : 'none';
+      }, (r) => this.followMerge(r));
     } catch (err) {
       if (!trigger) refused = { error: err };
       else threw = err;
@@ -1191,12 +1204,15 @@ export class TaskOrchestrator {
     const what = trigger.kind === 'gate' ? `Automatic Merge all for task ${this.store.get(trigger.taskId)?.order ?? trigger.taskId}` : 'Automatic Merge all at the end of the run';
     const { inChildPlan } = this.runs;
     const yours = trigger.kind === 'gate' ? 'The merge gate is waiting for you' : 'The run is handed over to you to merge';
+    // A group can stop part-way, and what it merged stays.
+    const already = result.landed?.length ? ` ${landedNotice(result.landed)}` : '';
     const after = inChildPlan ? 'What landed stays on the run\'s integration branch' : yours;
     // How it went is said already, with what repairs it; its landing merges again, or says what is left to the user.
     if (result.repairedBy) return;
-    if (byItself) this.tell('warn', `${what} is held back: ${blockNotices(byItself, inChildPlan).join('; ')}. Ordewell looks again by itself, changing nothing in ${inChildPlan ? 'that worktree' : 'your checkout'}, and merges once that clears.`);
-    else if (waits) this.tell('warn', `${what} stopped: ${stoppedForYou(result, inChildPlan)}. ${after}; ${retriesWhen(result, inChildPlan)}.`);
-    else this.tell('warn', `${what} stopped. ${after}.`);
+    if (byItself) this.tell('warn', `${what} is held back: ${blockNotices(byItself, inChildPlan).join('; ')}. Ordewell looks again by itself, changing nothing in ${inChildPlan ? 'that worktree' : 'your checkout'}, and merges once that clears.${already}`);
+    else if (waits) this.tell('warn', `${what} stopped: ${stoppedForYou(result, inChildPlan)}.${already} ${after}; ${retriesWhen(result, inChildPlan)}.`);
+    // One that threw has just said why.
+    else this.tell('warn', `${what} stopped${threw === undefined ? `: ${stoppedForYou(result, inChildPlan)}` : ''}.${already} ${after}.`);
   }
 
   /** Look for landed work the user merged by hand or took back out, for a planner turn about to be told of it. */
@@ -1224,8 +1240,10 @@ export class TaskOrchestrator {
     }
     this.closeOwedToMerge = false;
     this.mergeOwedAtClose = false;
+    let merged = false;
     if (this.mergesAtClose) {
-      await this.mergeLanded({ kind: 'run_end' });
+      const result = await this.mergeLanded({ kind: 'run_end' });
+      merged = result.outcome === 'merged' && !result.nothing;
       if (this.repairsBranch()) return this.tick();
       // Work that landed while it merged left a task at its gate: the tick merges there, and closes the run itself.
       if (this.mergesAtGates && this.gatedInPlan().length > 0) return this.tick();
@@ -1237,7 +1255,7 @@ export class TaskOrchestrator {
     this.attempts.runEnded();
     // Before the close awaits git, where the next run may already open.
     this.runEnded(false);
-    await this.runs.close();
+    await this.runs.close({ merged });
   }
 
   private runEnded(stopped: boolean): void {

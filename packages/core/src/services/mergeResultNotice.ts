@@ -91,8 +91,12 @@ export function retriesWhen(stop: Exclude<IsolationMergeResult, { outcome: 'merg
     : `Ordewell tries again by itself once your checked-out branch moves${where}, or when you use Merge all`;
 }
 
-/** What to do about repos that are off their branch, whose branch dropped what the run took in, or whose user's git setting stands against the merge, when that is all that kept it back. */
-function branchFix(blocked: IsolationMergeBlock[], integration: string): string {
+/** What the user does next about repos one and the same thing kept back; empty where nothing single clears them, or it is for git to say. */
+function nextStep(blocked: IsolationMergeBlock[], integration: string): string {
+  const all = (reason: IsolationMergeBlock['reason']): boolean => blocked.length > 0 && blocked.every((b) => b.reason === reason);
+  if (all('uncommitted-changes')) return ' Commit or stash them, then merge again.';
+  if (all('merge-in-progress')) return ` Finish or abort ${blocked.length === 1 ? 'it' : 'them'}, then merge again.`;
+  if (all('index-locked')) return ' Merge again once it is done.';
   if (blocked.length > 0 && blocked.every((b) => b.reason === 'dropped-commits')) return ` Commit again what you want to keep and press Merge all again, or merge ${integration} with git and leave out what you dropped.`;
   if (blocked.length > 0 && blocked.every((b) => b.reason === 'git-setting')) return ` Merge ${integration} with git the way you want it, or change the setting and press Merge all again.`;
   if (blocked.length === 0 || blocked.some((b) => b.reason !== 'wrong-branch')) return '';
@@ -173,7 +177,7 @@ function howItWent(result: IsolationMergeResult, branch: string, group: boolean,
         const stoppedAt = result.blocked.map((b) => b.repo).join(', ');
         return { level: 'warn', message: `Stopped before ${stoppedAt}, which is as it was: ${blockNotices(result.blocked, inChildPlan).join('; ')}. ${landedNotice(result.landed)}` };
       }
-      return { level: 'warn', message: `Merged nothing: ${blockNotices(result.blocked, inChildPlan).join('; ')}.${inChildPlan ? '' : branchFix(result.blocked, branch)}` };
+      return { level: 'warn', message: `Merged nothing: ${blockNotices(result.blocked, inChildPlan).join('; ')}.${inChildPlan ? '' : nextStep(result.blocked, branch)}` };
     case 'conflict':
       return {
         level: 'warn',
@@ -198,6 +202,26 @@ function howItWent(result: IsolationMergeResult, branch: string, group: boolean,
   }
 }
 
+/** How a merge about to begin will be told; see {@link mergeWording}. */
+export interface MergeWording {
+  /** Why it stopped and what the user does next, as the one line every surface says of it. */
+  stopped(result: Exclude<IsolationMergeResult, { outcome: 'merged' }>): string;
+  /** What a merge that went through brought in through a conflict repair (ADR-0015): a leading-space sentence, or empty. */
+  repaired: string;
+}
+
+/**
+ * The words for the merge of a run, addressed to its user. Taken before it: a
+ * full merge clears the run up, with the names it would be told by.
+ */
+export function mergeWording(branch: string, group: boolean, repaired: readonly IsolationLandedTask[], inChildPlan = false): MergeWording {
+  return {
+    // No person merges a child plan's branch by hand: it comes in through its task.
+    stopped: (result) => (inChildPlan ? describeMergeResult(result, branch, group, repaired, true) : mergeOutcome(result, branch, group, repaired)).message,
+    repaired: repairedNotice({ landed: repaired }),
+  };
+}
+
 /**
  * What "Merge all" did and what the user can do next, in words every surface
  * shares: a group takes the shared wording and, when nothing or not everything
@@ -212,7 +236,7 @@ export function mergeOutcome(
 ): { ok: boolean; message: string } {
   const ok = result.outcome === 'merged';
   const underRepair = result.outcome !== 'merged' && result.repairedBy !== undefined;
-  if (!group && result.outcome === 'conflict' && !underRepair) {
+  if (!group && result.outcome === 'conflict' && !result.landed?.length && !underRepair) {
     return { ok, message: `Merging ${branch} conflicted${inFiles(result.files)}, so nothing changed. Merge it with git and resolve the conflict.` };
   }
   const { message } = describeMergeResult(result, branch, group, repaired);

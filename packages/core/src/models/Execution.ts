@@ -105,5 +105,10 @@ export interface ExecutionRecord {
   result?: ScriptResult;
   /** `run_script`: the record of that end, kept once the task ended after the call answered. */
   ended?: true;
+  /**
+   * A refusal of the user's own call that its reply told them: no surface draws
+   * it a second time, and a planner replayed from the transcript reads it.
+   */
+  answered?: true;
   at: string;
 }

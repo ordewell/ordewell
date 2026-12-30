@@ -2797,19 +2797,17 @@ describe('worktree isolation', () => {
     const blocked = [{ repo: 'api', reason: 'conflict', files: ['src/a.ts'] }, { repo: 'web', reason: 'merge-in-progress', files: [] }];
     const h = harness({ mergeRun: vi.fn().mockResolvedValue({ outcome: 'blocked', blocked }) } as Partial<OrdewellApi>);
 
-    await runEffect({ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration', group: true }, h.deps);
+    await runEffect({ type: 'isolationMerge', sessionId: 's1' }, h.deps);
 
-    const message = messageOf(h.actions, 'failed');
-    expect(message).toContain('api would conflict in src/a.ts; web has a merge in progress');
-    expect(message).toContain("Each repository's ordewell/r1/integration is a plain branch you can merge by hand.");
-    expect(messageOf(h.actions, 'notice')).toBeUndefined();
+    // The timeline's line of it says why, on every surface; the reply adds none.
+    expect(types(h.actions)).toEqual([]);
   });
 
   it('shows a Merge all on an already merged run as information, not a failure', async () => {
     const message = 'Nothing to merge: everything the run landed is in your branch already, and the run is closed.';
     const h = harness({ mergeRun: vi.fn().mockResolvedValue({ outcome: 'nothing', message }) } as Partial<OrdewellApi>);
 
-    await runEffect({ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration' }, h.deps);
+    await runEffect({ type: 'isolationMerge', sessionId: 's1' }, h.deps);
 
     expect(messageOf(h.actions, 'notice')).toBe(message);
     expect(messageOf(h.actions, 'failed')).toBeUndefined();
@@ -2821,7 +2819,7 @@ describe('worktree isolation', () => {
     it('turns the daemon\'s question into one for the user, not a failure', async () => {
       const h = harness({ mergeRun: vi.fn().mockRejectedValue(new DaemonRefusal(ASKED, 409, { code: 'merge_past_check' })) } as Partial<OrdewellApi>);
 
-      await runEffect({ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration' }, h.deps);
+      await runEffect({ type: 'isolationMerge', sessionId: 's1' }, h.deps);
 
       expect(h.actions.filter((a) => a.type === 'failed')).toEqual([]);
       expect(h.actions).toContainEqual({ type: 'mergeHeld', message: ASKED, asked: 'pastChecks', sessionId: 's1' });
@@ -2831,29 +2829,22 @@ describe('worktree isolation', () => {
       const mergeRun = vi.fn().mockResolvedValue({ outcome: 'merged' });
       const h = harness({ mergeRun } as Partial<OrdewellApi>);
 
-      await runEffect({ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration', pastChecks: true }, h.deps);
+      await runEffect({ type: 'isolationMerge', sessionId: 's1', pastChecks: true }, h.deps);
 
       expect(mergeRun).toHaveBeenCalledWith('s1', { pastChecks: true });
-      // The daemon's own notice says it merged; the reply says nothing, so it is not said twice.
+      // The timeline says it merged; the reply says nothing, so it is not said twice.
       expect(messageOf(h.actions, 'notice')).toBeUndefined();
     });
 
     it('still reports any other refusal as a failure', async () => {
       const h = harness({ mergeRun: vi.fn().mockRejectedValue(new DaemonRefusal('The run is still running', 400, { code: 'refused' })) } as Partial<OrdewellApi>);
 
-      await runEffect({ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration' }, h.deps);
+      await runEffect({ type: 'isolationMerge', sessionId: 's1' }, h.deps);
 
       expect(messageOf(h.actions, 'failed')).toContain('The run is still running');
       expect(h.actions.some((a) => a.type === 'mergeHeld')).toBe(false);
     });
 
-    it('tells the pane its request will get no merge result, so the next one heard is not taken for its answer', async () => {
-      const h = harness({ mergeRun: vi.fn().mockRejectedValue(new DaemonRefusal('The run is still running', 400, { code: 'refused' })) } as Partial<OrdewellApi>);
-
-      await runEffect({ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration' }, h.deps);
-
-      expect(h.actions).toContainEqual({ type: 'mergeAbandoned', sessionId: 's1' });
-    });
   });
 
   describe('a Merge all beside a running ops task (ADR-0020)', () => {
@@ -2863,7 +2854,7 @@ describe('worktree isolation', () => {
       const mergeRun = vi.fn().mockRejectedValue(new DaemonRefusal(ASKED, 409, { code: 'merge_beside_ops' }));
       const h = harness({ mergeRun } as Partial<OrdewellApi>);
 
-      await runEffect({ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration', pastChecks: true }, h.deps);
+      await runEffect({ type: 'isolationMerge', sessionId: 's1', pastChecks: true }, h.deps);
 
       expect(mergeRun).toHaveBeenCalledWith('s1', { pastChecks: true });
       expect(h.actions.filter((a) => a.type === 'failed')).toEqual([]);
@@ -2874,26 +2865,10 @@ describe('worktree isolation', () => {
       const mergeRun = vi.fn().mockResolvedValue({ outcome: 'merged' });
       const h = harness({ mergeRun } as Partial<OrdewellApi>);
 
-      await runEffect({ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration', pastChecks: true, besideOps: true }, h.deps);
+      await runEffect({ type: 'isolationMerge', sessionId: 's1', pastChecks: true, besideOps: true }, h.deps);
 
       expect(mergeRun).toHaveBeenCalledWith('s1', { pastChecks: true, besideOps: true });
     });
-  });
-
-  it('says which repos a Merge all had landed when it stopped part-way', async () => {
-    const h = harness({ mergeRun: vi.fn().mockResolvedValue({ outcome: 'conflict', repo: 'web', files: ['w.txt'], landed: ['api'] }) } as Partial<OrdewellApi>);
-
-    await runEffect({ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration', group: true }, h.deps);
-
-    expect(messageOf(h.actions, 'failed')).toContain('api was merged already and stays merged.');
-  });
-
-  it('leaves a group merge\'s one "Merged" line to the daemon\'s notice', async () => {
-    const h = harness({ mergeRun: vi.fn().mockResolvedValue({ outcome: 'merged' }) } as Partial<OrdewellApi>);
-
-    await runEffect({ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration', group: true }, h.deps);
-
-    expect(types(h.actions)).toEqual([]);
   });
 
   it('ignores socket greetings that are not session messages', async () => {
@@ -2915,16 +2890,16 @@ describe('worktree isolation', () => {
   it('a merged run says nothing of its own, and leaves the run to the Session\'s own word on whether it closed', async () => {
     const h = harness({ mergeRun: vi.fn().mockResolvedValue({ outcome: 'merged' }) } as Partial<OrdewellApi>);
 
-    await runEffect({ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration' }, h.deps);
+    await runEffect({ type: 'isolationMerge', sessionId: 's1' }, h.deps);
 
-    // The daemon's notice of the merge is the one "Merged" line; the reply adds none.
+    // The timeline's line of the merge is the only one; the reply adds none.
     expect(types(h.actions)).toEqual([]);
   });
 
   it('keeps the run to hand over after a Merge all that did not merge everything', async () => {
     const h = harness({ mergeRun: vi.fn().mockResolvedValue({ outcome: 'conflict', repo: 'web', files: ['w.txt'], landed: ['api'] }) } as Partial<OrdewellApi>);
 
-    await runEffect({ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration', group: true }, h.deps);
+    await runEffect({ type: 'isolationMerge', sessionId: 's1' }, h.deps);
 
     expect(runTypes(h.actions)).not.toContain('run_closed');
   });
@@ -2946,16 +2921,12 @@ describe('worktree isolation', () => {
     ]);
   });
 
-  it.each([
-    ['conflict', /conflicted, so nothing changed/],
-    ['failed', /merge already in progress/],
-  ] as const)('a %s merge is reported as a failure that changed nothing', async (outcome, pattern) => {
+  it.each(['conflict', 'failed'] as const)('leaves why a %s merge changed nothing to the timeline, which says it once', async (outcome) => {
     const h = harness({ mergeRun: vi.fn().mockResolvedValue({ outcome, repo: '.' }) } as Partial<OrdewellApi>);
 
-    await runEffect({ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration' }, h.deps);
+    await runEffect({ type: 'isolationMerge', sessionId: 's1' }, h.deps);
 
-    expect(messageOf(h.actions, 'failed')).toMatch(pattern);
-    expect(messageOf(h.actions, 'notice')).toBeUndefined();
+    expect(types(h.actions)).toEqual([]);
   });
 
   it('discard leaves telling the reducer the run is gone to the Session', async () => {

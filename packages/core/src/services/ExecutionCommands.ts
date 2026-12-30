@@ -225,7 +225,10 @@ export type RunReads = Pick<TaskOrchestrator,
   | 'isScheduling' | 'startsHeld' | 'hasLiveWork' | 'runHeld' | 'scheduledRun' | 'startsPending' | 'loopCarried' | 'awaitsResume' | 'advancesOnItsOwn'
   | 'repairWait' | 'loopRunsOn' | 'startWaits' | 'revertScope'
   | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'startsChildPlan' | 'gatesMergeByThemselves' | 'holdStopped' | 'startQueued'
-  | 'startedByRun' | 'holdGuarded' | 'takeRunRefusal'>;
+  | 'startedByRun' | 'holdGuarded' | 'takeRunRefusal' | 'mergeWords'>;
+
+/** The user's calls whose every refusal is the reply's to tell, so the timeline draws none of them again. */
+const ANSWERED_IN_REPLY: ReadonlySet<ExecutionCommandName> = new Set(['run_plan', 'approve_review', 'merge_all']);
 
 /** Who approved what to run (ADR-0029, ADR-0035); a start the seam consented to approves before it acts. */
 export type ApprovalReads = Pick<ApprovalRecord, 'planApproved' | 'isApproved' | 'waitsForApproval' | 'approve' | 'approvePlan'>;
@@ -466,9 +469,9 @@ function classifierRefused(hint: string): string {
   return `Refused: the request classifier does not allow this request, so it cannot be allowed without a person (${hint}). Deny it with a note saying what to do instead.`;
 }
 
-/** An act that ran and stopped short: refused, with what it did for the surface to show. */
+/** An act that ran and stopped short: refused, with what it did for the surface to show, and with `said` what the timeline tells the user of it in place of `message`. */
 class Stopped extends Error {
-  constructor(message: string, readonly payload: CommandPayload | undefined) {
+  constructor(message: string, readonly payload: CommandPayload | undefined, readonly said?: string) {
     super(message);
   }
 }
@@ -487,6 +490,8 @@ interface Acted {
   payload?: CommandPayload;
   /** It approved and started nothing, a run on a plan already running: the answer says so, and no start is recorded. */
   startedNothing?: boolean;
+  /** What the timeline's line of it goes on with: a leading-space sentence. */
+  said?: string;
 }
 
 /**
@@ -731,13 +736,13 @@ export class ExecutionCommands {
     try {
       acted = await prepared.act(stopped, new Set(left.map(({ target }) => target.task.id)));
     } catch (err) {
-      const refused = this.refuse(command, actor, located, err instanceof Error ? err.message : String(err));
+      const refused = this.refuse(command, actor, located, err instanceof Error ? err.message : String(err), err instanceof Stopped ? err.said : undefined);
       return err instanceof Stopped ? { ...refused, payload: err.payload } : refused;
     }
     // A Stop while the act awaited withdrew the start it reports, whichever verb it was: the claim under way
     // ended its attempt quietly, so only the seam's admission sees that the Stop came.
     if (stopped()) return this.refuse(command, actor, located, STOPPED_BEFORE_START);
-    if (!acted.startedNothing) this.keep(command, actor, located, 'done', doneDetail(command));
+    if (!acted.startedNothing) this.keep(command, actor, located, 'done', doneDetail(command), {}, acted.said);
     return { ok: true, message: [acted.message, ...left.map(({ target, trip }) => `Left as it is: ${describe(target)}. ${trip.refusal}`)].join(' '), ...(acted.payload ? { payload: acted.payload } : {}) };
   }
 
@@ -2132,22 +2137,26 @@ export class ExecutionCommands {
     const besideOps = users && command.besideOps === true;
     return {
       act: async () => {
+        const words = this.orchestrator.mergeWords();
         const result = await this.host.mergeAll(besideOps);
         // Only the user's surface draws the card; a model acts on the line.
         const payload: CommandPayload | undefined = users ? { kind: 'merge', result } : undefined;
         if (result.outcome !== 'merged') {
+          const said = words.stopped(result);
+          if (users) throw new Stopped(said, payload, said);
           const voice = this.voiceOf(actor);
           const changes = result.outcome === 'blocked' && result.blocked.some((b) => b.reason === 'uncommitted-changes');
           const after = result.repairedBy
             ? `${landedNotice(result.landed ?? [])} "${result.repairedBy.title}" repairs it in the run: merge again once it has landed.`
             : voice.afterMergeStop(result.landed ?? [], changes);
-          throw new Stopped(`Merge all stopped: ${mergeStopped(result)}. ${after}`, payload);
+          throw new Stopped(`Merge all stopped: ${mergeStopped(result)}. ${after}`, payload, said);
         }
         if (result.nothing) {
           return { message: `Nothing was merged: no landed work is waiting for ${users ? 'your' : 'the user\'s'} branch.`, startedNothing: true, ...(payload ? { payload } : {}) };
         }
         return {
           message: `Merged the run's landed work into ${users ? 'your' : 'the user\'s'} branch. Tasks waiting at a merge gate for it can start.`,
+          said: words.repaired,
           ...(payload ? { payload } : {}),
         };
       },
@@ -2316,12 +2325,13 @@ export class ExecutionCommands {
     }
   }
 
-  private refuse(command: ExecutionCommand, actor: ExecutionActor, located: Located | undefined, reason: string): CommandOutcome {
-    this.keep(command, actor, located, 'refused', reason);
+  private refuse(command: ExecutionCommand, actor: ExecutionActor, located: Located | undefined, reason: string, said?: string): CommandOutcome {
+    const answered = actor.kind === 'user' && said === undefined && ANSWERED_IN_REPLY.has(command.command);
+    this.keep(command, actor, located, 'refused', reason, answered ? { answered } : {}, said);
     return { ok: false, outcome: 'refused', message: reason };
   }
 
-  private keep(command: ExecutionCommand, actor: ExecutionActor, located: Located | undefined, outcome: ExecutionRecord['outcome'], detail?: string, script: Pick<ExecutionRecord, 'consent' | 'result' | 'ended'> = {}): void {
+  private keep(command: ExecutionCommand, actor: ExecutionActor, located: Located | undefined, outcome: ExecutionRecord['outcome'], detail?: string, more: Pick<ExecutionRecord, 'consent' | 'result' | 'ended' | 'answered'> = {}, said?: string): void {
     const record: ExecutionRecord = {
       command: command.command,
       actor: actor.kind,
@@ -2333,10 +2343,10 @@ export class ExecutionCommands {
       ...(located ? { task: { id: located.task.id, ref: located.ref, title: located.task.title } } : {}),
       outcome,
       ...(detail ? { detail } : {}),
-      ...script,
+      ...more,
       at: this.now(),
     };
-    this.host.record(record, describeExecution(record, command, located?.paused ? 'resume' : located?.landsKept ? 'land' : 'continue'));
+    this.host.record(record, describeExecution(record, command, located?.paused ? 'resume' : located?.landsKept ? 'land' : 'continue', said));
   }
 
   /** The task's attempt is live: starting, running or landing. */
@@ -2693,14 +2703,14 @@ function titleInLine(title: string): string {
 }
 
 /** The timeline's line for one call: who asked, what, and how it ended. */
-function describeExecution(record: ExecutionRecord, command: ExecutionCommand, fromSession: FromSession = 'continue'): string {
-  const line = executionLine(record, command, fromSession);
+function describeExecution(record: ExecutionRecord, command: ExecutionCommand, fromSession: FromSession = 'continue', said?: string): string {
+  const line = executionLine(record, command, fromSession, said);
   // Only a machine other than the one doing the work is named (ADR-0084 M9).
   const elsewhere = shownMachine(record.from);
   return elsewhere ? `${line} (from ${elsewhere})` : line;
 }
 
-function executionLine(record: ExecutionRecord, command: ExecutionCommand, fromSession: FromSession): string {
+function executionLine(record: ExecutionRecord, command: ExecutionCommand, fromSession: FromSession, said = ''): string {
   const who = record.person ? 'A person' : record.above ? 'A plan above' : WHO[record.actor];
   // A refusal for a task the plan does not have names it as the caller did.
   const label = record.task ? `task ${record.task.ref} "${titleInLine(record.task.title)}"` : 'task' in command ? `"${titleInLine(command.task)}"` : '';
@@ -2732,13 +2742,13 @@ function executionLine(record: ExecutionRecord, command: ExecutionCommand, fromS
     }[record.command];
     return record.outcome === 'declined'
       ? `${who} asked to ${asked}; you declined.${record.command === 'run_script' ? ' It stays in the plan, not approved.' : ''}`
-      : `${who} asked to ${asked}; refused: ${record.detail ?? 'no reason given'}`;
+      : said ? `${who} asked to ${asked}. ${said}` : `${who} asked to ${asked}; refused: ${record.detail ?? 'no reason given'}`;
   }
   const { action, tail } = doneWords(record, command, label, continued);
   // The supervisor and autorun act unattended, so their line reads as the action itself — the button press — and then who pressed it.
   return record.actor === 'supervisor' || record.actor === 'autorun'
-    ? `${capitalize(action)}: by ${record.actor}${tail.startsWith(' ') ? `,${tail}` : tail}`
-    : `${who} ${action}${tail}`;
+    ? `${capitalize(action)}: by ${record.actor}${tail.startsWith(' ') ? `,${tail}` : tail}${said}`
+    : `${who} ${action}${tail}${said}`;
 }
 
 /** What a call that went through did, and what follows it in the line: a full stop, the quoted message, or the note. */

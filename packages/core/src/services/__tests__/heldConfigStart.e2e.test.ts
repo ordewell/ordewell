@@ -134,7 +134,7 @@ async function heldAtRunEnd() {
   await ok(session, { command: 'force_start', task: 't2' }, USER);
   release('t1');
   await vi.waitFor(() => expect(holdOf()).toContain(HOOK), { timeout: 20_000 });
-  await vi.waitFor(() => expect(told()).toContain('Everything this run landed is merged into your branch already.'), { timeout: 20_000 });
+  // The merge is one line of the conversation, so the close adds no notice of its own to wait for.
   await vi.waitFor(() => expect(told().some((line) => line.startsWith('The run is not cleared up')) || session.planState?.isolation === undefined).toBe(true), { timeout: 20_000 });
   expect(existsSync(join(root, HOOK))).toBe(true);
   return held;

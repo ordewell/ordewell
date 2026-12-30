@@ -94,7 +94,7 @@ describe('App — worktree isolation (ADR-0013)', () => {
     expect(api.post).toHaveBeenCalledWith({ type: 'isolationAction', action: 'merge', taskId: undefined });
   });
 
-  it('shows a blocked Merge all result naming each repo, and clears it with the run', () => {
+  it('leaves the result of a Merge all to the line the conversation has of it', () => {
     send({ type: 'planUpdated', plan });
     sendRun(run({ handoff: groupHandoff }));
     sendRun(run({
@@ -102,10 +102,7 @@ describe('App — worktree isolation (ADR-0013)', () => {
       mergeResult: { outcome: 'blocked', blocked: [{ repo: 'api', reason: 'conflict', files: ['src/a.ts'] }] },
     }));
 
-    const block = document.querySelector('.isolation-merge-result');
-    expect(block?.textContent).toBe('Merged nothing: api would conflict in src/a.ts. Each repository\'s ordewell/run-1/integration is a plain branch you can merge by hand.');
-
-    sendRun(EMPTY_RUN);
+    expect(document.querySelector('.isolation-handoff')).toBeTruthy();
     expect(document.querySelector('.isolation-merge-result')).toBeNull();
   });
 });

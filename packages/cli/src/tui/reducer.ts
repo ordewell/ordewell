@@ -1,10 +1,10 @@
-import { NO_TURN, beforeOpenTurn, closeTurn, everyTaskPassed, fromTranscript, holdPrompt, runNotice, taskLogCommands, type ChildPlanView, type DecisionRecordEntry, type PlannerTurnReplay, type ExecutionRecord, type SerializedPlan, type SettingsResponse } from '@ordewell/core';
+import { NO_TURN, beforeOpenTurn, closeTurn, everyTaskPassed, fromTranscript, holdPrompt, runNotice, taskLogCommands, type ChildPlanView, type DecisionRecordEntry, type PlannerTurnReplay, type SerializedPlan, type SettingsResponse } from '@ordewell/core';
 import { bodyMode, chatEditorRoomFor } from './geometry';
 import { SPINNER_CYCLE, chatScrollGrowth, chatScrollMax, lastGoalOffered } from './layout';
 import { activeToken, argCompletions, argContext, canonicalCommandName, composerCompletions, findCommand, listingContext, parseRunnerCommand, parseSlash, runnerCommandFor, type ParsedCommand } from './slash';
 import { applyKey, commit } from './editor';
 import { endRunningCompactions, hear, say, sayPrompt, wiped } from './transcript';
-import { announceMerge, askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
+import { askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
 import { continuesTask, findTask, isTaskRunning, offeredGoal, planPaneOpen, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples } from './state';
 import type { Key } from './keys';
 import { askDeleteSession, handleOverlayKey } from './reducers/overlays';
@@ -360,10 +360,6 @@ function reduceAction(state: TuiState, action: Action): Step {
       if (stale(state, action.sessionId)) return step(state);
       if (action.message.type === 'planner_compaction') return followCompaction(state, action.message);
       if (action.message.type === 'planner_detection') return step({ ...state, plannerDetecting: action.message.waiting });
-      // The merge's own notice ("Merged … into your checked-out branch.") is the
-      // line a user's Merge all earns here; the timeline's "You merged …" would
-      // announce the same merge a second time.
-      if (action.message.type === 'execution_action' && isOwnMerge(action.message.record)) return step(state);
       const heard = followSession(state, action.message);
       const followed = action.message.type === 'plan_generated' ? foldSavedFailure(state, heard) : heard;
       const plannerPulse = pulseAfter(state.plannerPulse, followed.conversation, action.message, action.at);
@@ -436,15 +432,10 @@ function reduceAction(state: TuiState, action: Action): Step {
       return step(showDiff(state, action.diff));
     }
 
-    case 'mergeAbandoned': {
-      if (stale(state, action.sessionId)) return step(state);
-      return step({ ...state, mergeAsked: false });
-    }
-
     // The daemon named what holds a Merge all for the user's say: the user is asked, and the yes goes with the next request.
     case 'mergeHeld': {
       if (stale(state, action.sessionId)) return step(state);
-      return step(askMergeHeld({ ...state, mergeAsked: false }, action.message, action.asked, action.given));
+      return step(askMergeHeld(state, action.message, action.asked, action.given));
     }
 
     // Its own turn's plan comes back on the call `converse` awaits; the copy
@@ -827,10 +818,6 @@ function reduceAction(state: TuiState, action: Action): Step {
   }
 }
 
-function isOwnMerge({ command, actor, outcome }: ExecutionRecord): boolean {
-  return command === 'merge_all' && actor === 'user' && outcome === 'done';
-}
-
 /**
  * The overlay a merge or discard was confirmed from is closed with the handoff
  * it showed; one opened since (a picker, help) has nothing to do with the run.
@@ -881,9 +868,10 @@ function runMessage(state: TuiState, message: RunMessage): TuiState {
     }
     // What Merge all did, folded the way the Session says it: a merge that
     // leaves the run going keeps the marks (ADR-0020), and only `run_closed`
-    // takes them.
+    // takes them. Its words are the conversation's: the Session writes one line
+    // of each merge, whoever asked for it.
     case 'isolation_merge':
-      return withoutHandoffOverlay(foldRun(announceMerge(state, message.result, message.trigger !== undefined), message));
+      return withoutHandoffOverlay(foldRun(state, message));
     case 'run_closed':
       return withoutHandoffOverlay(foldRun(state, message));
     case 'execution_complete':

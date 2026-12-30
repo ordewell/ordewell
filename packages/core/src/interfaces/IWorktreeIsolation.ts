@@ -178,6 +178,12 @@ export interface IsolationTaskRecord {
   childSession?: string;
   /** Unrecovered branches from a conflict fallback, so a later continue cannot forget them. */
   continuationWork?: PreservedWork[];
+  /**
+   * The branches a Continue kept this task's work on while it put it back into
+   * the new worktree. Each goes once the task has landed all that is on it;
+   * one that did not land is named to the user, unless it was already (`told`).
+   */
+  continuedFrom?: ContinuedWork[];
   /** The repo whose merge stopped the task from landing, while `status` is `conflict` or `failed`. */
   conflictRepo?: string;
   /**
@@ -783,6 +789,11 @@ export interface PreservedWork {
   branch: string;
   /** The commit `branch` points at. */
   commit: string;
+}
+
+/** Kept work a Continue went on with; `told` where the user was given its branch, since it could not be put back. */
+export interface ContinuedWork extends PreservedWork {
+  told?: true;
 }
 
 /** A worktree a removal left in place, because the work in it could not be kept any other way. */

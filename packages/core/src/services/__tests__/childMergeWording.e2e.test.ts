@@ -66,7 +66,6 @@ describe('a child plan\'s own merge, as whoever watches it reads it', () => {
     release();
     await vi.waitFor(() => expect(said).toContainEqual(expect.stringMatching(/^Automatic Merge all at the end of the run stopped/)), WAIT);
 
-    expect(said).toContainEqual(expect.stringMatching(/^Merging ordewell\/\S+ conflicted in a\.txt, so nothing changed\.$/));
     expect(said).toContainEqual(expect.stringMatching(/stopped: merging into its delegated task's branch conflicts in a\.txt: .*Ordewell tries again by itself once its delegated task's branch moves\.$/));
     expect(said.filter((line) => USERS.test(line))).toEqual([]);
     await vi.waitFor(() => expect(waits(child)).toContain('merging into its delegated task\'s branch conflicts in a.txt'), WAIT);
@@ -84,7 +83,7 @@ describe('a child plan\'s own merge, as whoever watches it reads it', () => {
     release();
     await vi.waitFor(() => expect(said).toContainEqual(expect.stringMatching(/^Automatic Merge all at the end of the run is held back/)), WAIT);
 
-    expect(said).toContainEqual('Merged nothing: its delegated task\'s worktree has uncommitted changes to a.txt.');
+    expect(said.filter((line) => line.includes('its delegated task\'s worktree has uncommitted changes to a.txt'))).toHaveLength(1);
     expect(said.filter((line) => USERS.test(line))).toEqual([]);
     await vi.waitFor(() => expect(waits(child)).toContain('It is held back because its delegated task\'s worktree has uncommitted changes to a.txt'), WAIT);
     expect(waits(child)).not.toMatch(USERS);

@@ -464,6 +464,9 @@ export function reduceConversation(view: ConversationView, input: ConversationIn
     case 'approval_decided':
       return decideApproval(view, input);
     case 'execution_action':
+      // Told in the reply of the call it is about, which its surface shows.
+      if (input.record.answered) return view;
+      return append(view, (id) => settledMessage(id, 'system', input.text));
     case 'machine_action':
       return append(view, (id) => settledMessage(id, 'system', input.text));
     case 'planner_usage':

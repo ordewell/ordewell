@@ -36,14 +36,13 @@ describe('the user\'s own Merge all, from the daemon', () => {
     seq: 5,
   };
 
-  // The merge's own notice ("Merged … into your checked-out branch.") is its one line: a second announcing it read as the merge twice.
-  it('adds no line of its own to the conversation', () => {
+  it('is the merge\'s one line in the conversation', () => {
     const actions: Action[] = [];
     const { receive } = createInbound((action) => actions.push(action), 's1');
     receive(merged as WsEvent);
 
     const state = actions.reduce((s, action) => reduce(s, action).state, initialState({ sessionId: 's1' }));
 
-    expect(JSON.stringify(state.conversation)).not.toContain('You merged the run\'s work into your branch.');
+    expect(lastMessage(state)).toMatchObject({ role: 'system', text: 'You merged the run\'s work into your branch.' });
   });
 });

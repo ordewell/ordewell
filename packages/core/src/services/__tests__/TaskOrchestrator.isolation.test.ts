@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { INTERRUPTED_REASON } from '../../models/cutReasons';
 import { STOPPED_BEFORE_START, TaskOrchestrator } from '../TaskOrchestrator';
 import { createTask, type Task } from '../../models/Task';
 import type { IRunner } from '../../interfaces/IRunner';
@@ -665,7 +666,10 @@ describe('TaskOrchestrator with worktree isolation', () => {
         await env.orchestrator.approveReview();
         env.pass(t1);
         await vi.waitFor(() => expect(env.orchestrator.storeInstance.get('t1')!.status).toBe('completed'));
-        return { ...env, merged: await env.orchestrator.mergeRun() };
+        // As the command seam tells it: the run itself says nothing of a merge that was asked for.
+        const words = env.orchestrator.mergeWords();
+        const merged = await env.orchestrator.mergeRun();
+        return { ...env, merged, told: merged.outcome === 'merged' ? null : words.stopped(merged) };
       }
       const said = (fn: (message: string) => void) => vi.mocked(fn).mock.calls.map((c) => String(c[0]));
 
@@ -678,33 +682,32 @@ describe('TaskOrchestrator with worktree isolation', () => {
             { repo: 'docs', reason: 'merge-in-progress', files: [] },
           ],
         };
-        const { notifications, merged } = await settled(result);
+        const { notifications, merged, told } = await settled(result);
 
         expect(merged).toEqual(result);
-        expect(said(notifications.warn)).toContain(
-          'Merged nothing: api has uncommitted changes to api.txt, b.txt; web would conflict in web.txt; docs has a merge in progress.',
-        );
+        expect(told).toContain('Merged nothing: api has uncommitted changes to api.txt, b.txt; web would conflict in web.txt; docs has a merge in progress.');
+        expect(said(notifications.warn)).toEqual([]);
       });
 
       it('says which repositories stay merged when a merge stops part-way', async () => {
-        const { notifications } = await settled({ outcome: 'conflict', repo: 'web', files: ['web.txt'], landed: ['api'] });
+        const { told } = await settled({ outcome: 'conflict', repo: 'web', files: ['web.txt'], landed: ['api'] });
 
-        expect(said(notifications.warn)).toContain(
+        expect(told).toContain(
           'Merging ordewell/run1/integration conflicted in web (web.txt), so it was aborted there. api was merged already and stays merged.',
         );
       });
 
-      it('reports a merge that could not start in a repository as an error, and that nothing landed', async () => {
-        const { notifications } = await settled({ outcome: 'failed', repo: 'api' });
+      it('says that a merge could not start in a repository, and that nothing landed', async () => {
+        const { told } = await settled({ outcome: 'failed', repo: 'api' });
 
-        expect(said(notifications.error)).toContain(
+        expect(told).toContain(
           'Could not merge ordewell/run1/integration in api: finish or abort any merge in progress there, then try again. Nothing was merged.',
         );
       });
 
-      it('says it merged into the checked-out branch of every repository', async () => {
+      it('leaves a merge that went through to the timeline', async () => {
         const { notifications } = await settled({ outcome: 'merged' });
-        expect(said(notifications.info)).toContain('Merged ordewell/run1/integration into the checked-out branch of every repository.');
+        expect(said(notifications.info).filter((line) => /merged/i.test(line))).toEqual([]);
       });
 
       it('names a task that only landed after a conflict repair, and its files (ADR-0015)', async () => {
@@ -713,7 +716,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
         isolation.outcomes.set('t1', 'conflict');
         isolation.stopsIn.set('t1', 'web');
         isolation.conflictFiles.set('t1', ['web.txt']);
-        const { orchestrator, notifications, pass, passLatest, spawn } =
+        const { orchestrator, pass, passLatest, spawn } =
           setup({ isolation, workspace: '/group', config: { conflictRepairAttempts: 2 } });
         const t1 = task('t1', 1);
         orchestrator.loadPlan([t1]);
@@ -725,10 +728,7 @@ describe('TaskOrchestrator with worktree isolation', () => {
         passLatest(t1);
         await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')!.status).toBe('completed'));
 
-        await orchestrator.mergeRun();
-        expect(said(notifications.info)).toContain(
-          'Merged ordewell/run1/integration into the checked-out branch of every repository. Task t1 (web/web.txt) landed through a conflict repair.',
-        );
+        expect(orchestrator.mergeWords().repaired).toBe(' Task t1 (web/web.txt) landed through a conflict repair.');
       });
     });
 
@@ -894,17 +894,12 @@ describe('TaskOrchestrator with worktree isolation', () => {
     await orchestrator.approveReview();
     pass(t1);
     await vi.waitFor(() => expect(orchestrator.storeInstance.get('t1')!.status).toBe('awaiting_user'));
-    isolation.mergeResult = { outcome: 'conflict', repo: '.', files: ['a.txt'] };
-    await orchestrator.mergeRun();
-    isolation.mergeResult = { outcome: 'failed', repo: '.' };
-    await orchestrator.mergeRun();
+    const words = orchestrator.mergeWords();
 
     const warned = vi.mocked(notifications.warn).mock.calls.map((c) => String(c[0]));
     expect(warned).toContain('Task "Task t1" passed, but merging it into ordewell/run1/integration conflicted. Its worktree is kept: resolve it by hand and mark it complete, retry it, or resolve it as a task.');
-    expect(warned).toContain('Merging ordewell/run1/integration conflicted in a.txt, so nothing changed.');
-    expect(vi.mocked(notifications.error).mock.calls.map((c) => String(c[0]))).toContain(
-      'Could not merge ordewell/run1/integration: finish or abort the merge already in progress, then try again.',
-    );
+    expect(words.stopped({ outcome: 'conflict', repo: '.', files: ['a.txt'] })).toBe('Merging ordewell/run1/integration conflicted in a.txt, so nothing changed. Merge it with git and resolve the conflict.');
+    expect(words.stopped({ outcome: 'failed', repo: '.' })).toBe('Could not merge ordewell/run1/integration: finish or abort the merge already in progress, then try again.');
   });
 
   it('hands the integration branch over when the plan settles, before reporting completion', async () => {
@@ -1624,6 +1619,27 @@ describe('TaskOrchestrator with worktree isolation', () => {
       // Its paths are another workspace's: nothing there is pruned or discarded from here.
       expect(isolation.calls.map((c) => c.op)).not.toContain('pruneOrphans');
       expect(isolation.calls.filter((c) => c.op === 'discard')).toEqual([]);
+    });
+
+    const session = { runnerSessionId: 'native-1', runnerSessionOwner: 'claude-code' as const };
+    const interrupted = { outcome: 'fail' as const, reason: INTERRUPTED_REASON, checks: [], decidedAt: '2026-12-30T10:00:00.000Z' };
+    it.each<[string, Partial<Task>, boolean]>([
+      ['a task Resume run goes on with', { status: 'failed', verdict: interrupted, ...session }, false],
+      ['one cut off with no session to go on in', { status: 'failed', verdict: interrupted }, true],
+      ['one marked complete, which could still be continued', { status: 'completed', ...session }, true],
+    ])('names unlanded work found on opening a plan as the user\'s to deal with only where nothing goes on with it: %s', async (_which, over, told) => {
+      const { orchestrator, isolation, notifications } = setup();
+      isolation.keptOnPrune = [{ taskId: 't1', order: 1, title: 'Task t1' }];
+      const run = {
+        id: 'old', workspaceRoot: '/repo', shared: [], sharedRepos: [],
+        repos: [{ path: '.', root: '/repo', baseRef: 'abc', integrationBranch: 'ordewell/old/integration' }],
+        tasks: { t1: { taskId: 't1', order: 1, title: 'Task t1', branch: 'ordewell/old/1-t1', workspace: '/wt/1', status: 'active' as const, repos: { '.': { worktree: '/wt/1', linked: [] } } } },
+      };
+      orchestrator.loadPlan([{ ...task('t1', 1), assignedRunner: 'claude-code', ...over }]);
+
+      await orchestrator.runs.adopt({ run, resolvers: {} });
+
+      expect(vi.mocked(notifications.warn).mock.calls.some((c) => String(c[0]).includes('unlanded work'))).toBe(told);
     });
 
     it('tells the user when pruning found unlanded work in an active worktree', async () => {
