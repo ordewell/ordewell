@@ -248,7 +248,7 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
   const stash = branches?.stashes[0];
   const stashable = changeCount > 0;
   const closeMenu = (): void => setMenuOpen(false);
-  const inMenu = (run: (ctx: GitContext) => Promise<void>) => (): void => {
+  const inMenu = (run: (ctx: GitContext) => Promise<unknown>) => (): void => {
     closeMenu();
     if (git) void run(git);
   };

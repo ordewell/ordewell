@@ -291,6 +291,64 @@ describe('a new session', () => {
     expect((screen.getByRole('textbox', { name: /message/i }) as HTMLTextAreaElement).value).toBe('');
   });
 
+  it('keeps the goal for the next page while the computer has not said it started, and sends nothing there by itself', async () => {
+    const pc = await show(computer());
+    await ready();
+    pc.instead['plans.converseStart'] = [() => new Promise(() => undefined)];
+    goal('Ship it');
+    await act(async () => { fireEvent.click(startButton()); });
+    const kept = pc.bridge.drafts.mock.lastCall![0];
+    cleanup();
+
+    // The app ended that page as its screen was left, and the start never reached the computer.
+    const next = computer({ projects: ['/p/site', '/p/app'], begun: true });
+    next.session.drafts = kept;
+    await show(next);
+    await ready();
+    expect((screen.getByLabelText('Goal') as HTMLTextAreaElement).value).toBe('Ship it');
+    expect(next.of('plans.converseStart')).toHaveLength(0);
+  });
+
+  it.each([
+    ['says it may have started, where no answer said otherwise', undefined, /may have started/],
+    ['says nothing of it, where the computer refused it', () => refused(400, 'No planner is ready.'), null],
+  ])('a later screen with an id of its own %s', async (_what, answer, said) => {
+    const pc = await show(computer());
+    await ready();
+    pc.instead['plans.converseStart'] = [answer ?? (() => new Promise(() => undefined))];
+    goal('Ship it');
+    await act(async () => { fireEvent.click(startButton()); });
+    await tick(5);
+    const kept = pc.bridge.drafts.mock.lastCall![0];
+    cleanup();
+
+    const next = computer();
+    next.session.sessionId = 's2';
+    next.session.drafts = kept;
+    await show(next);
+    await ready();
+    expect((screen.getByLabelText('Goal') as HTMLTextAreaElement).value).toBe('Ship it');
+    if (said) expect(screen.getByRole('alert').textContent).toMatch(said);
+    else expect(screen.queryByRole('alert')).toBeNull();
+    expect(next.of('plans.converseStart')).toHaveLength(0);
+  });
+
+  it('lets go of the goal before it tells the app, once a later page finds that it did start', async () => {
+    const pc = await show(computer());
+    goal('Ship it');
+    const kept = pc.bridge.drafts.mock.lastCall![0];
+    cleanup();
+
+    const next = computer({ projects: ['/p/site'], begun: true });
+    next.session.drafts = kept;
+    next.sessions.set('s1', 'Ship it');
+    await show(next);
+    await chat();
+    // The app moves what the page writes to the session's place once told, so a later word would miss the start screen's.
+    expect(next.bridge.drafts.mock.lastCall).toEqual(['']);
+    expect(Math.max(...next.bridge.drafts.mock.invocationCallOrder)).toBeLessThan(next.bridge.started.mock.invocationCallOrder[0]!);
+  });
+
   it('keeps the goal of a start the computer refused', async () => {
     const pc = await show(computer());
     pc.instead['plans.converseStart'] = [() => refused(400, 'No planner is ready.')];

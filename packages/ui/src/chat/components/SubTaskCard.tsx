@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import SkillChips from './SkillChips';
 import ModelSelector from './ModelSelector';
 import TaskAssignment, { TaskAssignmentReadout } from './TaskAssignment';
@@ -10,7 +10,7 @@ import { RunnerOptionItem, StatusBadge, TaskActions, TaskMarkControl, TaskRevert
 import { AssignmentFlag, IsolationBadges, TaskCheck } from './TaskSummary';
 import type { RunnerMode, RunnerOption, RunnerSignInView, TaskCardRun } from './TaskCard';
 import { checkLabel, verdictSummary } from '../checkLabel';
-import { PlanRevisionContext } from '../planRevision';
+import { PromptEditor, usePromptEditor } from './PromptEditor';
 import { useRowQuestion } from './RowAnswer';
 
 interface SubTaskCardProps {
@@ -72,9 +72,6 @@ const DEFAULT_MODES: RunnerMode[] = [
 export default function SubTaskCard({ task, parentTask, tasks, children, models, modes, runners, runnerScope, configuredProviders, modelApiMapping, isExecuting, runActive, run, onRunnerChange, onModelChange, onModelsRefreshNeeded, onModeChange, taskSkills, onSkillsChange, onRemoveTask, onPromptChange, onRetry, runnerSignIn, onSkip, onCancel, onCancelResume, onResumeNow, onForceStart, onMarkComplete, onMarkIncomplete, onRevert, onRunTask, onOpenLog }: SubTaskCardProps) {
   const [expanded, setExpanded] = useState(false);
   const { form } = useRowQuestion(task, run, true);
-  const [editingPrompt, setEditingPrompt] = useState<string | null>(null);
-  const planRevision = useContext(PlanRevisionContext);
-  const openedOn = useRef<{ revision: string | undefined; prompt: string }>({ revision: undefined, prompt: '' });
 
   const activeModes = modes && modes.length > 0 ? modes : DEFAULT_MODES;
   const runnerOptions = runnerOptionsFor(runners, task.assignedRunner);
@@ -116,34 +113,10 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
     ? { awaitingApproval: run.awaitingApproval, isolation }
     : undefined);
 
-  useEffect(() => {
-    if (!canEdit) setEditingPrompt(null);
-  }, [canEdit]);
+  const prompt = usePromptEditor(task, canEdit, onPromptChange);
 
   // Its own attempt history, never its parent's.
   const chatAvailable = row.chatAvailable;
-
-  const handlePromptSave = () => {
-    // An editor left as it opened writes nothing, however the task changed under it.
-    const opened = openedOn.current;
-    if (editingPrompt !== null && editingPrompt !== task.prompt && editingPrompt !== opened.prompt) {
-      onPromptChange?.(task.id, editingPrompt, ...(opened.revision === undefined ? [] : [opened.revision] as const));
-    }
-    setEditingPrompt(null);
-  };
-
-  const openPromptEditor = () => {
-    openedOn.current = { revision: planRevision, prompt: task.prompt ?? '' };
-    setEditingPrompt(task.prompt ?? '');
-  };
-
-  const handlePromptKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handlePromptSave();
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      setEditingPrompt(null);
-    }
-  };
 
   return (
     <div className="task-with-controls subtask-with-controls" data-status={statusId} data-subtask-id={task.id}>
@@ -175,29 +148,16 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
             {/* Running the plan approves it, as it does a top-level script's (ADR-0035). */}
             {task.type === 'script' && <pre className="task-script-body" aria-label="Script body">{scriptTaskText(task)}</pre>}
 
-            {canEdit && task.type === 'ai' && task.prompt && (
-              editingPrompt === null ? (
+            {task.type === 'ai' && (prompt.text !== null ? <PromptEditor editor={prompt} text={prompt.text} maxRows={12} />
+              : !task.prompt ? null
+              : !canEdit ? <div className="subtask-prompt subtask-prompt-readonly">{task.prompt}</div>
+              : (
                 <button type="button" className="subtask-prompt subtask-prompt-editable" aria-label={`Edit subtask prompt: ${task.prompt}`}
-                  onClick={(e) => { e.stopPropagation(); openPromptEditor(); }} title="Click to edit prompt">
+                  onClick={(e) => { e.stopPropagation(); prompt.open(); }} title="Click to edit prompt">
                   {task.prompt}
                   <span className="task-prompt-edit-icon">&#9998;</span>
                 </button>
-              ) : (
-                <div className="task-prompt-edit-wrapper">
-                  <textarea className="task-prompt-textarea" value={editingPrompt} onChange={(e) => setEditingPrompt(e.target.value)}
-                    onBlur={handlePromptSave} onKeyDown={handlePromptKeyDown} onClick={(e) => e.stopPropagation()}
-                    rows={Math.min(editingPrompt.split('\n').length, 12)} autoFocus />
-                  <div className="task-prompt-edit-actions">
-                    <span className="task-prompt-edit-hint">Ctrl+Enter to save &middot; Esc to cancel</span>
-                    <button className="task-prompt-save-btn" onMouseDown={(e) => { e.preventDefault(); handlePromptSave(); }}>Save</button>
-                  </div>
-                </div>
-              )
-            )}
-
-            {!canEdit && task.type === 'ai' && task.prompt && (
-              <div className="subtask-prompt subtask-prompt-readonly">{task.prompt}</div>
-            )}
+              ))}
 
             {/* A subtask execution has reached shows what its pickers decided; one still queued keeps them. */}
             {!canEdit && <TaskAssignmentReadout task={task} />}

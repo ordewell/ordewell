@@ -196,7 +196,7 @@ export async function createBranch(ctx: GitContext, name: string, from: string, 
   return 'done' in outcome && outcome.done;
 }
 
-export async function stashChanges(ctx: GitContext, message: string): Promise<void> {
+export async function stashChanges(ctx: GitContext, message: string): Promise<boolean> {
   const branch = ctx.branches.current ?? 'a detached HEAD';
   const text = message.trim();
   const ok = await ask(ctx, {
@@ -205,8 +205,9 @@ export async function stashChanges(ctx: GitContext, message: string): Promise<vo
     yes: 'Stash changes',
     target: { branch },
   });
-  if (!ok) return;
-  await perform(ctx, { route: 'git.stash', ...(text ? { message: text } : {}) }, 'stash your changes', 'Stashed your changes.');
+  if (!ok) return false;
+  const outcome = await perform(ctx, { route: 'git.stash', ...(text ? { message: text } : {}) }, 'stash your changes', 'Stashed your changes.');
+  return 'done' in outcome && outcome.done;
 }
 
 export async function popStash(ctx: GitContext, stash: StashInfo): Promise<void> {

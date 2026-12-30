@@ -108,6 +108,16 @@ export type SystemCommand = 'cancel' | 'cancelResume' | 'cancelPlannerResend' | 
 /** One field edit from a task card; core owns it, with the not-started precondition it carries. */
 export type TaskEdit = CardEdit;
 
+/**
+ * What a box gave up to send and did not get through, handed back to it: a task
+ * card's message, a task's edited prompt, or the new task form. Nothing is sent
+ * again by itself, since a call that was lost may have arrived.
+ */
+export type UnsentWords =
+  | { box: 'message'; taskId: string; text: string }
+  | { box: 'prompt'; taskId: string; text: string }
+  | { box: 'newTask'; draft: TaskDraft };
+
 /** A hand-written task from the add form: only what a user can fill in. */
 export interface TaskDraft {
   title: string;
@@ -324,6 +334,7 @@ export type HostToWebview =
   /** `taskId`: the one task of it the news is about, for a tab that shows that task alone. */
   | { type: 'childNotice'; childId: string; taskId?: string; message: string }
   | { type: 'taskCommands'; taskId: string; commands: readonly RunnerCommand[] }
+  | ({ type: 'wordsBack' } & UnsentWords)
   | { type: 'setState'; state: ChatState }
   | ConversationPatch
   /**

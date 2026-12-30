@@ -5079,6 +5079,21 @@ body.vscode-high-contrast-light .task-card.expanded {
   color: var(--text-muted);
 }
 
+.task-prompt-edit-unsaved {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.task-prompt-discard-btn {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 3px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
 .task-prompt-save-btn {
   background: var(--accent-emphasis);
   color: var(--on-accent-emphasis);
@@ -8349,6 +8364,12 @@ body.vscode-high-contrast-light .pending-message {
 .task-command-error {
   flex: 0 0 100%;
   color: var(--red);
+}
+
+.task-message-unsent {
+  flex: 0 0 100%;
+  font-size: 11px;
+  color: var(--text-secondary);
 }
 
 .runner-loaded {

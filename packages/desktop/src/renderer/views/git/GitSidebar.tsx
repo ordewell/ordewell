@@ -158,7 +158,7 @@ function NewStash({ ctx, close }: { ctx: GitContext; close(): void }): JSX.Eleme
     event.preventDefault();
     if (busy) return;
     setBusy(true);
-    void stashChanges(ctx, message).then(close);
+    void stashChanges(ctx, message).then((made) => { if (made) close(); else setBusy(false); });
   };
   return (
     <form className="sform" aria-label="Stash changes" onSubmit={submit} onKeyDown={(event) => {

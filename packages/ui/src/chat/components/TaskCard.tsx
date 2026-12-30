@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { taskCommand, useRunnerCommands, useTaskCommands } from './RunnerCommands';
 import SubTaskCard from './SubTaskCard';
 import { TaskAssignmentReadout } from './TaskAssignment';
@@ -16,8 +16,10 @@ import { useFollowOutput } from '../followOutput';
 import { planRowLine, planRowLook } from '../planFilter';
 import { BranchToggle, PlanBranch, useBranches } from './PlanBranch';
 import { useRowQuestion } from './RowAnswer';
+import { useBoxDraft, useBoxWords, useWordsCameBack } from '../boxWords';
+import { useDraftText } from '../touch';
 import SubTaskRow, { RowAskButtons } from './SubTaskRow';
-import { PlanRevisionContext } from '../planRevision';
+import { PromptEditor, usePromptEditor } from './PromptEditor';
 import { blockedByLabel, redoneByLabel, dependencyCandidates, capConflictFiles, cardEditable, handoffFindingsText, holdLabel, pausedOnLimit, scriptTaskText, skippedLabel, taskRefOf, taskRowView, taskStatusLabel, walkPlan, withRunFacts } from '@ordewell/core/plan-utils';
 import type { ChildPlanEntry, PlanListRow, Task, DiscoveredModel, TaskModelAssignment, RunTask, TaskRowAction, TaskRowView, TaskStatusKind, AssignmentScope } from '@ordewell/core';
 
@@ -346,19 +348,22 @@ export function TaskActions({ taskId, actions, labels, handlers, signIn }: {
  * the TUI and in the log. A task paused on a usage limit has no turn to
  * interrupt: its message resumes it, after the reset notice.
  */
-export function TaskMessageBox({ taskId, onSend, onSendNow, working = false, resumes = false }: {
+export function TaskMessageBox({ taskId, onSend, onSendNow, working = false, resumes = false, closed = false }: {
   taskId: string;
   onSend: (taskId: string, text: string) => void;
   onSendNow: (taskId: string, text: string) => void;
   /** A turn is live, so Enter queues and Ctrl+Enter sends now. */
   working?: boolean;
   resumes?: boolean;
+  /** The task takes no message now: the box is drawn for the words that came back to it. */
+  closed?: boolean;
 }) {
-  const [text, setText] = useState('');
+  const draft = useBoxDraft(useBoxWords(), `message:${taskId}`);
+  const [text, setText] = useDraftText(draft);
   const [error, setError] = useState('');
   const { commands, invoke } = useTaskCommands(taskId);
   const completion = useRunnerCommands(text, setText, commands);
-  const canSend = text.trim().length > 0;
+  const canSend = !closed && text.trim().length > 0;
   const send = () => {
     if (!canSend) return;
     try {
@@ -384,6 +389,7 @@ export function TaskMessageBox({ taskId, onSend, onSendNow, working = false, res
     <div className="task-message-box" onClick={(e) => e.stopPropagation()}>
       {completion.palette}
       {error && <span className="task-command-error" role="alert">{error}</span>}
+      {closed && <span className="task-message-unsent" role="status">Not confirmed as sent, and this task takes no message now. Your words are kept here.</span>}
       {/* One row in a card as narrow as the plan panel: the key lives on the button's title, so the placeholder fits. */}
       <textarea className="task-message-input" value={text} rows={1}
         placeholder={resumes ? 'A message to resume it with…' : 'Message the task…'}
@@ -418,13 +424,16 @@ function firstLine(text: string): string {
  * card stays a summary until the reader asks for more. It starts folded each
  * time the card opens, since the fold unmounts with the card's body.
  */
-export function TaskFold({ label, preview, className, children }: {
+export function TaskFold({ label, preview, className, holds = false, children }: {
   label: string;
   preview: string;
   className: string;
+  /** Holds words that are not saved, so it is not folded over them. */
+  holds?: boolean;
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [chosen, setOpen] = useState(false);
+  const open = chosen || holds;
   return (
     <div className={`task-fold ${className}${open ? ' open' : ''}`}>
       <button type="button" className="task-fold-head" aria-expanded={open} title={preview}
@@ -463,9 +472,6 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
     if (isControlled) onExpandedChange?.(next);
     else setInternalExpanded(next);
   };
-  const [editingPrompt, setEditingPrompt] = useState<string | null>(null);
-  const planRevision = useContext(PlanRevisionContext);
-  const openedOn = useRef<{ revision: string | undefined; prompt: string }>({ revision: undefined, prompt: '' });
   const [editingDeps, setEditingDeps] = useState(false);
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
   const [offeringResolve, setOfferingResolve] = useState(false);
@@ -546,35 +552,11 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
     ? { awaitingApproval, isolation }
     : undefined);
 
-  // A draft is not the plan's: once execution reaches the task, drop it rather
-  // than bring it back if the task returns to pending.
+  const prompt = usePromptEditor(task, canEdit, onPromptChange);
+
   useEffect(() => {
-    if (canEdit) return;
-    setEditingPrompt(null);
-    setEditingDeps(false);
+    if (!canEdit) setEditingDeps(false);
   }, [canEdit]);
-
-  const handlePromptSave = () => {
-    // An editor left as it opened writes nothing, however the task changed under it.
-    const opened = openedOn.current;
-    if (editingPrompt !== null && editingPrompt !== task.prompt && editingPrompt !== opened.prompt) {
-      onPromptChange?.(task.id, editingPrompt, ...(opened.revision === undefined ? [] : [opened.revision] as const));
-    }
-    setEditingPrompt(null);
-  };
-
-  const openPromptEditor = () => {
-    openedOn.current = { revision: planRevision, prompt: task.prompt ?? '' };
-    setEditingPrompt(task.prompt ?? '');
-  };
-
-  const handlePromptKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handlePromptSave();
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      setEditingPrompt(null);
-    }
-  };
 
   const toggleStep = (order: number) => {
     setCompletedSteps((prev) => {
@@ -599,6 +581,8 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
   const canMessage = task.type === 'ai'
     && (row.status === 'running' || row.status === 'quiet' || (row.status === 'awaiting' && (!paused || resumable)))
     && !!onSendMessage && !!onSendMessageNow;
+  const words = useBoxWords();
+  const messageBack = useWordsCameBack(words, `message:${task.id}`) && !!onSendMessage && !!onSendMessageNow;
 
   const look = asRow && place ? planRowLook(place) : undefined;
   const asks = delegated && branches ? place?.asks : undefined;
@@ -812,26 +796,16 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
             )}
 
             {task.type === 'ai' && task.prompt && (
-              <TaskFold label="Prompt" className="task-fold-prompt" preview={firstLine(task.prompt)}>
-                {!canEdit ? (
-                  <div className="task-prompt task-prompt-readonly">{task.prompt}</div>
-                ) : editingPrompt === null ? (
-                  <button type="button" className="task-prompt task-prompt-editable" aria-label={`Edit task prompt: ${task.prompt}`}
-                    onClick={(e) => { e.stopPropagation(); openPromptEditor(); }} title="Click to edit prompt">
-                    {task.prompt}
-                    <span className="task-prompt-edit-icon">&#9998;</span>
-                  </button>
-                ) : (
-                  <div className="task-prompt-edit-wrapper">
-                    <textarea className="task-prompt-textarea" value={editingPrompt} onChange={(e) => setEditingPrompt(e.target.value)}
-                      onBlur={handlePromptSave} onKeyDown={handlePromptKeyDown} onClick={(e) => e.stopPropagation()}
-                      rows={Math.min(editingPrompt.split('\n').length, 20)} autoFocus />
-                    <div className="task-prompt-edit-actions">
-                      <span className="task-prompt-edit-hint">Ctrl+Enter to save &middot; Esc to cancel</span>
-                      <button className="task-prompt-save-btn" onMouseDown={(e) => { e.preventDefault(); handlePromptSave(); }}>Save</button>
-                    </div>
-                  </div>
-                )}
+              <TaskFold label="Prompt" className="task-fold-prompt" preview={firstLine(task.prompt)} holds={prompt.unsaved}>
+                {prompt.text !== null ? <PromptEditor editor={prompt} text={prompt.text} maxRows={20} />
+                  : !canEdit ? <div className="task-prompt task-prompt-readonly">{task.prompt}</div>
+                  : (
+                    <button type="button" className="task-prompt task-prompt-editable" aria-label={`Edit task prompt: ${task.prompt}`}
+                      onClick={(e) => { e.stopPropagation(); prompt.open(); }} title="Click to edit prompt">
+                      {task.prompt}
+                      <span className="task-prompt-edit-icon">&#9998;</span>
+                    </button>
+                  )}
               </TaskFold>
             )}
 
@@ -893,8 +867,8 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
 
             {subtasksBlock}
 
-            {canMessage && <TaskMessageBox taskId={task.id} onSend={onSendMessage!} onSendNow={onSendMessageNow!}
-              working={row.status === 'running' || row.status === 'quiet'} resumes={paused} />}
+            {(canMessage || messageBack) && <TaskMessageBox key={task.id} taskId={task.id} onSend={onSendMessage!} onSendNow={onSendMessageNow!}
+              working={row.status === 'running' || row.status === 'quiet'} resumes={paused} closed={!canMessage} />}
 
             {/* A usage-limit pause holds the run, which then reads as not
                 executing; a failure usually ends it, and the failed task

@@ -26,7 +26,7 @@ export function projectNames(projects: readonly string[]): string[] {
  * A new session: what, where, start. What it is planned and run with is the
  * last session's, said in one line that opens onto the choice.
  */
-export function StartScreen({ host, transport, navigation, projects, onProject, goal, onGoal, onSent, files: port }: {
+export function StartScreen({ host, transport, navigation, projects, onProject, goal, onGoal, onSent, doubt, files: port }: {
   host: PhoneSessionHost;
   transport: PhoneTransport;
   navigation: PhoneNavigation;
@@ -35,8 +35,10 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
   onProject: (workspace: string) => Promise<boolean>;
   goal: string;
   onGoal: (goal: string) => void;
-  /** The goal went to the computer, or, with false, started nothing it told of. */
-  onSent: (gone: boolean) => void;
+  /** The goal went to the computer, or, with false, surely started nothing. */
+  onSent: (out: boolean) => void;
+  /** An earlier screen sent this goal and never heard what became of it. */
+  doubt: boolean;
   files?: FilePort;
 }): JSX.Element {
   const { state } = useSession(host);
@@ -45,7 +47,8 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
   const sending = fileView.sending !== undefined;
   const [choosing, setChoosing] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [problem, setProblem] = useState('');
+  const [problem, setProblem] = useState(doubt ? 'This goal was sent before and may have started. Look in the list of sessions before you start it again.' : '');
+  const mayStand = useRef(false);
   const line = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const choosePlanner = (): void => { onGoal(''); setProblem(''); setChoosing(true); };
@@ -58,6 +61,7 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
     const port = host.port('start');
     const off = port.subscribe((msg) => {
       if (msg.type !== 'showError') return;
+      if (msg.code === 'connection_lost' && msg.mayBeDone) mayStand.current = true;
       // One the computer is still getting ready for is in no list yet: Start asks after it, and starts it once.
       if (msg.code !== 'connection_lost') setProblem(msg.error);
       else setProblem(msg.mayBeDone ? 'The computer has not said whether this started. Tap Start to look again: it cannot start twice.' : `${msg.error} Nothing was started.`);
@@ -74,14 +78,13 @@ export function StartScreen({ host, transport, navigation, projects, onProject, 
   const canPlan = state.configuredProviders.length > 0 || state.planner.backends.some((b) => b.usable);
   const begin = (kept: Attachment[]): void => {
     setStarting(true);
+    mayStand.current = false;
     onSent(true);
-    port?.write([]);
     // Left mounted when it started: the session takes this screen's place.
     void host.begin(goal.trim(), kept).then((started) => {
       if (started) return files?.clear();
       setStarting(false);
-      onSent(false);
-      port?.write(files?.getSnapshot().files ?? []);
+      if (!mayStand.current) onSent(false);
       return undefined;
     });
   };

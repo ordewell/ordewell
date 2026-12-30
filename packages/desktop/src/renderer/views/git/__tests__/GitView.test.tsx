@@ -197,6 +197,21 @@ describe('the Git sidebar', () => {
     await waitFor(() => expect(screen.queryByRole('form', { name: 'Stash changes' })).toBeNull());
   });
 
+  it.each([
+    ['git refuses the stash', 'Stash changes'],
+    ['the person says no', 'Cancel'],
+  ])('keeps the stash message in its form when %s', async (_what, choice) => {
+    const daemon = await mount({ 'git.stash': { ok: false, status: 500, error: 'You do not have the initial commit yet.', data: { code: 'git_failed' } } });
+    fireEvent.click(screen.getByRole('button', { name: 'New stash' }));
+    const form = () => screen.getByRole('form', { name: 'Stash changes' });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Stash message' }), { target: { value: 'half done' } });
+    fireEvent.click(within(form()).getByRole('button', { name: 'Stash changes' }));
+    await act(async () => { answer(choice); });
+    await waitFor(() => expect(within(form()).getByRole('button', { name: 'Stash changes' })).toBeEnabled());
+    expect(screen.getByRole('textbox', { name: 'Stash message' })).toHaveValue('half done');
+    expect(daemon.calls('git.stash')).toHaveLength(choice === 'Cancel' ? 0 : 1);
+  });
+
   it('keeps a stash row’s Pop and Drop in reach of the keyboard, named', async () => {
     await mount();
     const row = screen.getByTitle('stash@{0}: WIP on main').closest('li')!;
