@@ -4,11 +4,12 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { execFileSync } from 'child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { join, sep } from 'path';
 import { type GitExecFn } from '../GitWorktreeIsolation';
 import { fakeConfig, removeDir } from '../../testing';
 import { landingMessage, messageArgs } from '../landingMessage';
 import { IsolationRunController } from '../IsolationRunController';
+import { installDirs } from '../worktreeBootstrap';
 import { fakeNotification } from './sessionTestKit';
 import { realpath, hasGit, create, git, initRepo, task, worktreePaths, replaceGitFile, linksTo, lexists, branches, execFileAsync, subcommand, roots, setupCommand, repo } from './gitWorktreeIsolationKit';
 
@@ -562,6 +563,34 @@ describe.skipIf(!hasGit)('WorktreeIsolation bootstrap of a workspace install', (
     expect(existsSync(cwd)).toBe(false);
     expect(realpath(join(root, 'packages', 'b', 'node_modules', 'left-pad'))).toBe(join(root, stored));
     expect(readFileSync(join(root, stored, 'index.js'), 'utf8')).toBe('module.exports = 1;\n');
+  });
+
+  it('links the installs of packages at any depth below a `**`, and removes the links alone', async () => {
+    const root = repo({
+      '.gitignore': 'node_modules/\n.cache/\n',
+      'package.json': '{"name":"mono","private":true}\n',
+      'pnpm-workspace.yaml': "packages:\n  - 'components/**'\n",
+      'components/card/package.json': '{"name":"card"}\n',
+      'components/forms/button/package.json': '{"name":"button"}\n',
+    });
+    const installed = ['components/card', 'components/forms/button'].map((pkg) => join(pkg, 'node_modules'));
+    // Neither is a package's install: npm and pnpm look in no dot folder and in no node_modules.
+    const others = [join('components', '.cache', 'node_modules'), join(installed[0], 'left-pad', 'node_modules')];
+    for (const dir of [...installed, ...others]) {
+      mkdirSync(join(root, dir, 'left-pad'), { recursive: true });
+      writeFileSync(join(root, dir, 'left-pad', 'index.js'), 'module.exports = 1;\n');
+    }
+    expect(installDirs(root).sort()).toEqual(installed.map((dir) => dir.split(sep).join('/')));
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(root);
+    const { cwd } = await iso.prepare(task(1, 'Change button'), run);
+
+    for (const dir of installed) expect(realpath(join(cwd, dir, 'left-pad'))).toBe(join(root, dir, 'left-pad'));
+    expect(git(cwd, 'status', '--porcelain')).toBe('');
+
+    await iso.release(run, 'task-1', { keep: false });
+    expect(existsSync(cwd)).toBe(false);
+    for (const dir of installed) expect(readFileSync(join(root, dir, 'left-pad', 'index.js'), 'utf8')).toBe('module.exports = 1;\n');
   });
 
   it.each([

@@ -47,18 +47,36 @@ export function listDir(dir: string): string[] {
 /**
  * The `worktreeLinks` entries present under `root`, relative to it. `*` and
  * `?` match within one path segment; there is no `**`, so a pattern never
- * walks a whole tree.
+ * walks a whole tree, unless `deep` reads it as npm and pnpm do in the
+ * workspace globs.
  */
-export function matchLinks(root: string, patterns: string[]): string[] {
+export function matchLinks(root: string, patterns: string[], deep = false): string[] {
   const found = new Set<string>();
   for (const pattern of patterns) {
     const segments = pattern.replace(/\\/g, '/').split('/').filter((seg) => seg !== '' && seg !== '.');
     if (segments.length === 0 || segments.includes('..')) continue;
     let matches = [''];
-    for (const segment of segments) matches = matches.flatMap((base) => segmentMatches(root, base, segment));
-    for (const match of matches) found.add(match);
+    for (const segment of segments) {
+      matches = deep && segment === '**'
+        ? [...new Set(matches.flatMap((base) => foldersFrom(root, base)))]
+        : matches.flatMap((base) => segmentMatches(root, base, segment));
+    }
+    for (const match of matches) if (match) found.add(match);
   }
   return [...found];
+}
+
+/** `base` and every folder below it, links not followed; like npm and pnpm, none with a dot name. */
+function foldersFrom(root: string, base: string): string[] {
+  const folders = [base];
+  for (const folder of folders) {
+    let entries: fs.Dirent[] = [];
+    try { entries = fs.readdirSync(path.join(root, folder), { withFileTypes: true }); } catch { /* not a folder */ }
+    for (const { name } of entries.filter((entry) => entry.isDirectory())) {
+      if (!name.startsWith('.') && !NEVER_SCANNED.has(name)) folders.push(folder ? `${folder}/${name}` : name);
+    }
+  }
+  return folders;
 }
 
 function segmentMatches(root: string, base: string, segment: string): string[] {
@@ -74,7 +92,7 @@ function segmentMatches(root: string, base: string, segment: string): string[] {
  */
 export function installDirs(root: string): string[] {
   const globs = workspaceGlobs(root, readJson(path.join(root, 'package.json')) ?? {}).filter((glob) => !glob.startsWith('!'));
-  const packages = matchLinks(root, globs).map((pkg) => `${pkg}/node_modules`);
+  const packages = matchLinks(root, globs, true).map((pkg) => `${pkg}/node_modules`);
   return ['node_modules', ...packages].filter((dir) => lexists(path.join(root, dir)));
 }
 
