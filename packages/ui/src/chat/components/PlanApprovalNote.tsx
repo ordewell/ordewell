@@ -1,6 +1,6 @@
 import React from 'react';
 import type { GlobalRunSettings } from '@ordewell/core';
-import { FULL_AUTONOMY } from '@ordewell/core/plan-utils';
+import { unaskedNotice } from '@ordewell/core/plan-utils';
 
 /** The user's autonomy level and run settings (ADR-0030), as the host sends them. */
 export interface HostRunSettings {
@@ -8,8 +8,8 @@ export interface HostRunSettings {
   run: GlobalRunSettings;
 }
 
-/** Said wherever a goal or a plan is about to be handed over, since the next step then runs unasked. */
-export function AutorunWarning() {
+/** Said where a plan is about to be handed over, since the next step then runs unasked. */
+function AutorunWarning() {
   return (
     <div className="plan-approval-note warn" data-autorun="on">
       <p className="plan-approval-text">
@@ -20,11 +20,13 @@ export function AutorunWarning() {
   );
 }
 
-/** Said before a goal is typed, while its tasks would run without asking. */
-export function FullAutonomyWarning() {
+/** Said before a goal is typed: what then goes ahead without asking, both settings in one sentence. */
+export function UnaskedWarning({ autorun, autonomous }: { autorun?: boolean; autonomous?: boolean }) {
+  const said = unaskedNotice({ autorun, autonomous });
+  if (said === null) return null;
   return (
-    <div className="plan-approval-note warn" data-autonomy="full">
-      <p className="plan-approval-text">{FULL_AUTONOMY} Change it in <code className="command-token">/settings</code>.</p>
+    <div className="plan-approval-note warn" data-note="unasked">
+      <p className="plan-approval-text">{said} Change in <code className="command-token">/settings</code>.</p>
     </div>
   );
 }

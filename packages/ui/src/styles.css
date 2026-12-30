@@ -2335,9 +2335,9 @@ body.vscode-high-contrast-light .planner-pill-login::before {
 }
 
 /* ---- Empty State ---- */
-/* The first screen is one column: the hero, the autorun note, the repositories
-   card and the examples share one 380px edge, so it reads as a stack rather
-   than as centred blocks of different widths. */
+/* The first screen is one column: the hero, the examples and the notes share
+   one 380px edge, so it reads as a stack rather than as centred blocks of
+   different widths. */
 .empty-state {
   --first-screen-column: 380px;
   flex: 1;
@@ -2346,11 +2346,22 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   flex-direction: column;
   align-items: center;
   /* Centred while it fits the pane, and starting at its hero when it does not
-     (`safe`), so a short sidebar never loses the wordmark above the fold. */
+     (`safe`), so a short sidebar never loses the wordmark above the fold.
+     While a goal is typed its place is held (heldPlace.ts). */
   justify-content: safe center;
-  padding: 44px 28px;
+  padding: 24px 28px;
   text-align: center;
   gap: 12px;
+}
+
+/* A short pane keeps the words and lets the logo go: a warning must be in view before a goal is typed. */
+.empty-state.short {
+  padding-block: 12px;
+  gap: 8px;
+}
+
+.empty-state.short .empty-state-logo {
+  display: none;
 }
 
 .empty-state-logo {
@@ -2413,6 +2424,7 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   font-size: 13px;
   line-height: 1.5;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .plan-approval-note.warn .plan-approval-text {
@@ -2484,10 +2496,6 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   text-align: left;
 }
 
-.empty-state-examples.hidden {
-  visibility: hidden;
-}
-
 .empty-state-examples-lead {
   font-size: 12px;
   color: var(--text-secondary);
@@ -2499,7 +2507,7 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
-  color: var(--accent);
+  color: var(--ow-fg-link);
   font: inherit;
   font-size: 13px;
   line-height: 1.45;
@@ -2525,12 +2533,13 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   margin: 0;
 }
 
-/* The row is one line: the dot, the sentence and the action share it. The dot
-   is positioned out of flow so the body's baseline is the sentence's own. */
+/* The dot, the sentence and the action share the first line; a command to copy
+   sits below the sentence. Set from the top, not on the baseline, which the
+   action's spinner would move. */
 .planner-auth-row {
   position: relative;
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 10px;
   width: 100%;
   padding: 0 0 0 16px;
@@ -2542,16 +2551,16 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   color: var(--text-secondary);
 }
 
-/* On the first line's centre. The row is one line high, so the middle of the
-   row is the middle of that line in every state. */
+/* On the first line's centre: the body's 3px, then half of an 18px line. */
 .planner-auth-row .planner-auth-dot {
   position: absolute;
   left: 0;
-  top: 50%;
+  top: 12px;
   transform: translateY(-50%);
 }
 
 .planner-auth-warning-text {
+  display: block;
   min-width: 0;
 }
 
@@ -2561,6 +2570,7 @@ body.vscode-high-contrast-light .planner-pill-login::before {
 .planner-auth-warning-body {
   flex: 1 1 auto;
   min-width: 0;
+  padding-top: 3px;
 }
 
 .planner-auth-failure {

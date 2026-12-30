@@ -92,13 +92,13 @@ describe('welcome — autorun', () => {
 
   it('warns that a plan starts at once while autorun is on, and only then', () => {
     const text = plain(welcome(true));
-    expect(text).toContain('Autorun is on. A plan starts as soon as the planner submits it. Change it in /settings.');
+    expect(text).toContain('Autorun is on: plans start without asking. Change in /settings.');
     expect(plain(welcome(false))).not.toContain('Autorun');
   });
 
   it('warns while agents work without permission prompts, and only then', () => {
-    expect(plain(welcome(false, { autonomous: true }))).toContain('Autonomy is Full. Agents work without permission prompts. Change it in /settings.');
-    expect(plain(welcome(false))).not.toContain('Autonomy');
+    expect(plain(welcome(false, { autonomous: true }))).toContain('Full autonomy is on: agents work without asking. Change in /settings.');
+    expect(plain(welcome(false))).not.toContain('autonomy');
   });
 
   it('does not warn before the run settings are known', () => {
@@ -123,7 +123,7 @@ describe('welcome — autorun', () => {
 
   it('wraps in a narrow pane without losing the words', () => {
     const text = plain(welcome(true, { cols: 40, rows: 40 })).replace(/\s+/g, ' ');
-    expect(text).toContain('A plan starts as soon as the planner submits it');
+    expect(text).toContain('plans start without asking. Change in /settings.');
   });
 
   it.each([false, true])('keeps a short, narrow welcome inside the terminal with autorun %s', (autorun) => {

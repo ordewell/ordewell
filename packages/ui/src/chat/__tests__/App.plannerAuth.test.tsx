@@ -94,7 +94,7 @@ describe('a signed-out planner', () => {
     const region = document.querySelector('.planner-auth-rows');
     expect(region?.getAttribute('role')).toBe('status');
     expect(region?.getAttribute('aria-live')).toBe('polite');
-    expect(authRow('claude-code')?.querySelector('.planner-auth-warning-text')?.textContent).toBe('Claude Code is not signed in. Sign in with /login claude-code, or run claude auth login.');
+    expect(authRow('claude-code')?.querySelector('.planner-auth-warning-text')?.textContent).toBe('Claude Code is not signed in.');
     expect(rowLogin('claude-code')?.textContent).toBe('Log in');
     expect(rowLogin('claude-code')?.getAttribute('aria-label')).toBe('Log in to Claude Code');
   });
@@ -111,8 +111,8 @@ describe('a signed-out planner', () => {
     post({ type: 'setPlannerBackends', backends: [signedOutCodex, opencode], provider: 'opencode', runner: 'opencode' });
 
     expect(authRows().map((r) => r.dataset.runner)).toEqual(['opencode', 'codex']);
-    expect(authRow('opencode')?.querySelector('.planner-auth-warning-text')?.textContent).toBe('OpenCode is not signed in. Sign in with /login opencode, or run opencode auth login.');
-    expect(authRow('codex')?.querySelector('.planner-auth-warning-text')?.textContent).toBe('Codex is not signed in. Sign in with /login codex, or run codex login.');
+    expect(authRow('opencode')?.querySelector('.planner-auth-warning-text')?.textContent).toBe('OpenCode is not signed in.');
+    expect(authRow('codex')?.querySelector('.planner-auth-warning-text')?.textContent).toBe('Codex is not signed in.');
 
     post({ type: 'setPlannerBackends', backends: [signedInClaude, signedOutCodex, opencode], provider: 'opencode', runner: 'opencode' });
     expect(authRows().map((r) => r.dataset.runner)).toEqual(['opencode']);
@@ -156,7 +156,7 @@ describe('a signed-out planner', () => {
     // The host has not answered the switch yet: the empty state already names
     // Codex, while the saved config still points at Claude Code.
     expect(authRows()[0].dataset.runner).toBe('codex');
-    expect(authRow('codex')?.querySelector('.planner-auth-warning-text')?.textContent).toBe('Codex is not signed in. Sign in with /login codex, or run codex login.');
+    expect(authRow('codex')?.querySelector('.planner-auth-warning-text')?.textContent).toBe('Codex is not signed in.');
     api.post.mockClear();
 
     fireEvent.click(rowLogin('codex')!);
@@ -431,10 +431,13 @@ describe('the way into a signed-out agent', () => {
     post({ type: 'setPlannerBackends', backends: [signedOutCursor, signedOutQwen, signedOutGemini], provider: 'cursor-agent', runner: 'cursor-agent' });
   });
 
-  it('names each agent\'s way in on its empty-state row and its pills', () => {
-    expect(authRow('cursor-agent')?.querySelector('.planner-auth-warning-text')?.textContent).toBe(CURSOR);
-    expect(authRow('qwen-code')?.querySelector('.planner-auth-warning-text')?.textContent).toBe(QWEN);
-    expect(authRow('gemini-cli')?.querySelector('.planner-auth-warning-text')?.textContent).toBe(GEMINI);
+  it('says each agent is signed out on its empty-state row, whose button is the way in, and titles the row and its pills with the hint', () => {
+    expect(authRow('cursor-agent')?.querySelector('.planner-auth-warning-text')).toHaveTextContent(/^Cursor is not signed in\.$/);
+    expect(authRow('cursor-agent')?.querySelector('.planner-auth-warning-text')).toHaveAttribute('title', CURSOR);
+    expect(authRow('qwen-code')?.querySelector('.planner-auth-warning-text')).toHaveTextContent(/^Qwen Code is not signed in\.$/);
+    expect(authRow('qwen-code')?.querySelector('.planner-auth-warning-text')).toHaveAttribute('title', QWEN);
+    expect(authRow('gemini-cli')?.querySelector('.planner-auth-warning-text')).toHaveTextContent(/^Gemini CLI is not signed in\.$/);
+    expect(authRow('gemini-cli')?.querySelector('.planner-auth-warning-text')).toHaveAttribute('title', GEMINI);
     expect(pill('Cursor').title).toBe(CURSOR);
     expect(pill('Qwen Code').title).toBe(QWEN);
     expect(runnerPill('Cursor').title).toBe(CURSOR);

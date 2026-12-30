@@ -253,7 +253,7 @@ by-hand route is no news to someone who may be signed in already.
 | Surface | The flag | Signing in |
 |---|---|---|
 | TUI | a red welcome line for the signed-out planner, or one per signed-out agent while none is ready to plan; the planner's name there is red, and so is the confirmation notice of a pick, while its agent is signed out; the planner, `/runners` and task-runner pickers list it below the choosable rows as `Signed out · /login <runner>`, choosable only where it is already the user's choice (*Picking a runner*) | `/login` for the active planner, `/login <runner>` by id or display label, `/key-set` for a key-based agent |
-| VS Code | a red dot, the status and a **Sign in** segment on every signed-out pill, planner or runner, titled with the hint (*Picking a runner*); the empty state has a row for the signed-out planner, or one per signed-out agent while none is ready to plan, each with the hint and its own action; a task that failed on a signed-out agent has **Log in** beside Retry | that pill's, row's or card's button: the agent's login, or the key entry for a key-based agent |
+| VS Code | a red dot, the status and a **Sign in** segment on every signed-out pill, planner or runner, titled with the hint (*Picking a runner*); the empty state has a row for the signed-out planner, or one per signed-out agent while none is ready to plan, each with its own action, titled with the hint, which is spelled out only on a row with no action; a task that failed on a signed-out agent has **Log in** beside Retry | that pill's, row's or card's button: the agent's login, or the key entry for a key-based agent |
 | Headless CLI | `ordewell runners` prints the hint under a signed-out row, and the login under an unknown one | the agent's own command, or `ordewell key set` |
 
 The welcome's line is the hint, the planner's first, then, while none is ready,
@@ -652,3 +652,4 @@ and the refresh trigger.
 - 2026-12-02 — the ask before a turn of a planner recorded signed out moved from each host into the turn gate, so every host's turns pass it.
 - 2026-12-03 — one sign-in wait in core for every host: VS Code no longer gives up at the first failed status check, a login that ends without exiting 0 gets one last look at the status command on every host, and the outcome's words are one set (`describeSignInOutcome`).
 - 2026-12-29 — the first screen names a signed-out agent only when it is the planner, or when none is ready; the pickers and Settings still flag every one.
+- 2026-12-30 — a first-screen row with a button says only that its agent is signed out: the sentence, the button and the copyable command gave the way in three times. The hint is the row's title.

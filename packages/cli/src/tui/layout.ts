@@ -9,7 +9,7 @@ import { listedNow, listingContext, slashCommandTable, type ListingContext, type
 import { continuesTask, taskUnderWay, findTask, isTaskRunning, newestRemovable, sendNowTarget, planPaneOpen, plannerInFlight, questionAbove, queuedTarget, refFor, rootFrame, scriptTaskView, runnerSignInLine, signedOutWithWayIn, someoneReady, viewOnly, waitingApproval, waitingCheckpoint, type ApprovalRequestView, type Focus, type ModelView, type PickerExplain, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples, leftToPersonBelow, nothingCanPlan } from './state';
 import { filterLabel, filterOf, planView, PLAN_VIEW_INPUTS, selectedPlanRow, type Fold, type PlanRow, type TaskPlanRow } from './planView';
 import { inRow, listRowWords, planRowWords, subRowWords, type RowWords } from './planRowWords';
-import { AGENT_DEFAULT_MODEL, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, FULL_AUTONOMY, isCliProvider, NEEDS_AGENT_OR_KEY, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
+import { AGENT_DEFAULT_MODEL, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, isCliProvider, NEEDS_AGENT_OR_KEY, NO_PLANNER_MODEL, type DecisionRecordEntry, type DiscoveredModel, onMachine } from '@ordewell/core';
 import { closedTag, RECORD_EMPTY, recordView } from '../decisionRecordView';
 import { modesForTask } from './taskAssignment';
 import { DEFAULT_EFFORT, plannerEffortItems } from './reducers/pickers';
@@ -17,7 +17,7 @@ import { cliVersion } from '../version';
 import { pulseActivity } from './plannerPulse';
 import { PLAN_KEYS, TASK_EDITOR_KEYS, planFooterHints, planKeysByGroup } from './planKeys';
 import { plannerRefusalOf } from '../plannerModelSwitch';
-import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, describeIsolationPreview, elapsedSince, tokensUsed, tokensUsedText, type TokensUsed, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, waitWords, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, PLAN_FILTER_EMPTY, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type TaskRowView, type LoopCheckState, type TaskStatusKind, lastGoalFacts } from '@ordewell/core';
+import { accountLimitsText, attachingLabel, contextMeterText, accountLimitsOf, assignedRunnerOf, EXAMPLES_LEAD, unaskedNotice, uncommittedNotice, elapsedSince, tokensUsed, tokensUsedText, type TokensUsed, scriptTaskText, taskPlacement, getProviderMeta, isApiProvider, blockedByLabel, handoffPeekParts, holdLabel, redoneByLabel, waitWords, skippedLabel, hasHiddenDetail, loopRowParts, needsYou, planProgressCount, PLAN_FILTER_EMPTY, resumeTime, runnerForProvider, taskLogHeaderView, taskActivity, taskRowView, taskStatusKind, taskStatusLabel, tasksTotalText, type ApprovalBlock, type DisplayBlock, type QueuedTaskMessage, type TaskLogHeaderTask, type TaskLogHeaderView, type TaskRowLoop, type TaskRowView, type LoopCheckState, type TaskStatusKind, lastGoalFacts } from '@ordewell/core';
 
 /**
  * What each pane's content actually is, and therefore how far it can scroll.
@@ -1150,19 +1150,17 @@ function welcomeLogo(restRows: number, rows: number, cols: number): string[] {
 }
 
 /**
- * What the welcome says about the repositories a run would isolate, in core's
- * shared words: only where something is uncommitted, since a run asks about it.
+ * What to know before a goal is typed, in core's shared words: what goes ahead
+ * unasked, then what is uncommitted. Of the settings only once they are known (ADR-0030).
  */
-function uncommittedLines(state: TuiState, cols: number): string[] {
-  const preview = state.isolationPreview;
-  if (preview?.status !== 'dirty') return [];
+function noteLines(state: TuiState, cols: number): string[] {
   const room = Math.max(1, cols - 1);
-  const notice = describeIsolationPreview(preview);
+  const run = state.runSettingsKnown ? state.runSettings : undefined;
+  const unasked = unaskedNotice({ autorun: run?.autorun, autonomous: state.autonomous });
+  const uncommitted = uncommittedNotice(state.isolationPreview, run?.supervisorLevel);
   return [
-    ...wrap(style.yellow(notice.summary), room),
-    ...notice.repos.flatMap((repo) => wrap(`  ${repo.name} · ${style.grey(repo.detail)}`, room)),
-    ...(notice.shared ? wrap(style.grey(notice.shared), room) : []),
-    '',
+    ...(unasked ? [...wrap(style.yellow(`${unasked} Change in /settings.`), room), ''] : []),
+    ...(uncommitted ? [...wrap(style.grey(sanitize(uncommitted)), room), ''] : []),
   ];
 }
 
@@ -1255,22 +1253,25 @@ export function lastGoalOffered(state: TuiState): boolean {
 }
 
 /**
- * The goals to try, in the `rows` left under the welcome: all of them, one
- * line that says how to get one, or nothing. Blank lines take their place once
- * the user types, so what is above stays where it was.
+ * The goals to try, in the `rows` the rest of the welcome leaves: all of them,
+ * one line that says how to get one, or nothing. They stay while the user
+ * types; only the key's words go, since Tab then leaves their goal alone, and
+ * a blank keeps their row so that nothing moves.
  */
 function exampleLines(state: TuiState, rows: number, cols: number): string[] {
   const goals = startExamples(state);
   if (goals.length === 0) return [];
   const room = Math.max(1, cols - 1);
+  const own = draftStarted(state);
+  const lead = (words: string): string[] => wrap(style.grey(words), room);
+  const keyed = lead(`${EXAMPLES_LEAD} · Tab fills one in`);
   const all = [
-    '',
-    ...wrap(style.grey('Or try one: Tab fills it in.'), room),
+    ...(own ? [...lead(EXAMPLES_LEAD), ...keyed.map(() => '')].slice(0, keyed.length) : keyed),
     ...goals.flatMap((goal) => wrap(goal, Math.max(1, room - 2)).map((line, i) => `${i === 0 && goal === state.editor.text ? '›' : ' '} ${line}`)),
+    '',
   ];
-  const short = ['', ...wrap(style.grey('Tab fills in an example goal.'), room)];
-  const lines = [all, short].find((form) => form.length <= rows) ?? [];
-  return draftStarted(state) ? lines.map(() => '') : lines;
+  const short = [...lead('Tab fills in an example goal.').map((line) => (own ? '' : line)), ''];
+  return [all, short].find((form) => form.length <= rows) ?? [];
 }
 
 /** `rows` is the pane the welcome is painted into. */
@@ -1292,30 +1293,21 @@ function welcomeLines(state: TuiState, rows: number, cols: number): string[] {
           : `${style.yellow(planner.label === 'not set' ? 'No planner set.' : `${planner.label} cannot plan here.`)} ${style.grey('Pick one with /planner.')}`, room)),
       '',
     ];
-  // Said only once the saved setting is known: with it on, the next step runs unasked (ADR-0030).
-  const autorun = state.runSettingsKnown && state.runSettings.autorun
-    ? [...wrap(style.yellow('Autorun is on. A plan starts as soon as the planner submits it. Change it in /settings.'), room), '']
-    : [];
-  const full = state.autonomous ? [...wrap(style.yellow(`${FULL_AUTONOMY} Change it in /settings.`), room), ''] : [];
+  const last = lastGoalLines(state, cols);
   const body = [
-    ...autorun,
-    ...full,
-    ...uncommittedLines(state, cols),
+    ...noteLines(state, cols),
     ...(state.versionCheckNotice ? [...wrap(style.grey(state.versionCheckNotice), room), ''] : []),
     ...(state.knownUpdate ? [...wrap(style.brand(`↑ ${state.knownUpdate.line}`), room), ''] : []),
     workspaceLine(state.workspace, cols),
     ...signInLines(state, cols),
+    // By the composer whose Enter opens it, and the end is what a pane too short for it all shows.
+    ...(last.length > 0 ? ['', ...last.slice(0, -1)] : []),
   ];
-
-  const last = lastGoalLines(state, cols);
-  const whole = [...asks, ...last, ...body];
-  // A pane too short for it all shows its end, so the last goal goes there, by the composer whose Enter opens it.
-  const said = whole.length - 1 > rows && last.length > 0 ? [...asks, ...body, '', ...last.slice(0, -1)] : whole;
   // The leading blank goes with a logo that does not fit.
-  const logo = welcomeLogo(said.length, rows, cols);
-  const top = logo.length > 0 ? [...logo, ...said] : said.slice(1);
-  // Last and from what is left, so goals that arrive after the first paint move nothing above them.
-  return [...top, ...exampleLines(state, rows - top.length, cols)];
+  const logo = welcomeLogo(asks.length + body.length, rows, cols);
+  const head = logo.length > 0 ? [...logo, ...asks] : asks.slice(1);
+  // From what the rest leaves, so goals that arrive after the first paint push nothing off the screen.
+  return [...head, ...exampleLines(state, rows - head.length - body.length, cols), ...body];
 }
 
 // ── Plan pane ────────────────────────────────────────────────────────────────

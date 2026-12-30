@@ -1,4 +1,4 @@
-import React, { useState, useRef, useContext, useEffect, useId, useMemo } from 'react';
+import React, { useState, useRef, useContext, useEffect, useId, useLayoutEffect, useMemo } from 'react';
 import type { Attachment } from '@ordewell/core';
 import { aheadOfDraft, composerPrompt, MAX_ATTACHMENTS_PER_MESSAGE, REPLY_TO_PLANNER, type ComposerMoment } from '@ordewell/core/plan-utils';
 import type { SentFile } from '../../shared/protocol';
@@ -10,6 +10,7 @@ import { CommandList, rowOf } from './CommandList';
 import { QUEUE_TITLE, SendKeyHint, isSendNowKey } from './PendingMessages';
 import { withoutSent } from '../fileDraft';
 import { SentFilesContext } from '../sentFiles';
+import { replaceText } from '../../shared/replaceText';
 import { useDraftText, useTouch } from '../touch';
 import { AddFiles, DraftFiles, tooManyToSend, useFileDraft } from './FileDraftParts';
 
@@ -50,7 +51,7 @@ interface ChatInputProps {
   onEmptyChange?: (empty: boolean) => void;
   disabledReason?: string;
   prefill?: string;
-  /** A goal the user chose from the first screen, put in place of the draft; `seq` tells a second choice of the same one. */
+  /** A goal the user chose from the first screen, put in place of the draft, which undo brings back; `seq` tells a second choice of the same one. */
   chosen?: { text: string; seq: number } | null;
   /** What the merged run left open, as a message ready to edit: offered while the composer is empty, in the tip's stead. */
   nextGoal?: string;
@@ -329,7 +330,8 @@ export default function ChatInput({
   }, [text]);
 
   const empty = text === '';
-  useEffect(() => {
+  // Before the field is seen to grow, since the first screen holds still from here on.
+  useLayoutEffect(() => {
     onEmptyChange?.(empty);
   }, [empty, onEmptyChange]);
 
@@ -356,9 +358,15 @@ export default function ChatInput({
   useEffect(() => {
     if (!chosen || chosen === takenRef.current) return;
     takenRef.current = chosen;
-    setText(chosen.text);
-    pendingCursorRef.current = chosen.text.length;
-    textareaRef.current?.focus();
+    // Once React is done with this pass, so that the edit reaches it as typing does (see replaceText).
+    queueMicrotask(() => {
+      const field = textareaRef.current;
+      if (!field || replaceText(field, chosen.text)) return;
+      // No undo to bring the draft back, so it stays, below the goal.
+      setText((draft) => aheadOfDraft(chosen.text, draft));
+      pendingCursorRef.current = chosen.text.length;
+      field.focus();
+    });
   }, [chosen]);
 
   const takeNextGoal = (): void => {
