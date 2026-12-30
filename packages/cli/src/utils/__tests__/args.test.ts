@@ -10,8 +10,27 @@ describe('flag', () => {
     expect(flag(['--goal', 'my task'], '--runner')).toBeUndefined();
   });
 
-  it('returns undefined when flag is last argument', () => {
-    expect(flag(['--goal'], '--goal')).toBeUndefined();
+  it('refuses a flag with no value', () => {
+    expect(() => flag(['--goal'], '--goal')).toThrow('Missing value for --goal');
+  });
+
+  it('does not take the next option as the value', () => {
+    expect(() => flag(['--goal', '--reply', 'yes'], '--goal')).toThrow('Missing value for --goal');
+  });
+
+  it('refuses an empty value, except for the optional notes', () => {
+    expect(() => flag(['--goal', ''], '--goal')).toThrow('Missing value for --goal');
+    expect(() => flag(['--goal='], '--goal')).toThrow('Missing value for --goal');
+    expect(flag(['--description', ''], '--description')).toBe('');
+    expect(flag(['--reason='], '--reason')).toBe('');
+  });
+
+  it('still takes a value that starts with -- after an equals sign', () => {
+    expect(flag(['--goal=--reply'], '--goal')).toBe('--reply');
+  });
+
+  it('does not read options after a lone --', () => {
+    expect(flag(['--', '--goal'], '--goal')).toBeUndefined();
   });
 
   it('returns undefined for empty args', () => {
@@ -45,8 +64,18 @@ describe('flags', () => {
     expect(flags([], '--runner')).toEqual([]);
   });
 
-  it('returns undefined for values that look like flags', () => {
-    expect(flags(['--runner'], '--runner')).toEqual([undefined]);
+  it('refuses an occurrence with no value, or with another option after it', () => {
+    expect(() => flags(['--runner'], '--runner')).toThrow('Missing value for --runner');
+    expect(() => flags(['--runner', 'codex', '--runner', '--yes'], '--runner')).toThrow('Missing value for --runner');
+  });
+
+  it('refuses an empty occurrence', () => {
+    expect(() => flags(['--runner='], '--runner')).toThrow('Missing value for --runner');
+    expect(() => flags(['--runner', ''], '--runner')).toThrow('Missing value for --runner');
+  });
+
+  it('does not read options after a lone --', () => {
+    expect(flags(['--runner', 'codex', '--', '--runner'], '--runner')).toEqual(['codex']);
   });
 
   it('reads repeated --name=value occurrences', () => {
@@ -93,7 +122,7 @@ describe('positionals', () => {
 describe('flagGiven', () => {
   it('tells a flag with no value from one that is absent', () => {
     expect(flagGiven(['--title', 'x', '--type'], '--type')).toBe(true);
-    expect(flag(['--title', 'x', '--type'], '--type')).toBeUndefined();
+    expect(() => flag(['--title', 'x', '--type'], '--type')).toThrow('Missing value for --type');
     expect(flagGiven(['--title', 'x'], '--type')).toBe(false);
   });
 

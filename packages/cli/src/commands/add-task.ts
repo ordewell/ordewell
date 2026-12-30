@@ -1,5 +1,5 @@
 import { resolveUserTaskRef } from '@ordewell/core/plan-utils';
-import { flag, flagGiven, flags, goneText, hasFlag, numbersOf, readLastSession, workspaceOf } from '../utils';
+import { flag, flags, goneText, hasFlag, numbersOf, readLastSession, workspaceOf } from '../utils';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient } from '../apiClient';
 import { taskViews } from './shared';
@@ -26,13 +26,8 @@ export async function handleAddTask(subArgs: string[], injectedApi?: ApiClient):
   }
 
   // An unrecognised value must not fall back to 'ai': that task is one an
-  // agent will go on to run.
+  // agent will go on to run. A `--type` given no value is refused by `flag`.
   const typeFlag = flag(subArgs, '--type');
-  if (typeFlag === undefined && flagGiven(subArgs, '--type')) {
-    console.error(`--type needs a value. Use ai or user.\n${USAGE}`);
-    process.exit(1);
-    return;
-  }
   if (typeFlag !== undefined && typeFlag !== 'ai' && typeFlag !== 'user') {
     console.error(`Invalid --type "${typeFlag}". Use ai or user.`);
     process.exit(1);

@@ -24,7 +24,12 @@ const USAGE = 'Usage: ordewell tui --ssh <host> [path]';
 
 export function parseRemoteArgs(args: string[]): { ok: true; remote?: RemoteArgs } | { ok: false; message: string } {
   if (!flagGiven(args, '--ssh')) return { ok: true };
-  const host = flag(args, '--ssh');
+  let host: string | undefined;
+  try {
+    host = flag(args, '--ssh');
+  } catch (err) {
+    return { ok: false, message: (err as Error).message };
+  }
   if (!host || host.startsWith('--')) return { ok: false, message: USAGE };
   const parsed = parseSshTarget(host);
   if (!parsed.ok) return { ok: false, message: parsed.message };

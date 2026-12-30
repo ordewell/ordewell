@@ -51,8 +51,15 @@ async function main(): Promise<void> {
     return;
   }
   // Resolved once, so a daemon that runs in another directory never resolves a
-  // relative `--workspace` against its own cwd.
-  ApiClient.defaultWorkspace = workspaceOf(optionArgs(argv));
+  // relative `--workspace` against its own cwd. A `--workspace` given no value
+  // is refused here, before any command runs, with the same short message.
+  try {
+    ApiClient.defaultWorkspace = workspaceOf(optionArgs(argv));
+  } catch (err) {
+    console.error(`Fatal: ${(err as Error)?.message ?? err}`);
+    process.exit(1);
+    return;
+  }
   expandSessionIdFlag(argv, ApiClient.defaultWorkspace);
   // hasOwn: `constructor` and `toString` are not commands, whatever the
   // object's prototype says.

@@ -5,20 +5,47 @@ function inlineValue(arg: string, name: string): string | undefined {
   return arg.startsWith(`${name}=`) ? arg.slice(name.length + 1) : undefined;
 }
 
+/** Options whose empty value means something: they are optional notes. */
+const EMPTY_VALUE_ALLOWED = new Set(['--description', '--reason']);
+
+function missingValue(name: string, next?: string): Error {
+  const hint = next !== undefined && next.startsWith('--')
+    ? ` The next word, ${next}, is another option; write ${name}=${next} if it is the value.`
+    : '';
+  return new Error(`Missing value for ${name}.${hint}`);
+}
+
+/** The value that follows `name`: refused when absent, empty, or another option. */
+function valueAfter(args: string[], name: string, idx: number): string {
+  const next = args[idx + 1];
+  if (next === undefined) throw missingValue(name);
+  if (next.startsWith('--')) throw missingValue(name, next);
+  if (next === '' && !EMPTY_VALUE_ALLOWED.has(name)) throw missingValue(name);
+  return next;
+}
+
+/** The value of `--name=value`, refused when empty unless the option allows it. */
+function checkedInlineValue(arg: string, name: string): string | undefined {
+  const inline = inlineValue(arg, name);
+  if (inline === undefined) return undefined;
+  if (inline === '' && !EMPTY_VALUE_ALLOWED.has(name)) throw missingValue(name);
+  return inline;
+}
+
 export function flag(args: string[], name: string): string | undefined {
   for (let idx = 0; idx < args.length; idx++) {
     const arg = args[idx];
-    if (arg === name) return args[idx + 1];
-    const inline = inlineValue(arg, name);
+    if (arg === '--') break;
+    if (arg === name) return valueAfter(args, name, idx);
+    const inline = checkedInlineValue(arg, name);
     if (inline !== undefined) return inline;
   }
   return undefined;
 }
 
 /**
- * Whether `name` is written at all, with or without a value. `flag` returns
- * undefined both for an absent flag and for a trailing one, and a command that
- * must not read a valueless `--type $EMPTY` as "not given" tells them apart here.
+ * Whether `name` is written at all, with or without a value. `flag` refuses a
+ * flag given no value, and returns undefined only for a flag that is absent.
  */
 export function flagGiven(args: string[], name: string): boolean {
   return args.some((arg) => arg === name || inlineValue(arg, name) !== undefined);
@@ -33,18 +60,18 @@ export function workspaceOf(args: string[]): string {
   return resolve(flag(args, '--workspace') || process.cwd());
 }
 
-export function flags(args: string[], name: string): (string | undefined)[] {
-  const results: (string | undefined)[] = [];
-  let idx = 0;
-  while (idx < args.length) {
+export function flags(args: string[], name: string): string[] {
+  const results: string[] = [];
+  for (let idx = 0; idx < args.length; idx++) {
     const arg = args[idx];
+    if (arg === '--') break;
     if (arg === name) {
-      results.push(args[idx + 1]);
+      results.push(valueAfter(args, name, idx));
+      idx++;
     } else {
-      const inline = inlineValue(arg, name);
+      const inline = checkedInlineValue(arg, name);
       if (inline !== undefined) results.push(inline);
     }
-    idx++;
   }
   return results;
 }
