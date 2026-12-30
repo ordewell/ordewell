@@ -1,4 +1,5 @@
 import type { ISearchProvider, SearchHit, SearchOutcome } from '../interfaces/ISearchProvider';
+import { withoutTextTags } from '../utils/inlineTags';
 import { textHead } from '../utils/textCut';
 
 /**
@@ -374,7 +375,8 @@ function listedHits(results: unknown[], snippetKey: string): SearchHit[] {
 }
 
 function plain(text: string): string {
-  return text.replace(/<\/?(?:strong|b|em|i|mark|span)\b[^>]*>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  // A `span` here is an API's highlight of a match, so unlike a page's it stands for no space.
+  return withoutTextTags(text).replace(/<\/?span\b[^<>]*>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function clip(text: string): string | undefined {
