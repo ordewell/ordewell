@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { Escalation, EscalationOption } from '@ordewell/core';
 import { onPerson, waitWords } from '@ordewell/core/plan-utils';
-import { AnswerNotes, escalationOrigin, escalationPlanTitle, taskLabel, useRefusalTold, useWaitAnswers, type EscalationAnswers, type Refusal, type RefusalPlace, type RefusalsTold } from './escalationAnswers';
+import { AnswerNotes, escalationOrigin, escalationPlanTitle, noteLabel, taskLabel, useRefusalTold, useWaitAnswers, type EscalationAnswers, type Refusal, type RefusalPlace, type RefusalsTold } from './escalationAnswers';
 import { caretAtEnd } from '../caret';
 import { MergeHeldContext, MergeRunningContext } from '../mergeHeld';
 import type { KeptDraft } from '../touch';
@@ -184,7 +184,7 @@ export default function EscalationInbox({ escalations, answers, open, onToggle, 
                     {writing.confirm && <p className="escalation-entry-confirm">{writing.confirm}</p>}
                     {writing.note && (
                       <label className="escalation-entry-note">
-                        <span>{writing.note === 'required' ? 'Note (required)' : 'Note (optional)'}</span>
+                        <span>{noteLabel(writing)}</span>
                         <textarea value={note} rows={2} autoFocus={form?.asked} onFocus={caretAtEnd} onChange={(e) => write(e.target.value)} />
                       </label>
                     )}

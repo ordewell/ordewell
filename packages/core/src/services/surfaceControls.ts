@@ -121,7 +121,7 @@ const CLI: SurfaceControls = {
 // Queued messages go as one, so the stack has one Send all now, not one per row
 // (packages/ui PendingMessages).
 const SHARED_CARDS = {
-  answerCheckpoint: 'the Approve & Continue or Reject button on the task\'s checkpoint panel',
+  answerCheckpoint: 'the answer field, or the Approve & Continue or Reject button, on the task\'s checkpoint panel',
   forceSend: 'the Send all now button under the queued messages',
   takeBackQueued: 'the queued message\'s × button',
   compact: '/compact',
@@ -160,7 +160,7 @@ const DESKTOP: SurfaceControls = {
 // (packages/ui/src/phone): it edits no plan and has no way to the user's git.
 const PHONE: SurfaceControls = {
   ...SHARED_CARDS,
-  answerCheckpoint: 'the Approve or Reject button under Needs you',
+  answerCheckpoint: 'the Approve, Reply or Reject button under Needs you',
   merge: 'the Merge all button on the run\'s handoff card under Plan',
   runPlan: 'the Run button under Plan',
   skipTask: 'the task\'s Skip button',

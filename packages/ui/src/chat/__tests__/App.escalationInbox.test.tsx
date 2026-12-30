@@ -119,7 +119,7 @@ describe('the escalation inbox', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reply: #2 Redeploy' }));
     const send = screen.getByRole('button', { name: 'Reply' }) as HTMLButtonElement;
     expect(send.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Note (required)'), { target: { value: ' use the staging key ' } });
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: ' use the staging key ' } });
     fireEvent.click(send);
 
     expect(api.post).toHaveBeenCalledWith(expect.objectContaining({ type: 'answerEscalation', option: 'reply', note: 'use the staging key' }));
@@ -181,7 +181,7 @@ describe('the escalation inbox', () => {
     it('says so on its own card, in sight, and has the note back in its form', () => {
       show(failed, reply);
       fireEvent.click(screen.getByRole('button', { name: 'Reply: #2 Redeploy' }));
-      fireEvent.change(screen.getByLabelText('Note (required)'), { target: { value: 'use the staging key' } });
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'use the staging key' } });
       fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
       refuse();
 
@@ -191,7 +191,7 @@ describe('the escalation inbox', () => {
       expect(within(other!).queryByRole('alert')).toBeNull();
       expect(screen.getAllByRole('alert')).toHaveLength(1);
       expect(scrolled).toEqual([alert]);
-      const note = within(card!).getByLabelText('Note (required)') as HTMLTextAreaElement;
+      const note = within(card!).getByLabelText('Your answer') as HTMLTextAreaElement;
       expect(note.value).toBe('use the staging key');
       // The person is reading why, so no keyboard comes up over it.
       expect(document.activeElement).not.toBe(note);
@@ -200,13 +200,13 @@ describe('the escalation inbox', () => {
     it('leaves the form a person has opened since on another card', () => {
       show({ ...reply, id: 'input:t1:1', task: failed.task }, reply);
       fireEvent.click(screen.getByRole('button', { name: 'Reply: #2 Redeploy' }));
-      fireEvent.change(screen.getByLabelText('Note (required)'), { target: { value: 'use the staging key' } });
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'use the staging key' } });
       fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
       fireEvent.click(screen.getByRole('button', { name: 'Reply: #1 Add rate limiting' }));
       refuse();
       const [other, card] = within(inbox()!).getAllByRole('listitem');
-      expect(within(other!).getByLabelText('Note (required)')).toBeTruthy();
-      expect(within(card!).queryByLabelText('Note (required)')).toBeNull();
+      expect(within(other!).getByLabelText('Your answer')).toBeTruthy();
+      expect(within(card!).queryByLabelText('Your answer')).toBeNull();
     });
 
     it('is brought into sight above the list once its card has gone', () => {

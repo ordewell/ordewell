@@ -10,7 +10,7 @@ import { FollowedChild } from '../FollowedChild';
 const entry = (over: Partial<ChildPlanEntry> = {}): ChildPlanEntry => ({ sessionId: 'child', parent: 'root', node: 'root/1', taskId: 'd', title: 'Reports', depth: 1, state: 'working', ...over });
 
 function setup({ status = 'in_progress', child = entry() } = {}) {
-  let read: { status: string; child: ChildPlanEntry } | Error = { status, child };
+  let read: { status: string; child: ChildPlanEntry; asks?: string } | Error = { status, child };
   let listener: ((event: StreamEvent) => void) | undefined;
   const calls: [DaemonRouteId, unknown, unknown][] = [];
   const logs: Record<number, string> = { 1: 'First words' };
@@ -18,7 +18,7 @@ function setup({ status = 'in_progress', child = entry() } = {}) {
   const answers: Partial<Record<DaemonRouteId, (params: Record<string, string>) => unknown>> = {
     'children.get': () => {
       if (read instanceof Error) throw read;
-      const task = { id: 'n', order: 1, title: 'Write the CSV', type: 'ai', status: read.status, assignedRunner: 'codex', dependencies: [], subtasks: [] };
+      const task = { id: 'n', order: 1, title: 'Write the CSV', type: 'ai', status: read.status, assignedRunner: 'codex', dependencies: [], subtasks: [], ...(read.asks ? { awaitingReason: 'checkpoint', checkpoint: read.asks } : {}) };
       return { child: read.child, plan: { tasks: [task], status: 'approved', runners: [] }, run: { ...EMPTY_RUN, tasks: [task] }, position: { stream: 's', seq: 1 } satisfies StreamStamp } as unknown as ChildPlanView;
     },
     'children.taskLog': () => ({ attempts: Object.keys(logs).map(Number), position: { stream: 's', seq: 1 } }),
@@ -41,7 +41,7 @@ function setup({ status = 'in_progress', child = entry() } = {}) {
   const seen: HostToTaskLog[] = [];
   return {
     followed, calls, answers, seen, logs,
-    now(next: { status: string; child?: ChildPlanEntry } | Error) { read = next instanceof Error ? next : { child: entry(), ...next }; },
+    now(next: { status: string; child?: ChildPlanEntry; asks?: string } | Error) { read = next instanceof Error ? next : { child: entry(), ...next }; },
     connected: () => listener !== undefined,
     push: (...frames: unknown[]) => { for (const frame of frames) listener?.({ kind: 'frame', frame }); },
     end: (code: number) => listener?.({ kind: 'closed', code, reason: '' }),
@@ -162,6 +162,19 @@ describe('a child plan followed whole, as a phone shows it', () => {
     child.push(said('Two tasks are left.'));
     await vi.waitFor(() => expect(JSON.stringify(child.followed.conversation.getSnapshot())).toContain('Two tasks are left.'));
     expect(moved).toHaveBeenCalled();
+  });
+
+  it('gives what is typed in a task\'s own box as the answer to what it asks', async () => {
+    const child = setup();
+    child.answers['children.checkpointReject'] = () => ({ message: 'Answered.' });
+    child.now({ status: 'awaiting_user', asks: 'Which name?' });
+    const { log } = await child.tab();
+    await vi.waitFor(() => expect(child.status()).toMatchObject({ asks: 'Which name?', child: { id: 'child' } }));
+    expect(child.status()?.child).not.toHaveProperty('note');
+    log.post({ type: 'sendTaskMessage', text: 'Maria', question: 'Which name?' });
+    await vi.waitFor(() => expect(child.calls.filter(([route]) => /checkpoint/.test(route))).toEqual([
+      ['children.checkpointReject', { id: 'root', childId: 'child', taskId: 'n' }, { question: 'Which name?', reason: 'Maria', reply: true }],
+    ]));
   });
 
   it('sends a person\'s words and their answer on the child\'s own routes', async () => {

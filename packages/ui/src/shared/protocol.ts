@@ -1,5 +1,5 @@
 import type { AccountLimitSnapshot, AttachedName, Attachment, AttachmentKind, AttachmentMime, GlobalRunSettings, IsolationPreview, LastGoal,
-  AiProvider, RunnerAuth, RunnerCommand, RunnerReadiness, RunnerSignIn, DisplayBlock, DiscoveredModel, PromptHold, RunnerId, RunActivity, RunView, SurfacePlan,
+  AiProvider, CheckpointAnswerKind, RunnerAuth, RunnerCommand, RunnerReadiness, RunnerSignIn, DisplayBlock, DiscoveredModel, PromptHold, RunnerId, RunActivity, RunView, SurfacePlan,
   TaskModelAssignment, ChildPlanEntry, ChildPlanView, CardEdit, IsolationMergeBlock, TreeOverview,
 } from '@ordewell/core';
 
@@ -154,7 +154,8 @@ export interface ChildCheckpointAnswer {
   childId: string;
   taskId: string;
   question: string;
-  answer: 'approve' | 'reject';
+  answer: CheckpointAnswerKind;
+  /** A rejection's reason, or the person's own words. */
   reason?: string;
 }
 
@@ -205,7 +206,7 @@ export type WebviewToHost =
   /** Remove a message from the queue every client of the session shares, whoever queued it. */
   | { type: 'unqueuePrompt'; id: string; toComposer: boolean }
   /** The user's answer to a task paused at a checkpoint; a rejection resumes the agent with the reason. A delegated task's approval may carry words and a raise of its budget (ADR-0056 M5, M8). */
-  | { type: 'answerCheckpoint'; /** This answer's own identity, which its `checkpointResult` names back. */ answerId: string; taskId: string; approved: boolean; reason?: string; raiseTokens?: number; /** The one the person was shown: the answer lands on no other. */ question?: string }
+  | { type: 'answerCheckpoint'; /** This answer's own identity, which its `checkpointResult` names back. */ answerId: string; taskId: string; approved: boolean; /** `reason` is the person's own answer, neither a yes nor a no. */ reply?: true; reason?: string; raiseTokens?: number; /** The one the person was shown: the answer lands on no other. */ question?: string }
   /** A user message to a structured task (ADR-0018): queued behind its turn, or delivered at once if it waits for input. */
   | { type: 'sendTaskMessage'; taskId: string; text: string }
   /** Take back a message still queued behind a structured task's turn. */

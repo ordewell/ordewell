@@ -42,6 +42,13 @@ describe('answering a task checkpoint over the daemon', () => {
     expect(execute).toHaveBeenCalledWith({ command: 'answer_checkpoint', task: 't1', answer: 'reject', reason: 'keep the table' }, { kind: 'user' });
   });
 
+  it('hands on a person\'s own words as an answer, neither a yes nor a no', async () => {
+    const execute = vi.fn().mockResolvedValue(said);
+    await post(appFor({ awaitsCheckpoint: () => true, execute }), 'reject', { reason: ' Maria ', question: 'Who?', reply: true });
+
+    expect(execute).toHaveBeenCalledWith({ command: 'answer_checkpoint', task: 't1', answer: 'reject', reply: true, reason: 'Maria', question: 'Who?' }, { kind: 'user' });
+  });
+
   it.each([
     ['no body', undefined],
     ['an empty reason', { reason: '   ' }],

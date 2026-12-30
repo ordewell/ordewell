@@ -51,7 +51,8 @@ describe('the question of a delegated task', () => {
   it('is the plain card for a task that is not delegated', () => {
     send(view(task({ type: 'ai' })) as never);
     openForm();
-    expect(screen.queryByLabelText('Your answer')).toBeNull();
+    expect(screen.getByLabelText('Your answer')).toBeTruthy();
+    expect(screen.queryByLabelText('Raise its budget by (tokens)')).toBeNull();
   });
 
   it('is the plain card where delegation is not offered', () => {
@@ -59,7 +60,6 @@ describe('the question of a delegated task', () => {
     send(view(task()) as never);
     openForm();
     expect(document.querySelector('.checkpoint-panel')).not.toBeNull();
-    expect(screen.queryByLabelText('Your answer')).toBeNull();
     expect(screen.queryByLabelText('Raise its budget by (tokens)')).toBeNull();
   });
 });

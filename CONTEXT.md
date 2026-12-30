@@ -1687,13 +1687,14 @@ goes on: the `checkpoint` tool call. The task is `awaiting_user` with reason
 **Delegated task** parked at its subplanner's question comes back from a restart with
 reason `question-lost`: nothing is left to hear an answer, its row and the inbox say so,
 and Continue picks up its **Child plan**.
-Answered with approve — which carries no note, but on a delegated task can carry the
+Answered with approve, which on a delegated task can carry the
 answer to its subplanner's question and a raise, and at the *token limit* is one of two
-bare answers, the user's alone, or reject with a reason: the
-TUI task view's *checkpoint card* (`enter` replies with the composer text as
-the reason and the task goes on in the same session following it; `ctrl-y`
+bare answers, the user's alone; with reject and a reason; or by a person with a *reply*,
+their own words, neither a yes nor a no (ADR-0053): the
+TUI task view's *checkpoint card* (`enter` replies with the composer text
+and the task goes on in the same session following it; `ctrl-y`
 approves; `ctrl-g` rejects, with nothing typed a plain no), `/checkpoint <id> approve|reject [reason]`, `ordewell checkpoint`,
-or the VS Code card; the supervisor at Act answers with `answer_checkpoint`
+the card, *Needs you* or the task's own box on Desktop, VS Code and the phone; the supervisor at Act answers with `answer_checkpoint`
 (one nobody answers there in ten minutes is rejected),
 and a planner turn in the user's own turn does not, since they answer. A runner
 approval waiting in the same task is answered first. The turn that asked it

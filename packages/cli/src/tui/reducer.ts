@@ -1244,14 +1244,14 @@ function submit(state: TuiState): Step {
       return taskUnderWay(task) ? step(cleared, [{ type: 'sendTaskMessage', sessionId: state.sessionId, taskId, text }]) : step(reportError(state, NOT_RUNNING_BELOW));
     }
     // At a checkpoint a plain message is refused by the daemon, so enter is the
-    // answer: the text is the reason a rejection carries, and the runner goes
-    // on in the same session following it. A tool request ahead of it is
+    // answer: the text reaches the runner as the person's own words, neither a
+    // yes nor a no, and it goes on in the same session following it. A tool request ahead of it is
     // answered first, and the draft stays for after.
     if (!command && waitingCheckpoint(task) && !task?.atLimit) {
       if (waitingApproval(state.taskView)) {
         return step(say(state, 'system', 'A tool request is waiting ahead of the checkpoint: answer it first (ctrl-y to allow, ctrl-g to deny), then enter replies to the checkpoint.'));
       }
-      return answerCheckpoint(cleared, state.sessionId, taskId, task?.type === 'delegated' ? 'approve' : 'reject', text);
+      return answerCheckpoint(cleared, state.sessionId, taskId, task?.type === 'delegated' ? 'approve' : 'reply', text);
     }
     // A resumed runner reads a command that opens its first turn as it would any.
     if (continuesTask(task)) return continueTaskStep(cleared, state.sessionId, taskId, text);

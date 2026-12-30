@@ -149,7 +149,7 @@ export function childrenRoute(pool: OrchestratorPool) {
   for (const answer of ['approve', 'reject'] as const) {
     router.post(`/:id/children/:childId/tasks/:taskId/checkpoint/${answer}`, async (c) => {
       try {
-        const body = await jsonObject<{ question?: unknown; reason?: unknown }>(c);
+        const body = await jsonObject<{ question?: unknown; reason?: unknown; reply?: unknown }>(c);
         const child = await childOf(c);
         if (asksAboveItsPlan(body)) return refuse(c, 400, ABOVE_THIS_PLAN, 'refused');
         const { question } = body;
@@ -157,7 +157,7 @@ export function childrenRoute(pool: OrchestratorPool) {
         if (body.reason !== undefined && typeof body.reason !== 'string') return refuse(c, 400, 'reason must be a string', 'refused');
         const reason = body.reason?.trim();
         if (answer === 'reject' && !reason) return refuse(c, 400, 'A rejection needs a reason: it is all the runner has to go on.', 'refused');
-        return controlled(c, await child.control(c.req.param('taskId'), { kind: 'checkpoint', answer, question, ...(reason ? { reason } : {}) }));
+        return controlled(c, await child.control(c.req.param('taskId'), { kind: 'checkpoint', answer: answer === 'reject' && body.reply === true ? 'reply' : answer, question, ...(reason ? { reason } : {}) }));
       } catch (err) {
         return failure(c, err, 'answer child checkpoint');
       }

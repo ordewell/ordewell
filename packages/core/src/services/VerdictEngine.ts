@@ -258,6 +258,13 @@ export class VerdictEngine {
     this.toolCheckpoints.get(taskId)?.({ kind: 'rejected', reason, ...answeredBy(by) });
   }
 
+  /** A person's own words, which are neither a yes nor a no. */
+  replyToCheckpoint(taskId: string, words: string): void {
+    this.checkpointQuestions.delete(taskId);
+    this.resumeIdle(taskId);
+    this.toolCheckpoints.get(taskId)?.({ kind: 'answered', words });
+  }
+
   /** Nobody answered in time at Act (ADR-0029): a rejection, which says that nobody gave it. */
   expireCheckpoint(taskId: string, reason: string): void {
     this.checkpointQuestions.delete(taskId);

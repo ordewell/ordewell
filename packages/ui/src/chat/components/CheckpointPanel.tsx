@@ -2,6 +2,7 @@ import React, { useState, useId } from 'react';
 import type { EscalationOption } from '@ordewell/core';
 import { LIMIT_OPTIONS, truncateCheckpointSummary } from '@ordewell/core/plan-utils';
 import { caretAtEnd } from '../caret';
+import { useTouch } from '../touch';
 import { Advice, type EscalationGuide, GuideDetails, isRecommended } from './EscalationGuideParts';
 
 interface CheckpointPanelProps {
@@ -23,10 +24,12 @@ interface CheckpointPanelProps {
   /** The escalation's plain-words guide (#505), when the daemon sends one. */
   guide?: EscalationGuide;
   onApprove: (words?: string, raiseTokens?: number) => void;
+  /** The person's own words, which are neither a yes nor a no; a delegated task's go with its approval instead. */
+  onReply?: (words: string) => void;
   onReject: (reason: string) => void;
 }
 
-/** What a person has typed into the form: an approval's words, a rejection's reason, which of the two is open, and a raise. */
+/** What a person has typed into the form: an answer, a rejection's reason, which of the two is open, and a raise. */
 export interface CheckpointDraft {
   words: string;
   reason: string;
@@ -52,7 +55,7 @@ const OPTIONS: readonly EscalationOption[] = [
 ];
 
 /** What a task asks and the ways to answer it: whose question it is, the row around it says. */
-export default function CheckpointPanel({ taskId, summary, delegated = false, atLimit = false, raisable = true, draft, onDraft, guide, onApprove, onReject }: CheckpointPanelProps) {
+export default function CheckpointPanel({ taskId, summary, delegated = false, atLimit = false, raisable = true, draft, onDraft, guide, onApprove, onReply, onReject }: CheckpointPanelProps) {
   const [own, setOwn] = useState<CheckpointDraft>({ words: '', reason: '', rejecting: false });
   const { words, reason, rejecting, raise = '' } = draft ?? own;
   const showRejectInput = rejecting && !atLimit;
@@ -68,6 +71,9 @@ export default function CheckpointPanel({ taskId, summary, delegated = false, at
   const [showFull, setShowFull] = useState(true);
   const raiseTokens = raiseOf(raise);
   const adviceId = useId();
+  const touch = useTouch();
+  const answers = onReply !== undefined && !delegated && !atLimit;
+  const answer = answers ? words.trim() : '';
 
   const fullSummary = summary.trim();
   const preview = truncateCheckpointSummary(summary);
@@ -109,8 +115,19 @@ export default function CheckpointPanel({ taskId, summary, delegated = false, at
 
       {!showRejectInput ? (
         <>
+          {answers && (
+            <textarea className="checkpoint-answer" rows={1} aria-label="Your answer" placeholder="Or type an answer" value={words}
+              onChange={(e) => write({ words: e.target.value })}
+              onKeyDown={(e) => {
+                // An on-screen keyboard's Return is a new line: the button sends.
+                if (touch || e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                if (answer) onReply(answer);
+              }} />
+          )}
           <div className="checkpoint-actions">
-            <button
+            {/* With words there is no yes to press by mistake: they go as they are. */}
+            {answer ? <button type="button" className="checkpoint-approve-btn" onClick={() => onReply?.(answer)}>Send answer</button> : <button
               // Filled where it is advised, or where nothing says it is not: a question only the person can judge has no button that looks the safe one.
               className={guide && !isRecommended(guide, 'approve') ? 'checkpoint-reject-btn' : 'checkpoint-approve-btn'}
               aria-describedby={isRecommended(guide, 'approve') ? adviceId : undefined}
@@ -119,7 +136,7 @@ export default function CheckpointPanel({ taskId, summary, delegated = false, at
               onClick={() => (delegated && !atLimit ? onApprove(words.trim() || undefined, raiseTokens ?? undefined) : onApprove())}
             >
               {options[0].label}
-            </button>
+            </button>}
             <button
               className="checkpoint-reject-btn"
               aria-describedby={isRecommended(guide, 'reject') ? adviceId : undefined}

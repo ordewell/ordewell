@@ -269,11 +269,11 @@ describe('cancel_resume', () => {
 });
 
 /** t1 running and waiting at a checkpoint; `answer` is what the runner's call resolves to. */
-async function atCheckpoint() {
+async function atCheckpoint(question = 'Drop the table?') {
   const env = setup();
   env.load([task('t1', 1), task('t2', 2)]);
   await env.session.execute({ command: 'run_plan' }, { kind: 'user' });
-  const answer = env.latest('t1').callCheckpoint('Drop the table?');
+  const answer = env.latest('t1').callCheckpoint(question);
   await vi.waitFor(() => expect(env.session.awaitsCheckpoint('t1')).toBe(true));
   return { ...env, answer };
 }
@@ -293,6 +293,39 @@ describe('answer_checkpoint', () => {
     expect(await env.run({ command: 'answer_checkpoint', task: 't1', answer: 'reject', reason: 'not on production' })).toMatchObject({ ok: true });
     await expect(env.answer).resolves.toEqual({ kind: 'rejected', reason: 'not on production' });
     expect(env.timeline().at(-1)!.text).toBe('You rejected the checkpoint of task #1 "Task t1": "not on production"');
+  });
+
+  it('carries the words of an answer to the runner as they are, neither a yes nor a no', async () => {
+    const env = await atCheckpoint('Which author name?');
+
+    expect(await env.run({ command: 'answer_checkpoint', task: 't1', answer: 'reject', reply: true, reason: ' Maria Rossi ', question: 'Which author name?' }))
+      .toEqual({ ok: true, message: 'Answered the checkpoint of task #1 "Task t1": the runner is told your words.' });
+    await expect(env.answer).resolves.toEqual({ kind: 'answered', words: 'Maria Rossi' });
+    expect(env.timeline().at(-1)!.text).toBe('You answered the checkpoint of task #1 "Task t1": "Maria Rossi"');
+  });
+
+  it('refuses an answer with no words, and one to a question the task no longer asks', async () => {
+    const env = await atCheckpoint('Drop the table?');
+
+    expect(await env.run({ command: 'answer_checkpoint', task: 't1', answer: 'reject', reply: true, reason: '  ' })).toMatchObject({ ok: false, message: 'An answer needs words: type them, or approve or reject it.' });
+    expect(await env.run({ command: 'answer_checkpoint', task: 't1', answer: 'reject', reply: true, reason: 'yes', question: 'Run the tests?' })).toMatchObject({ ok: false, message: expect.stringContaining('It now asks: Drop the table?') });
+    expect(env.session.awaitsCheckpoint('t1')).toBe(true);
+  });
+
+  it('takes the first of two answers given at once, and refuses the other', async () => {
+    const env = await atCheckpoint('Which author name?');
+
+    const answers = await Promise.all(['Maria', 'Jon'].map((reason) => env.run({ command: 'answer_checkpoint', task: 't1', answer: 'reject', reply: true, reason, question: 'Which author name?' })));
+
+    expect(answers.map(({ ok }) => ok)).toEqual([true, false]);
+    await expect(env.answer).resolves.toEqual({ kind: 'answered', words: 'Maria' });
+  });
+
+  it('carries the words a person sends with an approval too', async () => {
+    const env = await atCheckpoint();
+
+    await env.run({ command: 'answer_checkpoint', task: 't1', answer: 'approve', reason: 'Keep a backup.' });
+    await expect(env.answer).resolves.toEqual({ kind: 'continue', note: 'Keep a backup.' });
   });
 
   it('refuses a task not waiting at one', async () => {

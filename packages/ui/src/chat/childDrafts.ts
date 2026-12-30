@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ChildPlanEntry } from '@ordewell/core';
+import type { CheckpointAnswerKind, ChildPlanEntry } from '@ordewell/core';
 import type { HostToWebview } from '../shared/protocol';
 import type { ChatBridge } from '../bridge';
 import type { ChildNotice } from './components/ChildPlanPanel';
@@ -87,7 +87,7 @@ export function useChildDrafts(
 
 /** What a person has typed into one question's form, whether or not it was ever sent. */
 export interface AnswerDraft {
-  /** An approval's words, for a delegated task. */
+  /** The person's own answer; a delegated task's goes with its approval. */
   words: string;
   /** A rejection's reason. */
   reason: string;
@@ -139,7 +139,7 @@ export interface ChildAnswers {
   draft: (taskId: string, question: string) => AnswerDraft;
   edit: (taskId: string, question: string, draft: AnswerDraft) => void;
   /** Sends the answer, and returns the identity the host's result will name. */
-  give: (taskId: string, given: { question: string; answer: 'approve' | 'reject'; words?: string; raiseTokens?: number }) => string;
+  give: (taskId: string, given: { question: string; answer: CheckpointAnswerKind; words?: string; raiseTokens?: number }) => string;
   /** What is left of the questions the panel does not still offer a form for. */
   undelivered: (offered: (taskId: string, question: string) => boolean) => Undelivered[];
   dismiss: (taskId: string, question: string, part: UndeliveredPart) => void;
@@ -391,7 +391,7 @@ export function useChildAnswers(
         change((current) => {
           const kept = current[key];
           const form = kept?.draft ?? EMPTY_ANSWER_DRAFT;
-          const field: Field = answer === 'approve' ? 'words' : 'reason';
+          const field: Field = answer === 'reject' ? 'reason' : 'words';
           const sent = {
             // A wordless approval sent no words, so none are its to show.
             ...(words?.trim() ? { [field]: words.trim() } : {}),
@@ -403,7 +403,7 @@ export function useChildAnswers(
           return { ...current, [key]: { childId, taskId, question, title, draft: root ? EMPTY_ANSWER_DRAFT : form, deliveries: [...(kept?.deliveries ?? []), delivery] } };
         });
         bridge.post(root
-          ? { type: 'answerCheckpoint', answerId, taskId, question, approved: answer === 'approve', ...(words ? { reason: words } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}) }
+          ? { type: 'answerCheckpoint', answerId, taskId, question, approved: answer === 'approve', ...(answer === 'reply' ? { reply: true as const } : {}), ...(words ? { reason: words } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}) }
           : { type: 'answerChildCheckpoint', answerId, childId, taskId, question, answer, ...(words ? { reason: words } : {}) });
         return answerId;
       },

@@ -44,6 +44,8 @@ export interface TaskLogSubject {
   continuable: boolean;
   /** Its runner's requests waiting on the user (ADR-0018, A1). */
   approvals: number;
+  /** What its checkpoint asks, where its box can answer. */
+  asks?: string;
   /** A conflict repair of it starts by itself once this clears (ADR-0015). */
   repairWaits?: RepairWait;
   /** It is only as it was last known, until the session is read again. */
@@ -257,7 +259,7 @@ export class TaskLogViewHost {
             if (!this.port.messageWithFiles) throw new Error('This window cannot send files to a task.');
             return this.port.messageWithFiles(text, attachments);
           }, { files: attachments });
-        } else this.deliver(msg.text, () => this.port.execute(taskMessageCommand(this.taskId, msg)));
+        } else this.deliver(msg.text, () => this.port.execute(taskMessageCommand(this.taskId, msg)), msg.question !== undefined ? { question: msg.question } : {});
         return;
       case 'removeAttachments':
         this.control(async () => { if (await this.port.removeAttachments?.()) this.emit({ type: 'attachmentsRemoved' }); });
@@ -301,7 +303,7 @@ export class TaskLogViewHost {
   }
 
   status(): TaskLogStatus {
-    const { task, label, idleSince, continuable, approvals, repairWaits } = this.port.subject();
+    const { task, label, idleSince, continuable, approvals, repairWaits, asks } = this.port.subject();
     const runner = (task && assignedRunnerOf(task)) ?? '';
     const listed = runner ? this.port.runnerListedName?.(runner) : undefined;
     return {
@@ -313,6 +315,7 @@ export class TaskLogViewHost {
       ...(listed ? { runnerListedName: listed } : {}),
       script: task?.type === 'script',
       ...(this.port.child ? { child: this.port.child() } : {}),
+      ...(asks !== undefined ? { asks } : {}),
       header: taskLogHeaderView({
         status: task?.status ?? '',
         ...(task ? { type: task.type } : {}),
@@ -467,7 +470,7 @@ export class TaskLogViewHost {
   }
 
   /** The person's words to the task: a refusal gives them back, and so does the next page if this one ends before the answer. */
-  private deliver(text: string, run: () => unknown, { files, continues }: { files?: Attachment[]; continues?: true } = {}): void {
+  private deliver(text: string, run: () => unknown, { files, continues, question }: { files?: Attachment[]; continues?: true; question?: string } = {}): void {
     const { view, attempt, attempts } = this.follow;
     const latest = attempts.at(-1) ?? 0;
     // Files alone leave no words in the log to know them by.
@@ -475,6 +478,7 @@ export class TaskLogViewHost {
       text, ...(files ? { files } : {}), attempt: latest,
       ...(attempt === latest ? { next: view.nextId, ahead: timesSaid(view.queued.flatMap((m) => (m.from ? [] : [m.text])), text) } : { next: 1, ahead: 0 }),
       ...(continues ? { continues } : {}),
+      ...(question !== undefined ? { question } : {}),
     });
     this.control(run, { draft: text, ...(files ? { attachments: files } : {}) }, done);
   }
@@ -486,7 +490,9 @@ export class TaskLogViewHost {
   private async giveBackSent(): Promise<void> {
     const { sends } = this;
     if (!sends || sends.before.length === 0 || this.looking || !this.ready || this.port.subject().behind) return;
-    const asked = sends.before;
+    this.giveBackAnswers(sends);
+    const asked = sends.before.filter((sent) => sent.question === undefined);
+    if (asked.length === 0) return;
     // Taken, a continue has its attempt before that has a log: only a task that can still be continued did not get it.
     const { continuable, resumable } = this.status().header;
     const waits = (attempts: readonly number[]) => asked.filter((sent) => sent.continues && !continuable && !resumable && (attempts.at(-1) ?? 0) <= sent.attempt);
@@ -508,6 +514,18 @@ export class TaskLogViewHost {
     } finally {
       this.looking = false;
     }
+  }
+
+  /** An answer is no message of the log's: while its question is still asked it did not arrive, and once it is not, it did or came too late. */
+  private giveBackAnswers(sends: TaskSends): void {
+    const answers = sends.before.filter((sent) => sent.question !== undefined);
+    if (answers.length === 0) return;
+    const { task, asks } = this.port.subject();
+    // The plan it is of may come after its log.
+    if (!task) return;
+    const lost = answers.filter((sent) => sent.question === asks);
+    if (lost.length > 0) this.emit({ type: 'giveBack', draft: glued(lost.map(({ text }) => text)) });
+    sends.settle(answers);
   }
 
   /** What the log shows since the oldest of `sends`, no further back than it takes to find them all. */

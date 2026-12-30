@@ -1,15 +1,23 @@
 import type { ExecutionCommand } from './ExecutionCommands';
 
+/** What a person gives a checkpoint: a yes, a no, or their own words, which are neither. */
+export type CheckpointAnswerKind = 'approve' | 'reject' | 'reply';
+
 export type CheckpointCommand = Extract<ExecutionCommand, { command: 'answer_checkpoint' }>;
 
-/** The one form of an answer to a checkpoint, for every surface that sends one. Empty words are none. */
+/**
+ * The one form of an answer to a checkpoint, for every surface that sends one.
+ * Empty words are none. A reply travels as a rejection marked as one, so a
+ * daemon from before it reads a no with those words, never a yes.
+ */
 export function checkpointCommand(
   task: string,
-  answer: CheckpointCommand['answer'],
+  answer: CheckpointAnswerKind,
   { reason, raiseTokens, question }: Pick<CheckpointCommand, 'reason' | 'raiseTokens' | 'question'> = {},
 ): CheckpointCommand {
   return {
-    command: 'answer_checkpoint', task, answer,
+    command: 'answer_checkpoint', task, answer: answer === 'approve' ? 'approve' : 'reject',
+    ...(answer === 'reply' ? { reply: true } : {}),
     ...(reason ? { reason } : {}),
     ...(raiseTokens !== undefined ? { raiseTokens } : {}),
     ...(question ? { question } : {}),

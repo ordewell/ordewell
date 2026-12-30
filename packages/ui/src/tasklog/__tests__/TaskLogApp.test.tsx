@@ -227,6 +227,31 @@ describe('the task log tab (ADR-0018, V1)', () => {
     expect(onShowCheckpoint).toHaveBeenCalledTimes(1);
   });
 
+  it('shows what a task asks and sends what is typed as its answer, bound to that question', () => {
+    render(<TaskLogApp onShowCheckpoint={() => {}} />);
+    init({ planStatus: 'awaiting_user', awaitingReason: 'checkpoint', working: true, asks: 'Which author name?', commands: [{ name: 'compact', description: '' }] });
+    expect(screen.getByRole('note').textContent).toContain('Which author name?');
+
+    const box = document.querySelector<HTMLTextAreaElement>('.task-log-input')!;
+    expect(box.placeholder).toBe('Type an answer');
+    api.post.mockClear();
+    // Neither a runner's command nor a send that interrupts: words, on any Enter.
+    fireEvent.change(box, { target: { value: '/Users/maria' } });
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    expect(api.post.mock.calls).toEqual([[{ type: 'sendTaskMessage', text: '/Users/maria', question: 'Which author name?' }]]);
+    expect(box.value).toBe('');
+  });
+
+  it('sends a plain message while a tool request is ahead of the question', () => {
+    render(<TaskLogApp />);
+    init({ planStatus: 'awaiting_user', awaitingReason: 'checkpoint', awaitingApproval: 1, asks: 'Which author name?' });
+    api.post.mockClear();
+    const box = document.querySelector<HTMLTextAreaElement>('.task-log-input')!;
+    fireEvent.change(box, { target: { value: 'Maria' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(api.post.mock.calls.at(-1)).toEqual([expect.not.objectContaining({ question: expect.anything() })]);
+  });
+
   it('names where a checkpoint is answered when the surface has no way to show it', () => {
     render(<TaskLogApp />);
     init({ planStatus: 'awaiting_user', awaitingReason: 'checkpoint' });

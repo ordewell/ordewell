@@ -96,9 +96,11 @@ export type ExecutionCommand =
    * The answer to the checkpoint a task waits at: it goes on, or is told `reason`
    * to act on, which anyone but the user must give. The user's, or the
    * supervisor's at Act (ADR-0029). `question` is the one a person was shown:
-   * given, the answer lands on no other.
+   * given, the answer lands on no other. `reply` makes `reason` the person's own
+   * answer, neither a yes nor a no; a daemon that does not know it reads a no
+   * with those words, never a yes.
    */
-  | { command: 'answer_checkpoint'; task: string; answer: 'approve' | 'reject'; reason?: string; raiseTokens?: number; question?: string }
+  | { command: 'answer_checkpoint'; task: string; answer: 'approve' | 'reject'; reply?: boolean; reason?: string; raiseTokens?: number; question?: string }
   /** The user signs off the plan's review: every task in it is approved, as executing it approves them, and it runs. */
   | { command: 'approve_review' }
   /**
@@ -1763,6 +1765,9 @@ export class ExecutionCommands {
     if (unread) return unread;
     const approve = command.answer === 'approve';
     const reason = command.reason?.trim() || undefined;
+    const person = actor.kind === 'user' || (actor.kind === 'subplanner' && actor.person === true);
+    const reply = command.reply === true && !approve && person;
+    if (reply && !reason) return { refusal: 'An answer needs words: type them, or approve or reject it.' };
     if (!approve && !reason && actor.kind !== 'user') return { refusal: 'A rejection needs a reason: the runner is told it, and acts on it. Say what it should do instead.' };
     const raise = command.raiseTokens;
     if (raise !== undefined && located.task.type !== 'delegated') return { refusal: `${capitalize(label)} holds no budget: only a delegated task's child can be raised.` };
@@ -1773,11 +1778,15 @@ export class ExecutionCommands {
         const refused = raise === undefined ? null : await this.host.raiseChild(located.task, raise, actor.kind === 'user');
         if (refused) throw new Error(refused);
         if (raise !== undefined && this.host.waitAsked(located.task.id)?.asked !== waits?.asked) throw new Error(`The budget was raised, but ${label} no longer asks what you answered, so nothing was approved.`);
-        // A child's question wants an answer, not a yes: only a rejection carries words to a runner.
-        const said = located.task.type === 'delegated' ? reason : undefined;
+        // A planner's approval is a bare yes to a runner, as its tool says: only a rejection of its carries words there.
+        const said = person || located.task.type === 'delegated' ? reason : undefined;
         const note = [said, raise === undefined ? undefined : 'You were given more room, so go on with what was left.'].filter(Boolean).join(' ') || undefined;
         // The runner is told who answered (ADR-0025): a person's control on a child's task runs under a subplanner's authority but is still a person's word.
-        const by = actor.kind === 'subplanner' && actor.person ? 'user' : actorAuthority(actor.kind);
+        const by = person ? 'user' : actorAuthority(actor.kind);
+        if (reply && reason) {
+          this.controls.replyToCheckpoint(located.task.id, reason);
+          return { message: `Answered the checkpoint of ${label}: the runner is told your words.` };
+        }
         if (approve) this.controls.approveCheckpoint(located.task.id, note, by);
         else this.controls.rejectCheckpoint(located.task.id, reason, by);
         const told = actor.kind === 'user' ? 'your reason' : 'the reason';
@@ -1795,6 +1804,7 @@ export class ExecutionCommands {
   private prepareLimitAnswer(located: Located, command: Extract<ExecutionCommand, { command: 'answer_checkpoint' }>): Prepared {
     const { task } = located;
     const label = describe(located);
+    if (command.reply) return { refusal: `${capitalize(label)} is at your token limit, which takes no words: let it go on, or stop it here.` };
     const words = this.host.waitAsked(task.id)?.words;
     if (command.question !== undefined && words && command.question.trim() !== words) return { refusal: `${capitalize(label)} no longer asks what you answered, so nothing was done. It now asks: ${words}` };
     const go = command.answer === 'approve';
@@ -2760,7 +2770,7 @@ function doneWords(record: ExecutionRecord, command: ExecutionCommand, label: st
     case 'cancel_resume': return { action: `cancelled the scheduled resume of ${label}`, tail: '.' };
     case 'approve_review': return { action: 'started the plan', tail: '.' };
     case 'resume_run': return { action: 'resumed the run', tail: '.' };
-    case 'answer_checkpoint': return command.answer === 'reject' ? { action: `rejected the checkpoint of ${label}`, tail: quoted } : { action: `approved the checkpoint of ${label}${command.raiseTokens === undefined ? '' : `, raising its budget by ${command.raiseTokens} tokens`}`, tail: '.' };
+    case 'answer_checkpoint': return command.reply ? { action: `answered the checkpoint of ${label}`, tail: quoted } : command.answer === 'reject' ? { action: `rejected the checkpoint of ${label}`, tail: quoted } : { action: `approved the checkpoint of ${label}${command.raiseTokens === undefined ? '' : `, raising its budget by ${command.raiseTokens} tokens`}`, tail: '.' };
     case 'run_script': return record.result === 'gated'
       ? { action: `added script ${label}, to run once its merge gate opens`, tail: `${consentWords(record)}.` }
       : { action: `ran script ${label}`, tail: `${consentWords(record)}${SCRIPT_RESULT[record.result ?? 'running']}` };

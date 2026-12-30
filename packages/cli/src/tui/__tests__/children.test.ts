@@ -810,7 +810,7 @@ describe('a subplanner\'s question', () => {
     const state = asked(inTask, 'c1', 'r', QUESTION);
 
     expect(effectsOf(typed(state, 'the old one'), key('enter'))).toEqual([
-      { type: 'answerChildCheckpoint', rootId: 'root', childId: 'c1', taskId: 'r', answer: 'reject', question: QUESTION, reason: 'the old one' },
+      { type: 'answerChildCheckpoint', rootId: 'root', childId: 'c1', taskId: 'r', answer: 'reply', question: QUESTION, reason: 'the old one' },
     ]);
   });
 

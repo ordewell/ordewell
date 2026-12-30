@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
-import { listTaskLogAttempts, readTaskLog, taskRefOf, type ChildDirectory, type ChildPlanHandle, type CommandOutcome, type ExecutionCommand, type SurfaceTask, type Task } from '@ordewell/core';
-import { childTaskSilence, taskRefBelow } from '@ordewell/ui/host';
+import { listTaskLogAttempts, readTaskLog, taskRefOf, walkPlan, type ChildDirectory, type ChildPlanHandle, type ChildTaskControl, type CommandOutcome, type ExecutionCommand, type SurfaceTask, type Task } from '@ordewell/core';
+import { childTaskSilence, questionForBox, taskRefBelow } from '@ordewell/ui/host';
 import { refusalText } from './ChildViewHost';
 import { TaskLogPanel, taskTabTitle, type TaskLogSession } from './TaskLogPanel';
 
@@ -31,6 +31,13 @@ function savedIdentity(state: unknown): { childId: string; taskId: string } | nu
   if (typeof state !== 'object' || state === null) return null;
   const { childId, taskId } = state as { childId?: unknown; taskId?: unknown };
   return typeof childId === 'string' && typeof taskId === 'string' ? { childId, taskId } : null;
+}
+
+/** What of a tab's box reaches a child: a person's words, to its runner or to the question it asks. */
+function spoken(command: ExecutionCommand): ChildTaskControl | undefined {
+  if (command.command === 'message_task' && !command.force) return { kind: 'message', text: command.text };
+  if (command.command === 'answer_checkpoint' && command.reply && command.question !== undefined) return { kind: 'checkpoint', answer: 'reply', question: command.question, reason: command.reason };
+  return undefined;
 }
 
 /**
@@ -120,12 +127,14 @@ export class ChildTaskLogs {
       isolationView: () => null,
     };
     const getTask = (): Task | undefined => this.readTask(child, taskId);
+    const asks = (): string | undefined => questionForBox([...walkPlan(child.view().run.tasks)].find((placed) => placed.task.id === taskId)?.task);
     const controller = new TaskLogPanel(panel, taskId, {
       session,
       getTask,
+      asks,
       orderLabel: () => refBelow(child, taskId),
       child: () => {
-        const note = childTaskSilence(child.entry(), getTask());
+        const note = childTaskSilence(child.entry(), getTask(), asks());
         return { id: childId, plan: child.entry().title, ...(note ? { note } : {}) };
       },
       openFile: this.deps.openFile,
@@ -142,10 +151,11 @@ export class ChildTaskLogs {
 
   /** The child is found again for each message: the handle the tab holds speaks for the tree it was found in. */
   private async speak(childId: string, taskId: string, root: string, command: ExecutionCommand): Promise<CommandOutcome> {
-    if (command.command !== 'message_task' || command.force) return { ok: false, outcome: 'refused', message: 'A child runner takes only a message.' };
+    const control = spoken(command);
+    if (!control) return { ok: false, outcome: 'refused', message: 'A child runner takes only a message.' };
     const child = await this.deps.directory().find(childId);
     if (!child || root !== this.deps.rootId()) return { ok: false, outcome: 'refused', message: NOT_IN_TREE };
-    const outcome = await child.control(taskId, { kind: 'message', text: command.text });
+    const outcome = await child.control(taskId, control);
     return outcome.ok ? { ok: true, message: outcome.message } : { ok: false, outcome: 'refused', message: refusalText(outcome) };
   }
 }

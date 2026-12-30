@@ -3,6 +3,7 @@ import type { Attachment } from '../models/Attachment';
 import type { AccountLimitSnapshot } from '../models/AccountLimits';
 import type { RunnerSignIn } from './signInHint';
 import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type DecisionRecordEntry, type LegacyPlanState, type PlacedTask, type PlanState, type PendingPlanTurn, type PlannerCompaction, type PlanSender, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
+import type { CheckpointAnswerKind } from './checkpointAnswer';
 import { planRevision } from './planRevision';
 import type { SessionBilling, AttemptUsage, ContextFill, ModelUsage, PlanUsage, UsageTotals } from '../models/Usage';
 import type { ExecutionRecord } from '../models/Execution';
@@ -879,7 +880,7 @@ export type ChildMessageOutcome =
 export type ChildTaskControl =
   | { kind: 'message'; text: string }
   | { kind: 'stop' }
-  | { kind: 'checkpoint'; answer: 'approve' | 'reject'; question: string; reason?: string };
+  | { kind: 'checkpoint'; answer: CheckpointAnswerKind; question: string; reason?: string };
 
 /**
  * What became of a {@link ChildTaskControl}: `id` is the message's, when it

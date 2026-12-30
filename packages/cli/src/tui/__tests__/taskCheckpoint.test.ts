@@ -191,7 +191,7 @@ describe('answering from the task view', () => {
 
   it('enter with text answers the checkpoint with it, and empties the composer', () => {
     const { state, effects } = run('  keep the table, add a column  ', opened());
-    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'reject', reason: 'keep the table, add a column' }]);
+    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'reply', reason: 'keep the table, add a column' }]);
     expect(state.editor.text).toBe('');
     expect(state.editor.history.at(-1)).toBe('keep the table, add a column');
   });
@@ -423,9 +423,11 @@ describe('the answer effect', () => {
 
     await runEffect({ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'approve', question: QUESTION }, effectDeps);
     await runEffect({ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'reject', reason: 'keep it', question: QUESTION }, effectDeps);
+    await runEffect({ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', answer: 'reply', reason: 'Maria', question: QUESTION }, effectDeps);
 
     expect(approveTaskCheckpoint).toHaveBeenCalledWith('s1', 't1', { question: QUESTION });
     expect(rejectTaskCheckpoint).toHaveBeenCalledWith('s1', 't1', 'keep it', QUESTION);
+    expect(rejectTaskCheckpoint).toHaveBeenLastCalledWith('s1', 't1', 'Maria', QUESTION, true);
     expect(actions).toEqual([]);
   });
 });

@@ -612,6 +612,11 @@ describe('a person\'s task controls over the daemon', () => {
 
     expect(done.status).toBe(200);
     await expect(answer).resolves.toEqual({ kind: 'rejected', reason: 'Keep the table.' });
+
+    const named = made.sessions.get('a')!.callCheckpoint('Which author name?');
+    await vi.waitFor(async () => expect(await waiting(made, child.sessionId)).toBe('Which author name?'));
+    expect((await made.post(`${child.sessionId}/tasks/a/checkpoint/reject`, { question: 'Which author name?', reason: 'Maria', reply: true })).status).toBe(200);
+    await expect(named).resolves.toEqual({ kind: 'answered', words: 'Maria' });
     made.release('a');
   });
 

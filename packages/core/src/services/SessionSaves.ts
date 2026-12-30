@@ -96,6 +96,7 @@ const CONTROL_SAVES = {
   approveReview: 'control',
   approveCheckpoint: 'sync',
   rejectCheckpoint: 'sync',
+  replyToCheckpoint: 'sync',
   sendTaskMessage: 'sync',
   forceSendTaskMessage: 'sync',
   forceSendQueuedTaskMessage: 'sync',
