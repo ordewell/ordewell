@@ -90,11 +90,13 @@ export function changedPaths(status: CheckoutStatus): string[] {
   return [...new Set([...status.staged.map((file) => file.path), ...status.changes.map((file) => file.path), ...status.conflicted.map((file) => file.path)])].sort();
 }
 
-/** How many of `paths` lose more than their unstaged edits to a discard: a staged version, or, staged as new, the file. */
-export function discardTakes(status: CheckoutStatus, paths: readonly string[]): { staged: number; added: number } {
-  const staged = status.staged.filter((file) => paths.includes(file.path));
-  const added = staged.filter((file) => file.status === 'A').length;
-  return { staged: staged.length - added, added };
+/** What a discard of `paths` takes beyond their unstaged edits: how many staged versions, and which files no commit has, so that they are deleted. */
+export function discardTakes(status: CheckoutStatus, paths: readonly string[]): { staged: number; fresh: string[] } {
+  const isNew = new Set([...status.staged, ...status.changes].filter((file) => file.status === 'A' || file.status === '?').map((file) => file.path));
+  return {
+    staged: status.staged.filter((file) => paths.includes(file.path) && !isNew.has(file.path)).length,
+    fresh: paths.filter((path) => isNew.has(path)),
+  };
 }
 
 /** Which of `paths` were shown as deleted and are there again: discarding one was to bring it back, and would now write over it. */

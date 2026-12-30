@@ -91,6 +91,8 @@ export function register(api: FrameApi): Unregister {
   let readOnly = false;
   const checkedAt = new Map<string, number>();
   let shownFor: string | undefined;
+  /** What the Run resumed notice waits for: the run it is about to be seen at work, and then to end. */
+  let resumed: 'asked' | 'at-work' | undefined;
 
   const refreshHeld = async (sessionId: string): Promise<void> => {
     const words = await checkAgain(host, sessionId);
@@ -118,10 +120,13 @@ export function register(api: FrameApi): Unregister {
     const outcome = (banner: Omit<Banner, 'id' | 'actions'>, actions: Banner['actions'] = []): void => {
       show('resumed', { ...banner, id: 'resumed', actions: [...actions, { label: 'Dismiss', run: () => hide('resumed') }] });
     };
+    resumed = 'asked';
     try {
       const { result } = await callDaemon('plans.resumeRun', { sessionId, workspace: api.workspace });
       if (host.getSnapshot().sessionId !== sessionId) return;
       const words = resumedWords(result);
+      // Tasks left for the person are still theirs once the run is over: that notice stays until they dismiss it.
+      if (words.tone !== 'info') resumed = undefined;
       const open = result.left.slice(0, OPEN_BUTTONS).map((task) => ({ label: `Open ${task.ref}`, run: () => host.openTask(task.id, 'chat') }));
       outcome({ tone: words.tone, title: words.title, body: words.lines.join('\n') }, open);
       api.announce(words.lines.join(' '));
@@ -253,12 +258,19 @@ export function register(api: FrameApi): Unregister {
       if (shownFor !== undefined) {
         hide('takeover');
         hide('resumed');
+        resumed = undefined;
       }
       shownFor = snapshot.sessionId;
     }
 
     // Going again, by whatever button: there is nothing left to resume.
-    if (snapshot.state.isExecuting || snapshot.state.activity.advancesOnItsOwn) dismissedRestored.add(snapshot.sessionId);
+    const atWork = snapshot.state.isExecuting || snapshot.state.activity.advancesOnItsOwn;
+    if (atWork && resumed) resumed = 'at-work';
+    else if (resumed === 'at-work' && shown.has('resumed')) {
+      resumed = undefined;
+      hide('resumed');
+    }
+    if (atWork) dismissedRestored.add(snapshot.sessionId);
     if (snapshot.restored && !snapshot.readOnly && !dismissedRestored.has(snapshot.sessionId)) {
       show('restored', {
         id: 'restored',

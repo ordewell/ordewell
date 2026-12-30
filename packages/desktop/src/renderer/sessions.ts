@@ -15,6 +15,8 @@ export interface SessionRow {
   needsYou?: SessionNeedsYou;
   /** Its run landed work that is not in the user's branch, by its saved record; absent from a daemon that predates saying so. */
   unmerged?: true;
+  /** Beside `unmerged`: how far its run came where it was cut off, in core's words. */
+  interrupted?: string;
   /** The other machines on it, as the daemon tells the machine doing the work (ADR-0084 M9). */
   connected?: ConnectedMachine[];
   /** The live host that has it open, when that is not the daemon listing it. */
@@ -80,7 +82,7 @@ export function parseSessions(data: unknown): SessionRow[] | undefined {
       ...(run ? { run } : {}),
       ...(planner ? { planner } : {}),
       ...(needsYou ? { needsYou } : {}),
-      ...(meta.unmerged === true ? { unmerged: true as const } : {}),
+      ...(meta.unmerged === true ? { unmerged: true as const, ...(typeof meta.interrupted === 'string' ? { interrupted: meta.interrupted } : {}) } : {}),
       ...(connected.length > 0 ? { connected } : {}),
       ...(heldBy ? { heldBy } : {}),
       ...(isCount(meta.dataBytes) ? { dataBytes: meta.dataBytes } : {}),

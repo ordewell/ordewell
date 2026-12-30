@@ -229,17 +229,22 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
         return true;
       };
       for (let attempt = 0; attempt < 2; attempt += 1) {
-        const answer = await askInWindow(discardChangesConfirmation(shown, seen ? discardTakes(seen, shown) : undefined));
+        const takes = seen ? discardTakes(seen, shown) : undefined;
+        const answer = await askInWindow(discardChangesConfirmation(shown, takes));
         if (answer !== 'discard') return;
         setBusy('discard');
         setProblem(undefined);
         try {
-          if (seen?.changes.some((file) => file.status === 'D' && shown.includes(file.path))) {
+          if (seen) {
             const now = await readStatus(api.workspace, repo.info.repo);
             const [back] = backSince(shown, seen, now);
-            if (back !== undefined) {
+            // A file no commit has any more would be deleted, which the question did not say.
+            const [unsaid] = discardTakes(now, shown).fresh.filter((path) => !takes?.fresh.includes(path));
+            if (back !== undefined || unsaid !== undefined) {
               if (attempt === 0 && await askAgain(now)) continue;
-              if (attempt > 0) setProblem(`Nothing was discarded: "${back}" was deleted when you were asked, and is there again.`);
+              if (attempt > 0) setProblem(back !== undefined
+                ? `Nothing was discarded: "${back}" was deleted when you were asked, and is there again.`
+                : `Nothing was discarded: "${unsaid}" is in no commit now, so it would be deleted.`);
               return;
             }
           }

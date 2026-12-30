@@ -62,6 +62,9 @@
 .welcome-recent-top .ow-badge { flex: none; }
 .welcome-recent-forget { flex: none; margin-left: auto; visibility: hidden; }
 .welcome-recent:hover .welcome-recent-forget, .welcome-recent:focus-within .welcome-recent-forget { visibility: visible; }
+/* How far an interrupted run came is long: it takes a line of its own before the goal is squeezed away. */
+.welcome-recent-cut { flex-wrap: wrap; row-gap: 0; }
+.welcome-recent-cut > .welcome-ellipsis { max-width: calc(100% - 22px); }
 .welcome-recent-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--ow-space-2); min-width: 0; min-height: var(--ow-height-button-sm); }
 .welcome-unavailable { flex: 0 1 auto; color: var(--ow-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .welcome-recent-missing { cursor: default; color: var(--ow-fg-muted); }

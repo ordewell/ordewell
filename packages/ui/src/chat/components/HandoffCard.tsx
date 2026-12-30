@@ -30,6 +30,8 @@ interface HandoffCardProps {
   midRun?: { paused: boolean };
   /** How many of the run's tasks failed: a run where nothing landed is worded by them. */
   failed?: number;
+  /** How far a run that was cut off came (core's `interruptedFacts`): it is not called complete. */
+  interrupted?: string;
   /** Every action here is available once the run is settled; mid-run, only review and merge. */
   onAction: (action: 'reviewDiff' | 'merge' | 'discard' | 'cleanup') => void;
 }
@@ -55,7 +57,7 @@ function MergeOutcome({ result, branch, group, repaired }: { result: IsolationMe
  * A repo group (ADR-0014) reports per repo and merges all-or-nothing; a group
  * of one reads exactly as it did before.
  */
-export default function HandoffCard({ repos, landed, deferredTo, mergeResult, midRun, failed = 0, onAction }: HandoffCardProps) {
+export default function HandoffCard({ repos, landed, deferredTo, mergeResult, midRun, failed = 0, interrupted, onAction }: HandoffCardProps) {
   const sorted = sortLanded(landed);
   // Nothing on the integration branch: there is no diff to review or merge, only failed tasks to retry.
   const empty = !midRun && sorted.length === 0;
@@ -69,6 +71,7 @@ export default function HandoffCard({ repos, landed, deferredTo, mergeResult, mi
         <span className="isolation-handoff-title">
           {midRun
             ? midRun.paused ? 'Paused for Merge all: tasks wait for this work in your branch' : 'Tasks wait for Merge all: merge what has landed so far'
+            : interrupted ? `Run not finished: ${interrupted}`
             : empty ? (failed > 0 ? `Run ended: ${failed} failed` : 'Run ended: nothing landed')
             : touch ? 'Run complete: look over the changes, then merge' : <>Run complete: review the integration branch</>}
         </span>

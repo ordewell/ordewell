@@ -4,6 +4,7 @@ import type { IsolationRun } from '../interfaces/IWorktreeIsolation';
 import type { LegacyPlanState, PlanState, ResearchLogEntry } from '../models/Task';
 import { dropInvalidPlannerSession, dropRetiredPlanFields, failInterruptedTasks, migratePlanState, migrateLoadedTasks, releaseMadeManual, settleOwedRepairs } from '../models/Task';
 import { migratePlanStateIsolation } from '../services/isolationRecord';
+import { interruptedFacts } from '../services/lastGoalWords';
 import { settleReachedVerdicts } from '../models/settleFromLog';
 import { listTaskLogAttempts, readTaskLog, releaseTaskLogs, type TaskLogLocation } from './taskLogStore';
 import { listedPlanStatus, type SessionMeta, type SessionData } from '../models/Session';
@@ -309,7 +310,9 @@ export function listSessions(baseDir?: string, logger: ILogger = defaultLogger):
       }
       const session = parsed as SessionData;
       if (!isSessionMeta(session.meta)) return moveAside(sessionsDir, f, 'is not a session: no usable id and creation time', logger);
-      return holdsUnmerged(session) ? { ...session.meta, unmerged: true as const } : session.meta;
+      if (!holdsUnmerged(session)) return session.meta;
+      const interrupted = cutOffAt(session);
+      return { ...session.meta, unmerged: true as const, ...(interrupted ? { interrupted } : {}) };
     })
     .filter((m): m is SessionMeta => m !== null)
     .reduce(newestPerId, new Map<string, SessionMeta>());
@@ -326,6 +329,15 @@ function holdsUnmerged({ meta, plan }: SessionData): boolean {
   // Another session's run is that one's, and a child plan's its root's (ADR-0055 D11).
   if (!run || run.session !== meta.id || run.stateRoot !== undefined) return false;
   return Object.values(run.tasks ?? {}).some((record) => record.status === 'merged' && !record.inHead && Object.values(record.repos ?? {}).some((repo) => repo.changed === true));
+}
+
+/** How far a session's run came where it was cut off. A plan of a shape this version cannot read says nothing, and hides no other session. */
+function cutOffAt({ plan }: SessionData): string | undefined {
+  try {
+    return interruptedFacts(plan.tasks);
+  } catch {
+    return undefined;
+  }
 }
 
 function withTrimmedAt(meta: SessionMeta, baseDir: string | undefined): SessionMeta {

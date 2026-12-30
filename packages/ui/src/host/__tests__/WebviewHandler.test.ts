@@ -230,13 +230,17 @@ describe('WebviewHandler: talking to a task', () => {
   it.each(COMES_TO_NOTHING)('says why a message went nowhere when %s', async (_what, outcome) => {
     const h = harness({ outcome });
     await h.handler.taskMessage({ type: 'sendTaskMessage', taskId: 't1', text: 'use zod' });
-    expect(h.refused).toEqual(['The task is not running.']);
+    expect(h.posts).toEqual([{ type: 'wordsBack', box: 'message', taskId: 't1', text: 'use zod', refused: 'The task is not running.' }]);
+    // Never where the planner's own errors are said.
+    expect(h.refused).toEqual([]);
+    expect(h.refusals).toEqual(['The task is not running.']);
   });
 
   it('says why a runner\'s command was not run', async () => {
     const h = harness({ outcome: new Error('The runner has no such command.') });
     await h.handler.invokeTaskCommand({ type: 'invokeTaskCommand', taskId: 't1', name: 'compact', args: '' });
-    expect(h.refused).toEqual(['The runner has no such command.']);
+    expect(h.refused).toEqual([]);
+    expect(h.posts).toEqual([expect.objectContaining({ box: 'message', refused: 'The runner has no such command.' })]);
   });
 });
 
@@ -250,8 +254,8 @@ describe('WebviewHandler: words that did not get through', () => {
     await h.handler.taskMessage({ type: 'sendTaskMessage', taskId: 't1', text: 'use zod' });
     await h.handler.taskMessage({ type: 'sendTaskMessageNow', taskId: 't2', text: 'stop' });
     expect(back(h)).toEqual([
-      { type: 'wordsBack', box: 'message', taskId: 't1', text: 'use zod' },
-      { type: 'wordsBack', box: 'message', taskId: 't2', text: 'stop' },
+      { type: 'wordsBack', box: 'message', taskId: 't1', text: 'use zod', refused: 'The task is not running.' },
+      { type: 'wordsBack', box: 'message', taskId: 't2', text: 'stop', refused: 'The task is not running.' },
     ]);
   });
 

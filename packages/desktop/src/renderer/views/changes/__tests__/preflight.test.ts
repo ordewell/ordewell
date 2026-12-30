@@ -30,6 +30,11 @@ describe('Merge all\'s preflight', () => {
     expect(model.rows).toEqual([{ repo: '.', branch: 'main', overlap: [], otherDirty: false }]);
   });
 
+  it('says first that the run was cut off, and how far it came', () => {
+    expect(preflightModel(CLEAN, HANDOFF, false, [], '1 of 2 passed, interrupted').request.message)
+      .toMatch(/^Merge the isolated run into main\. The run is not finished: 1 of 2 passed, interrupted\. /);
+  });
+
   it('lists the overlapping files per repo and offers Stash or Commit, never a plain merge', () => {
     const model = preflightModel(OVERLAP, HANDOFF, false);
     expect(model.overlapping).toBe(true);

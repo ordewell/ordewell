@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react';
 import { GitBranch, Monitor, TriangleAlert, X } from 'lucide-react';
 import { Badge, Button, Icon, IconButton, NeedsYouGlyph, StatusIndicator } from '@ordewell/ui/design';
-import { NOT_MERGED, onMachine } from '@ordewell/core/plan-utils';
+import { onMachine } from '@ordewell/core/plan-utils';
 import type { RecentWorkspace } from '../../shared/bridge';
 import { fullDate, gitLine, middleEllipsis, relativeTime, sessionLook, type SessionLook } from './model';
 import { Skeleton } from './parts';
@@ -22,7 +22,7 @@ export function RecentCard({ entry, live, now, onOpen, onForget }: {
   const facts = live.state === 'ready' ? live.facts : undefined;
   const git = facts?.git ?? entry.git;
   const session = facts && facts.session !== undefined ? facts.session : entry.lastSession;
-  const look: SessionLook | null = !session ? null : facts?.unmerged ? { status: 'waiting-for-merge', word: NOT_MERGED } : sessionLook(session.status);
+  const look: SessionLook | null = !session ? null : facts?.unmerged ? { status: facts.unmerged.status, word: facts.unmerged.label } : sessionLook(session.status);
   const needsYou = facts?.needsYou ?? 0;
   const when = relativeTime(entry.openedAt, now);
   const forget = (event: MouseEvent): void => {
@@ -80,7 +80,7 @@ export function RecentCard({ entry, live, now, onOpen, onForget }: {
         <Icon icon={GitBranch} size={14} />
         {git ? <span className="welcome-ellipsis" title={gitLine(git)}>{gitLine(git)}</span> : live.state === 'loading' ? <Skeleton width="short" /> : <span>Branch unknown</span>}
       </span>
-      <span className="welcome-line">
+      <span className={look?.status === 'stalled' ? 'welcome-line welcome-recent-cut' : 'welcome-line'}>
         {session && look ? (
           <>
             {live.state === 'loading'

@@ -685,6 +685,11 @@ describe('work an earlier session left unmerged', () => {
     expect(sidebar().queryByText('Nothing needs you.')).not.toBeInTheDocument();
   });
 
+  it('says that its run was cut off, and how far it came', async () => {
+    await mount(answers({ 'sessions.list': ok([row('s1', 'Add SSO login'), row('s0', 'Add discount codes', { unmerged: true, interrupted: '1 of 2 passed, interrupted', needsYou: { count: 1 } })]) }), quiet);
+    expect(await sidebar().findByText(/Not finished: 1 of 2 passed, interrupted\. What is done is not in your branch yet\./)).toBeInTheDocument();
+  });
+
   it('is merged only past the question every Merge all asks, in its own session', async () => {
     const { host, daemon } = await mount(answers(), quiet);
     { const button = await sidebar().findByRole('button', { name: 'Merge all: Add discount codes' }); await act(async () => { fireEvent.click(button); }); }

@@ -35,6 +35,8 @@ export interface MergePort {
   sessionId(): string;
   /** The run's handoff as the cards show it, to name the branch the merge lands on; none before one exists. */
   handoff(): MergeWordingHandoff | null | undefined;
+  /** How far a run that was cut off came (core's `interruptedFacts`), for the question to say. */
+  interrupted?(): string | undefined;
   /** Whether a run is executing: Merge all then opens the merge gates and the run goes on (ADR-0020). */
   isExecuting(): boolean;
   /**
@@ -81,7 +83,7 @@ export class MergeAll {
       if (port.sessionId() !== here) return false;
       const handoff = port.handoff();
       const rule = handoff ? checkoutRule(handoff) : '';
-      if (await port.ask(mergeAllConfirmation(this.target(), rule, port.isExecuting(), said)) !== 'merge') return false;
+      if (await port.ask(mergeAllConfirmation(this.target(), rule, port.isExecuting(), said, port.interrupted?.())) !== 'merge') return false;
       // Another session came on screen meanwhile: the yes was not for its run.
       if (port.sessionId() !== here) return false;
       return await this.merge();

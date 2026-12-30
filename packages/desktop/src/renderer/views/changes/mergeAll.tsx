@@ -2,11 +2,13 @@ import { useSyncExternalStore } from 'react';
 import { AlertTriangle, Check, GitMerge } from 'lucide-react';
 import { AgentSettingsBadge, Badge, Icon } from '@ordewell/ui/design';
 import type { RunTask } from '@ordewell/core';
+import { interruptedFacts } from '@ordewell/core/plan-utils';
 import type { FrameApi } from '../../frame/api';
 import { confirmWith, type WindowConfirmation } from '../../session/ConfirmDialog';
 import { callDaemon, messageOf } from '../../session/daemon';
 import type { DaemonHost } from '../../session/DaemonHost';
 import { parsePreflight, preflightModel, repoName, stashPlan, type PreflightChoice, type PreflightRow } from './preflight';
+import { offerRestore, restoreStashes, withoutOffer, type MadeStash } from './restoreStash';
 
 /**
  * The command the checkout's changes (design slice 13) registers to put the
@@ -46,52 +48,6 @@ function Repos({ rows }: { rows: PreflightRow[] }): JSX.Element {
       ))}
     </ul>
   );
-}
-
-/** Gives back what a Stash choice set aside, each repo's by the stash it made (never the top of the shared stack). */
-async function restore(api: FrameApi, stashes: Array<{ repo: string; sha: string }>): Promise<string[]> {
-  const said: string[] = [];
-  for (const { repo, sha } of stashes) {
-    try {
-      const answer = await callDaemon('git.stashPop', {}, { workspace: api.workspace, repo, stash: sha });
-      if (answer.warning) said.push(answer.warning);
-    } catch (error) {
-      const message = messageOf(error);
-      const stash = sha.slice(0, 12);
-      // The daemon names the stash itself; a lost connection or an older daemon does not.
-      said.push(`${repoName(repo)}: ${message}${message.includes(stash) ? '' : ` Your changes are kept in stash ${stash}.`}`);
-    }
-  }
-  return said;
-}
-
-/**
- * The stashes Restore my changes gives back, per window, oldest first. A later
- * Stash and merge adds its own to them rather than taking the offer's place:
- * the offer lasts until the person restores (or the window closes; the stash
- * list in the Git view still has them).
- */
-const unrestored = new WeakMap<FrameApi, Array<{ repo: string; sha: string }>>();
-
-function offerRestore(api: FrameApi, made: Array<{ repo: string; sha: string }>, merged: boolean): void {
-  const stashes = [...(unrestored.get(api) ?? []), ...made];
-  unrestored.set(api, stashes);
-  const close = api.showBanner({
-    id: 'changes.restoreStash',
-    tone: merged ? 'info' : 'warning',
-    title: merged ? 'The run merged. Your uncommitted changes are stashed.' : 'The run did not merge. Your uncommitted changes are stashed.',
-    ...(stashes.length > 1 ? { body: `Restore my changes gives back ${stashes.length === 2 ? 'both' : `all ${stashes.length}`} stashes, the oldest first.` } : {}),
-    actions: [{
-      label: 'Restore my changes',
-      run: async () => {
-        close();
-        if (unrestored.get(api) === stashes) unrestored.delete(api);
-        const problems = await restore(api, stashes);
-        if (problems.length === 0) { api.announce('Your changes are restored.'); return; }
-        api.showBanner({ id: 'changes.restoreStash', tone: 'warning', title: 'Some changes could not be restored as they were', body: problems.join('\n') });
-      },
-    }],
-  });
 }
 
 /**
@@ -148,7 +104,7 @@ async function askAndMerge(api: FrameApi, host: DaemonHost, ask: Ask, shown: boo
     if (left()) return;
     if (!response) throw new Error('The daemon sent a preflight this app cannot read.');
     const { state } = host.getSnapshot();
-    model = preflightModel(response, state.run.handoff ?? state.run.runMerge, state.isExecuting, opsRunning(state.run.tasks));
+    model = preflightModel(response, state.run.handoff ?? state.run.runMerge, state.isExecuting, opsRunning(state.run.tasks), interruptedFacts(state.run.tasks));
     stashMessage = response.stashMessage;
     plan = stashPlan(response);
   } catch (error) {
@@ -178,20 +134,22 @@ async function askAndMerge(api: FrameApi, host: DaemonHost, ask: Ask, shown: boo
       return;
     case 'stash': {
       if (left()) return;
-      const stashes: Array<{ repo: string; sha: string }> = [];
-      try {
-        for (const { repo, paths } of plan) {
-          const answer = await callDaemon('git.stash', {}, { workspace: api.workspace, repo, paths, message: stashMessage });
-          if (answer.stash) stashes.push({ repo, sha: answer.stash.sha });
+      await withoutOffer(api, async () => {
+        const stashes: MadeStash[] = [];
+        try {
+          for (const { repo, paths } of plan) {
+            const answer = await callDaemon('git.stash', {}, { workspace: api.workspace, repo, paths, message: stashMessage });
+            if (answer.stash) stashes.push({ repo, sha: answer.stash.sha });
+          }
+        } catch (error) {
+          // A merge over half the files set aside is not what was asked: put back what was taken, and stop.
+          const problems = await restoreStashes(api, stashes);
+          api.showBanner({ id: 'changes.mergeAll', tone: 'error', title: 'Merge all stopped: your changes could not be stashed', body: [messageOf(error), ...problems].join('\n') });
+          return;
         }
-      } catch (error) {
-        // A merge over half the files set aside is not what was asked: put back what was taken, and stop.
-        const problems = await restore(api, stashes);
-        api.showBanner({ id: 'changes.mergeAll', tone: 'error', title: 'Merge all stopped: your changes could not be stashed', body: [messageOf(error), ...problems].join('\n') });
-        return;
-      }
-      const merged = !left() && await host.mergeConfirmed();
-      if (stashes.length > 0) offerRestore(api, stashes, merged);
+        const merged = !left() && await host.mergeConfirmed();
+        if (stashes.length > 0) offerRestore(api, stashes, merged);
+      });
       return;
     }
   }

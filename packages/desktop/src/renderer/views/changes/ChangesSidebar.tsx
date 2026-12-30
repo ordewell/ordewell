@@ -16,6 +16,7 @@ import { fileTabId } from '../explorer/fileTabs';
 import { readRunFiles, readTaskFiles, type FileList, type ReviewScope } from './changesData';
 import { conflictRows, matchesFilter, reviewableTasks, taskDiffNote, type ChangedFile, type ConflictRow, type TaskDiffNote } from './changesModel';
 import { mergeAll } from './mergeAll';
+import { watchStashes } from './restoreStash';
 import '../explorer/explorer.css';
 import './changes.css';
 
@@ -470,6 +471,7 @@ export function register(api: FrameApi): Unregister {
       enabled: () => !api.readOnly && !host.getSnapshot().readOnly && primaryAction(runActions(host.getSnapshot().state)) === 'merge',
       run: () => { void mergeAll(api, host); },
     }),
+    watchStashes(api),
     () => host.setReviewer(null),
   );
 }

@@ -92,7 +92,7 @@ export function heldBehind(tasks: readonly Task[], left: ReadonlySet<string>): S
 }
 
 /** The restart cut it: failed as interrupted, or passed with the check of the checkout it worked in never run. */
-function cut(task: Readonly<Task>): boolean {
+export function cut(task: { readonly status: string; readonly verdict?: { readonly reason?: string } | null }): boolean {
   return task.status === 'failed' && (task.verdict?.reason === INTERRUPTED_REASON || task.verdict?.reason === UNCHECKED_REASON);
 }
 

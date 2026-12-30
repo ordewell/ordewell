@@ -38,6 +38,15 @@ describe('words a task card could not send', () => {
     expect(sends()).toHaveLength(1);
   });
 
+  it('come with why they were refused, said in the box until something is typed there', () => {
+    send('use Postgres');
+    post({ type: 'wordsBack', box: 'message', taskId: 't1', text: 'use Postgres', refused: 'Task #1 is at a checkpoint.' });
+    expect(box()!.closest('.task-message-box')!.querySelector('[role="alert"]')?.textContent).toBe('Task #1 is at a checkpoint.');
+    expect(document.querySelector('.error-state')).toBeNull();
+    type('use SQLite');
+    expect(screen.queryByText('Task #1 is at a checkpoint.')).toBeNull();
+  });
+
   it('leave newer words in the box alone', () => {
     send('use Postgres');
     type('no, SQLite');

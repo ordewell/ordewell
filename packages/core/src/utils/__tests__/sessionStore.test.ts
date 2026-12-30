@@ -63,6 +63,30 @@ describe('sessionStore', () => {
       expect(loadSession(id, tmpDir)!.meta.unmerged).toBeUndefined();
     });
 
+    it('is said with how far the run came where it was cut off, and never saved with it', () => {
+      saveSession({
+        ...createEmptyPlan(), runners: ['claude-code'],
+        tasks: [createTask({ id: 't1', order: 1, title: 'One', status: 'completed', verdict: { outcome: 'pass', reason: '', checks: [], decidedAt: '' } }), createTask({ id: 't2', order: 2, title: 'Two', status: 'in_progress' })],
+        isolation: { resolvers: {}, run: { id: 'r1', session: id, repos: [], tasks: { t1: { taskId: 't1', order: 1, title: 'One', branch: 'b', workspace: '/w', status: 'merged', repos: { '.': { linked: [], changed: true } } } } } },
+      } as unknown as Parameters<typeof saveSession>[0], 'Goal', tmpDir, id);
+      expect(listSessions(tmpDir).find((s) => s.id === id)?.interrupted).toBe('1 of 2 passed, interrupted');
+      expect(loadSession(id, tmpDir)!.meta.interrupted).toBeUndefined();
+      saved({});
+      expect(listSessions(tmpDir).find((s) => s.id === id)?.interrupted).toBeUndefined();
+    });
+
+    it('is listed all the same where the plan\'s tasks cannot be read', () => {
+      saved({});
+      const dir = path.join(tmpDir, '.ordewell', 'sessions');
+      const file = path.join(dir, fs.readdirSync(dir).find((name) => name.endsWith('.json'))!);
+      const session = JSON.parse(fs.readFileSync(file, 'utf-8')) as { plan: { tasks: unknown } };
+      for (const tasks of [null, [null], 7]) {
+        session.plan.tasks = tasks;
+        fs.writeFileSync(file, JSON.stringify(session));
+        expect(listed()).toBe(true);
+      }
+    });
+
     it.each<[string, Record<string, unknown>, Record<string, unknown>?]>([
       ['is in the user\'s branch', { inHead: true }],
       ['changed nothing', { repos: { '.': { linked: [], changed: false } } }],

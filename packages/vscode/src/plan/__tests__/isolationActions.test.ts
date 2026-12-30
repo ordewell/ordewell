@@ -12,6 +12,7 @@ function deps() {
     continueFromLastCommit: vi.fn().mockResolvedValue(undefined),
     execute: vi.fn().mockResolvedValue({ ok: true, message: 'Merged the run\'s landed work into your branch. Tasks waiting at a merge gate for it can start.', payload: { kind: 'merge', result: { outcome: 'merged' } } }),
     planState: null,
+    planTasks: [],
     runSettings: vi.fn().mockReturnValue({ plannedWithTrailer: false }),
     isExecuting: false,
     isolationView: vi.fn().mockReturnValue(null),

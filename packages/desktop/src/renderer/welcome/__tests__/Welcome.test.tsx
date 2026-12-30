@@ -354,6 +354,20 @@ describe('Welcome: recent projects', () => {
     expect(bridge.app.rememberRecent).toHaveBeenCalledTimes(1);
   });
 
+  it('says that the last run was cut off, and how far it came', async () => {
+    installBridge({
+      recents: [recent()],
+      routes: {
+        'git.repos': () => ok({ repos: [{ repo: '.', branch: 'main' }] }),
+        'sessions.list': () => ok([{ id: 's1', goal: 'Split tax lines', status: 'approved', updatedAt: '2026-11-04T11:00:00Z', taskCount: 2 }]),
+        'plans.escalations': () => ok({ escalations: [] }),
+        'sessions.last': () => ok({ last: { sessionId: 's1', goal: 'Split tax lines', done: 1, total: 2, passed: true, run: 'interrupted', merge: 'unmerged' } }),
+      },
+    });
+    render(<Welcome status={CONNECTED} />);
+    expect(await screen.findByText('· 1 of 2 passed, interrupted, not merged')).toBeInTheDocument();
+  });
+
   it.each([
     ['merged work', { sessionId: 's1', merge: 'merged' }],
     ['another session than the one it names', { sessionId: 's9', merge: 'unmerged' }],

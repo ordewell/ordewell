@@ -1,4 +1,6 @@
 import type { LastGoal } from '../daemonContract';
+import { walkPlan, type TreeTask } from './PlanTree';
+import { cut } from './resumeRun';
 
 /** Work that is not in the user's branch yet, as a label of its own. */
 export const NOT_MERGED = 'Not merged';
@@ -19,6 +21,25 @@ export function lastGoalFacts(last: LastGoal): string {
   ].filter(Boolean).join(', ');
 }
 
+/**
+ * How far a run that was cut off came, in {@link lastGoalFacts}'s words: "1 of
+ * 2 passed, interrupted". Undefined for one that was not. For a run no
+ * host has at work: a task still in progress was cut too.
+ */
+export function interruptedFacts<T extends TreeTask<T> & { status: string; verdict?: { outcome?: string; reason?: string } | null }>(plan: readonly T[]): string | undefined {
+  const tasks = [...walkPlan(plan)].map(({ task }) => task);
+  const wasCut = (task: T): boolean => task.status === 'in_progress' || cut(task);
+  if (!tasks.some(wasCut)) return undefined;
+  const done = tasks.filter((task) => task.status === 'completed');
+  return lastGoalFacts({
+    sessionId: '', goal: '', done: done.length, total: tasks.length,
+    ...(done.every((task) => task.verdict?.outcome === 'pass') ? { passed: true as const } : {}),
+    failed: tasks.filter((task) => task.status === 'failed' && !cut(task)).length,
+    skipped: tasks.filter((task) => task.status === 'skipped').length,
+    run: 'interrupted',
+  });
+}
+
 /** The state's mark, one of the status shapes every surface draws. */
 export interface LastGoalState {
   status: 'needs-you' | 'running' | 'waiting-for-merge' | 'stalled' | 'failed' | 'passed' | 'not-started';
@@ -34,8 +55,9 @@ export function awaitsMerge(last: LastGoal): boolean {
 export function lastGoalState(last: LastGoal): LastGoalState {
   if (last.waiting) return { status: 'needs-you', label: 'Needs you' };
   if (last.run === 'running') return { status: 'running', label: 'Running' };
+  // A run cut off is not finished, whatever of it waits to be merged: how far it came says so.
+  if (last.run === 'interrupted') return { status: 'stalled', label: lastGoalFacts(last) };
   if (awaitsMerge(last)) return { status: 'waiting-for-merge', label: NOT_MERGED };
-  if (last.run === 'interrupted') return { status: 'stalled', label: 'Interrupted' };
   if (last.failed) return { status: 'failed', label: 'Failed' };
   if (last.total === 0) return { status: 'not-started', label: 'No plan yet' };
   if (last.done + (last.skipped ?? 0) >= last.total) return { status: 'passed', label: last.merge === 'merged' ? 'Merged' : 'Done' };
