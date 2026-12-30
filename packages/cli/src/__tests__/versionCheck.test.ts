@@ -57,6 +57,7 @@ describe('the CLI version check (ADR-0048)', () => {
     ['a global npm install', npmCopy, 'run `ordewell update`'],
     ['a global install of @ordewell/cli', { sea: here, entry: join(sep, 'usr', 'lib', 'node_modules', '@ordewell', 'cli', 'bin', 'ordewell.js') }, 'run `ordewell update`'],
     ['an npx run', { sea: here, entry: join(sep, 'home', 'me', '.npm', '_npx', '0a1b', 'node_modules', 'ordewell', 'bin', 'ordewell.js') }, '`npx ordewell@latest` runs it'],
+    ['a Nix install', { sea: here, entry: '/nix/store/0c1f9zq2-ordewell-0.20.0/lib/ordewell/packages/cli/dist/main.js' }, 'update it with `nix profile upgrade ordewell` or `nix flake update ordewell`'],
   ])('counts %s and tells it how to update', async (_, copy, how) => {
     remember();
     const urls: string[] = [];
