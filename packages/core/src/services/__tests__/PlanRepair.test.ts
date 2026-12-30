@@ -147,6 +147,14 @@ describe('classifyPlannerReply', () => {
     expect(classifyPlannerReply('Write the "{" yourself, 5" wide: then I list the "tasks".', opts).kind).toBe('prose');
   });
 
+  it('does not read a snippet the prose quotes as the plan', () => {
+    const snippets = ['A reply starts with "{"tasks":[" and goes on.', 'For example "{"tasks": []}" is empty.'];
+    for (const snippet of snippets) {
+      expect(classifyPlannerReply(snippet, opts).kind).toBe('prose');
+      expect(classifyPlannerReply(`${snippet}\n\n${PLAN_JSON}`, opts).kind).toBe('plan');
+    }
+  });
+
   it('treats plain conversation as prose', () => {
     expect(classifyPlannerReply('Which database do you want to use?', opts).kind).toBe('prose');
   });

@@ -149,8 +149,9 @@ export function extractObjectsWithKey(raw: string, key: string): KeyedObjects {
   const found = keyedObjectsIn(stripModelNoise(raw), key);
   if (found.matches.length > 0) return found;
   // A quote the prose never closes (`5" wide`, „so") makes text of the start of the object: read from its first key on.
+  // Not from a brace right after a quote: that is a snippet the prose quotes ("{"tasks":[").
   const text = withoutThinking(raw);
-  const start = text.search(/\{\s*"[^"\n]*"\s*:/);
+  const start = text.search(/(?<!")\{\s*"[^"\n]*"\s*:/);
   if (start <= 0) return found;
   const again = keyedObjectsIn(stripModelNoise(text.slice(start)), key);
   return again.matches.length > 0 || again.sawUnbalanced ? again : found;
