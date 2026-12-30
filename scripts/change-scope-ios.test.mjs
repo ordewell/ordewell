@@ -231,9 +231,9 @@ describe('the ios job in the merge queue', () => {
 
   it('is skipped, and nothing else is', () => {
     const scope = queued();
-    assert.deepEqual(off(scope), ['ios']);
+    assert.deepEqual(off(scope), ['ios', 'nix']);
     const everything = fullScope('', workspaces);
-    assert.deepEqual({ ...scope, reason: '' }, { ...everything, checks: { ...everything.checks, ios: false } });
+    assert.deepEqual({ ...scope, reason: '' }, { ...everything, checks: { ...everything.checks, ios: false, nix: false } });
   });
 
   // What makes leaving it out safe: a pull request that can break it runs it
@@ -261,6 +261,7 @@ describe('the ios job in the merge queue', () => {
     // The run a release reuses concludes a success only if this status does.
     it('passes a release without ios, on its pull request and in the queue, and still fails one cancelled', () => {
       for (const [event, scope] of [['merge_group', queued()], ['pull_request', selectScope(RELEASE, workspaces)]]) {
+        // A release changes the lockfile, so its pull request owes `nix`; the queue does not.
         assert.deepEqual(gateFailures(event, needs(scope, ios('skipped'))), [], event);
         assert.deepEqual(gateFailures(event, needs(scope, ios('cancelled'))), ['ios: cancelled'], event);
       }
@@ -282,9 +283,9 @@ describe('the ios job in the merge queue', () => {
       assert.deepEqual(gateFailures('merge_group', needs(fullScope('', workspaces), ios('skipped'))), ['ios: skipped']);
     });
 
-    it('lets the queue leave out ios alone', () => {
+    it('lets the queue leave out ios and nix alone', () => {
       const scope = queued();
-      for (const check of CHECKS.filter((name) => name !== 'ios')) {
+      for (const check of CHECKS.filter((name) => !['ios', 'nix'].includes(name))) {
         const narrowed = { ...scope, checks: { ...scope.checks, [check]: false } };
         assert.notDeepEqual(gateFailures('merge_group', needs(narrowed, ios('skipped'))), [], check);
       }

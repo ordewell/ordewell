@@ -29,6 +29,8 @@ export function localChecks(plan, workflow = workflowSteps(), host = { platform:
     'ios-project': 'needs XcodeGen on macOS (ios/README.md)',
     'ios-kit-tests': 'needs macOS: `swift test` in ios/OrdewellKit (ios/README.md)',
     'ios-app-build': 'needs macOS with Xcode (ios/README.md)',
+    'nix-install': 'CI installs Nix on its own runner; a local run changes no system',
+    'nix-build': 'needs Nix on Linux: `nix build .#ordewell`',
   };
   if (plan.scope.checks.sandbox) unavailable.sandbox = host.platform !== 'linux' ? 'needs Linux and bubblewrap'
     : ('sandbox' in host ? host.sandbox : sandboxProblem());

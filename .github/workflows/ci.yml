@@ -18,7 +18,9 @@
 #                    install, typecheck and tests, on Node 22.19 or newer
 #   ios              the iOS app in ios/, on macOS: the generated Xcode project,
 #                    OrdewellKit's tests on a simulator and the app's build.
-#                    The one job a merge-queue run leaves out (below)
+#                    A merge-queue run leaves it out (below)
+#   nix              the Nix flake's build of the terminal app, only for a change
+#                    to what it reads. A merge-queue run leaves it out too
 #   real-engine      the container suites on a real engine
 #   windows (n/12), windows-harness
 #                    the Windows suites packed by measured file time, and the
@@ -28,7 +30,7 @@
 #                    only on a push to main the merge queue proved: the
 #                    caches the jobs above would have saved there
 #
-# Every job but `scope`, `relay`, `ios` and `Required checks` sets up through
+# Every job but `scope`, `relay`, `ios`, `nix` and `Required checks` sets up through
 # `.github/actions/setup`, which restores node_modules (on Linux; Windows runs
 # `npm ci`), the workspace builds the job asks for and, where a job needs it,
 # Electron's binary from a cache before it installs, builds or downloads one.
@@ -46,11 +48,12 @@
 # request runs what its change can reach: a changed workspace's full suite, its
 # dependents' quick ones (full when core's exports change), and for a path
 # outside the workspaces only the jobs that read it. A merge-queue run runs
-# everything but `ios`: GitHub can have no macOS runner to give, which failed the
-# entry with nothing tested. The pull request ran it if its change could reach it,
-# and the nightly run covers what a combination of them breaks. Package manifests,
-# the lockfile and the authors lists are not on that job's disk, so on a pull
-# request they run everything else and leave `ios` out. A push
+# everything but `ios` and `nix`: GitHub can have no macOS runner to give, which
+# failed the entry with nothing tested, and `nix` builds only for a change to the
+# flake, the lockfile or a package.json. The pull request ran each if its change
+# could reach it, and the nightly run covers what a combination of them breaks.
+# Package manifests, the lockfile and the authors lists are not on the `ios`
+# job's disk, so on a pull request they run everything else and leave it out. A push
 # to main, a release (through workflow_call), the nightly schedule and a manual
 # run run everything, save two runs that reuse a proof. A release of a commit
 # main's own push run, or else the merge queue's run, already proved reuses
@@ -145,6 +148,7 @@ jobs:
       binary: ${{ steps.select.outputs.binary }}
       relay: ${{ steps.select.outputs.relay }}
       ios: ${{ steps.select.outputs.ios }}
+      nix: ${{ steps.select.outputs.nix }}
       merge: ${{ steps.select.outputs.merge }}
       coverage: ${{ steps.select.outputs.coverage }}
       merges: ${{ steps.select.outputs.merges }}
@@ -958,6 +962,51 @@ jobs:
           STEPS: ${{ toJSON(steps) }}
         run: node scripts/ci-scope.mjs confirm
 
+  # The Nix flake (flake.nix) builds the terminal app from the tree, and takes each
+  # dependency's address and checksum from package-lock.json: only the flake, the
+  # lockfile or a package.json can break it (NIX_INPUTS in scripts/change-scope.mjs).
+  # The build ends by running `ordewell --version`. Nix fetches the dependencies
+  # itself, so no node_modules is restored here.
+  nix:
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.nix != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      confirmed: ${{ steps.confirm.outputs.confirmed }}
+
+    env:
+      NIX_VERSION: 2.36.1
+      NIX_INSTALL_SHA256: 70747cfedea7aa9306e0aed7344736d95602c7c85578a2d4b5f23e9a3f1bcd36
+      ORDEWELL_NO_VERSION_CHECK: '1'
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The installer checks the checksum of each tarball it downloads, so
+      # pinning the script pins the Nix it installs.
+      - name: Install Nix
+        id: nix-install
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/install-nix" "https://releases.nixos.org/nix/nix-$NIX_VERSION/install"
+          echo "$NIX_INSTALL_SHA256  $RUNNER_TEMP/install-nix" | sha256sum -c -
+          sh "$RUNNER_TEMP/install-nix" --daemon --yes
+          echo /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
+
+      # --no-update-lock-file: a flake.lock that no longer matches flake.nix fails
+      # here instead of being rewritten on the runner.
+      - name: Build the Nix flake
+        id: nix-build
+        run: nix --extra-experimental-features 'nix-command flakes' build .#ordewell --no-update-lock-file --print-build-logs
+
+      - name: Confirm every step this change owed ran
+        id: confirm
+        env:
+          JOB: ${{ github.job }}
+          SCOPE: ${{ needs.scope.outputs.scope }}
+          STEPS: ${{ toJSON(steps) }}
+        run: node scripts/ci-scope.mjs confirm
+
   # What a user installs, built from this commit: the npm tarballs, the VSIX and
   # the desktop app's Linux installers, each checked as it would ship.
   package:
@@ -1342,7 +1391,7 @@ jobs:
   required-checks:
     name: Required checks
     if: ${{ !cancelled() || github.event_name != 'pull_request' }}
-    needs: [scope, build-and-test, desktop-e2e, desktop-tour, typecheck, coverage, coverage-merge, lint, package, relay, ios, real-engine, windows, windows-harness, seed-caches, seed-caches-windows]
+    needs: [scope, build-and-test, desktop-e2e, desktop-tour, typecheck, coverage, coverage-merge, lint, package, relay, ios, nix, real-engine, windows, windows-harness, seed-caches, seed-caches-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
