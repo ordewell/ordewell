@@ -2230,7 +2230,19 @@ export class OrchestratorPool {
     }
     // The refusal above awaited: a toggle made meanwhile is the newer pick.
     if (this.runnerPicks.get(key) !== pick) return;
+    if (!enabled) this.refuseSwitchingOffLast(id, sessionId, workspace);
     this.setRunnerEnabled(id, enabled, sessionId, workspace);
+  }
+
+  /**
+   * A client's switch-off leaves a runner to assign (ADR-0043). An id no
+   * manifest names, a removed account's, runs nothing and does not count.
+   */
+  private refuseSwitchingOffLast(id: string, sessionId: string | undefined, workspace: string | undefined): void {
+    const list = this.runnerListOf(sessionId, workspace);
+    if (!list.includes(id) || toggled(list, id, false).some((other) => this.registry.getManifest(other))) return;
+    const label = this.registry.getManifest(id)?.displayName ?? id;
+    throw new Error(`${label} is the only runner on, so it stays on: switch another one on first.`);
   }
 
   private pickSeq = 0;

@@ -873,6 +873,7 @@ and parallel limits still apply. A subplanner's row shows what it has used.
 
 Which runners are on belongs to the session too. Switching a runner on or off in a
 session changes what that session's planner may assign, and nothing in another session.
+The last runner on stays on: switch another one on first.
 A new session starts with the runners of the session you used last (the last one you
 switched a runner in or sent a message in), and a session you reopen keeps its own, after
 a restart too. Until you first switch a runner on or off, sessions follow what is

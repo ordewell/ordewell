@@ -100,10 +100,11 @@ runners are saved in one place.**
   stale, from a process that died holding it). The lock names its holder: a
   holder frees only its own, and a waiter removes one only once two looks a
   poll apart agree it is still the same lock — same token, same mtime — and its
-  age says the process that made it died holding it. A lock another process has
-  taken over in between is a different lock and is left to its holder — never
-  moved aside to be looked at, and never waited on for ever: one still held
-  after ten seconds, or one that cannot be removed, is reported by path, and a
+  age says the process that made it died holding it. A date ahead of the
+  waiter's clock says no age, so there the waiter must itself see the lock
+  unchanged that long. A lock another process has taken over in between is a
+  different lock and is left to its holder — never moved aside to be looked
+  at, and never waited on for ever: one still held after ten seconds, or one that cannot be removed, is reported by path, and a
   removal that fails is raised. A holder stalled past the stale age can still
   be taken over, the window that rule has always had. Saves are written beside the
   file and renamed over it, and the file is watched, so a running surface
@@ -115,6 +116,9 @@ runners are saved in one place.**
   that turn did not happen.
 - A user's own edit is never refused for its runner or model; the runner
   validates last.
+- No client switches off the last runner left on: the daemon refuses it, the
+  chat's pills and the phone's switch do not offer it, and VS Code's palette
+  keeps it. Removing an account is not a switch-off.
 - No task already in the plan is moved, blocked or refused because of a
   change of scope, and an edit that leaves one where it is lands. New work the
   planner writes goes only on the runners enabled now (ADR-0003, V1): a task it
@@ -155,3 +159,4 @@ runners are saved in one place.**
 - 2026-12-16 — the planner's note names only the tasks the change put outside the scope, so a user's pick off the allowlist is not offered to the planner to move.
 - 2026-12-18 — the user's own edits are unrestricted: a model the runner does not list, or typed by hand, is never refused, and the runner validates last. A user's runner move reads the new runner's models from the cache without waiting on its discovery, and leaves the old runner's model behind unless the new runner lists it.
 - 2026-12-19 — a model id typed by hand is the user's own pick wherever a model is chosen, for every runner and provider (#483, closes #481): the planner pickers of chat, VS Code and the TUI, Settings' planner model, the allowlist editors and `ordewell model set`, `allowlist set` and `task-model`. One 'Use "<id>"' row follows the rows a search matches. The allowlist and the enabled runners bind only what the planner writes; a typed id reaches a runner's command line only through the existing `commandLineValue` check. A built-in provider runner starts only `<provider>:<model>`, so an id typed for one (allowlist, task model) is joined to its runner's prefix (`typedRunnerModelId`, `plan-utils`).
+- 2026-12-30 — the daemon keeps the last runner on, so the terminal, the CLI and the phone cannot empty a list; a lock dated ahead of the clock is taken over once watched unchanged.

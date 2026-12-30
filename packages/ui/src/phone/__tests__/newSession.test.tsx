@@ -441,6 +441,17 @@ describe('the settings of a session', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Codex is signed out.');
   });
 
+  it('offers no switch-off for the only runner on', async () => {
+    await settings();
+    const claude = () => screen.getByRole('switch', { name: 'Claude Code' }) as HTMLInputElement;
+    expect(claude().disabled).toBe(true);
+    expect(screen.getByRole('region', { name: 'Runners' }).textContent).toContain('The only runner on: switch another on first.');
+
+    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Codex' })); });
+
+    await waitFor(() => expect(claude().disabled).toBe(false));
+  });
+
   it.each([
     ['Full', () => fireEvent.click(screen.getByRole('button', { name: 'Full' })), { autonomousMode: true }],
     ['Merge at gates', () => fireEvent.click(screen.getByRole('switch', { name: 'Merge at gates automatically' })), { run: { mergeAtGatesAutomatically: true } }],

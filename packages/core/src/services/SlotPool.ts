@@ -51,6 +51,11 @@ export function waitsRefusal(live: number): string | null {
   return live < MAX_WAITS_AT_ONCE ? null : `${live} scripts that only wait outside the checkout are already running, the most at once. Wait for one to finish, or stop one first.`;
 }
 
+/** Why a start has no slot: `live` take them all. */
+export function slotsFullRefusal(live: number, of: 'tree' | 'session'): string {
+  return `${live} ${live === 1 ? 'task is' : 'tasks are'} already running, the most this ${of} runs at once. Wait for one to finish, or stop one first.`;
+}
+
 /**
  * One pool of slots across a tree (ADR-0055 D18, ADR-0058 S4), the root's and
  * shared by every Session under it: the Parallel limit over the tree's working
@@ -122,7 +127,7 @@ export class SlotPool {
     if (request.role === 'wait') return waitsRefusal(this.waits);
     if (request.role === 'planner') return this.turnRefusal(node);
     if (SLOTLESS.has(request.role) || !this.full) return null;
-    return `${this.slotsTaken} ${this.slotsTaken === 1 ? 'task is' : 'tasks are'} already running, the most this ${this.shared ? 'tree' : 'session'} runs at once. Wait for one to finish, or stop one first.`;
+    return slotsFullRefusal(this.slotsTaken, this.shared ? 'tree' : 'session');
   }
 
   /**

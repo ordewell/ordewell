@@ -239,6 +239,21 @@ describe('the assignment flag of a task waiting on its retry', () => {
 
     expect(flags).toEqual(['runs as assigned unless moved']);
   });
+
+  it('says nothing runs once the retry was cancelled', async () => {
+    const flags: (string | null)[] = [];
+    await runScenario({
+      workspace: 'non-git', supervisorLevel: 'act', autonomy: 'full', autorun: true, horizonMs: 10 * MINUTE,
+      plan: [task('t1', 1)], runnerScript: { t1: [...failing('transient', 1), { do: 'complete' }] },
+      onSession: (s) => onceWaiting(s, 't1', () => {
+        void s.execute({ command: 'cancel_resume', task: 't1' }, { kind: 'user' }).then(() => {
+          flags.push(taskRowView(s.planTasks[0], { runnerScope: { enabledRunners: ['codex'], allowlist: {} } }).assignmentConsequence);
+        });
+      }),
+    });
+
+    expect(flags).toEqual(['waiting after a failed turn; a retry would run it there unless moved']);
+  });
 });
 
 describe.each(['watch', 'off'] as const)('below Act, at %s', (level) => {

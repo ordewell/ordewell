@@ -98,7 +98,7 @@ export function assignmentConsequence({ status, awaitingReason, resumeAt }: Assi
   }
   if (status === 'awaiting_user' && (awaitingReason === 'conflict' || awaitingReason === 'landing-failed' || awaitingReason === 'files-changed')) return 'waiting for the user; what runs next runs there unless moved';
   // Its retry starts it by itself, as the scheduler starts one that is ready.
-  if (status === 'awaiting_user' && awaitingReason === 'turn-failed' && resumeAt) return 'runs as assigned unless moved';
+  if (status === 'awaiting_user' && awaitingReason === 'turn-failed') return resumeAt ? 'runs as assigned unless moved' : 'waiting after a failed turn; a retry would run it there unless moved';
   if (status === 'in_progress' || status === 'awaiting_user') return 'already running as assigned';
   return 'runs as assigned unless moved';
 }

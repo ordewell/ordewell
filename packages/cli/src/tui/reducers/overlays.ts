@@ -258,9 +258,11 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
   // Multi-select pickers commit `chosen` on enter, so they resolve before the
   // "nothing highlighted" guard: clearing every dependency is a real edit.
   if (picker.action.kind === 'set-runners') {
+    // Switch-ons first: the daemon keeps the last runner on, so a swap has to add before it takes away.
     const changes = state.runners
       .filter((runner) => runner.enabled !== picker.chosen.includes(runner.id))
-      .map((runner) => ({ runner: runner.id, enabled: !runner.enabled }));
+      .map((runner) => ({ runner: runner.id, enabled: !runner.enabled }))
+      .sort((a, b) => Number(b.enabled) - Number(a.enabled));
     if (changes.length === 0) return step(closed);
     const names = state.runners.filter((r) => picker.chosen.includes(r.id)).map((r) => r.name);
     return step(closed, [{

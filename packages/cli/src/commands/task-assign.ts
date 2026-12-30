@@ -1,6 +1,6 @@
 import { codexSandboxNotice, createSkillsService, EnvConfig } from '@ordewell/core';
 import { canSetDependencies, typedRunnerModelId, dependencyCandidates, resolveTaskRef, resolveUserTaskRef, taskRef, taskRefOf, titledTaskRef, titledTaskRefOf } from '@ordewell/core/plan-utils';
-import { effortEdit, effortsForTask, executorRefusal, modeEdit, modelEdit, modelsForTask, modesForTask, opsEdit, opsState, runnerAccepts, runnerEdit, SCRIPT_IS_OPS, skillsEdit } from '../tui/taskAssignment';
+import { effortEdit, effortsForTask, executorRefusal, modeEdit, modelEdit, modelsForTask, modesForTask, opsEdit, opsState, runnerAccepts, runnerEdit, DELEGATED_IS_NOT_OPS, SCRIPT_IS_OPS, skillsEdit, SUBPLANNER_RUNNER } from '../tui/taskAssignment';
 import { findTask, type TaskView } from '../tui/state';
 import type { ApiClient } from '../apiClient';
 import { goneText, numbersOf, positionals, workspaceOf } from '../utils';
@@ -20,9 +20,9 @@ const refOf = (tasks: readonly TaskView[], task: TaskView): string => taskRefOf(
 /** The reference and title the plan renders for a task — dotted for a subtask. */
 const namedOf = (tasks: readonly TaskView[], task: TaskView): string => titledTaskRefOf(tasks, task.id) ?? titledTaskRef(task);
 
-/** A subplanner is let through: it has a runner, a model and an effort, and the daemon answers for the rest. */
+/** A subplanner is let through for all but its runner: it has a model and an effort, and the daemon answers for the rest. */
 function refuseWithoutExecutor(task: TaskView, field: Parameters<typeof executorRefusal>[1]): void {
-  const refusal = task.type === 'delegated' ? null : executorRefusal(task, field);
+  const refusal = task.type === 'delegated' && field !== 'runner' ? null : executorRefusal(task, field);
   if (refusal) fail(refusal);
 }
 
@@ -49,7 +49,8 @@ const RUNNER_USAGE = 'Usage: ordewell task-runner <task-id-or-order> [<runner>] 
 
 export async function handleTaskRunner(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   await withTask(subArgs, RUNNER_USAGE, injectedApi, async (api, sessionId, task, tasks, runner) => {
-    refuseWithoutExecutor(task, 'runner');
+    // A subplanner's runner is still shown; only changing it is refused.
+    if (runner || task.type !== 'delegated') refuseWithoutExecutor(task, 'runner');
 
     const state = await api.getRunners(undefined, { sessionId });
     if (!runner) {
@@ -59,7 +60,7 @@ export async function handleTaskRunner(subArgs: string[], injectedApi?: ApiClien
       for (const r of state.runners) {
         console.log(`  ${r.id === task.assignedRunner ? '*' : ' '} ${r.id.padEnd(14)} ${r.name}${enabled.includes(r.id) ? '' : '  (not enabled for planning)'}`);
       }
-      console.log(`\n  ${RUNNER_USAGE}`);
+      console.log(`\n  ${task.type === 'delegated' ? SUBPLANNER_RUNNER : RUNNER_USAGE}`);
       return;
     }
 
@@ -285,7 +286,8 @@ const OPS_USAGE = 'Usage: ordewell task-ops <task-id-or-order> [on|off] [--sessi
 export async function handleTaskOps(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   await withTask(subArgs, OPS_USAGE, injectedApi, async (api, sessionId, task, tasks, value) => {
     if (!value) {
-      console.log(`\n${task.type === 'script' ? SCRIPT_IS_OPS : `${namedOf(tasks, task)} ${opsState(task.ops)}`}`);
+      const is = task.type === 'script' ? SCRIPT_IS_OPS : task.type === 'delegated' ? DELEGATED_IS_NOT_OPS : `${namedOf(tasks, task)} ${opsState(task.ops)}`;
+      console.log(`\n${is}`);
       console.log(`\n  ${OPS_USAGE}`);
       return;
     }
