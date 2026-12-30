@@ -88,6 +88,17 @@ describe('renderMarkdown — tables', () => {
     expect(out[3]).toMatch(/^Grace\s+│ Admiral/);
   });
 
+  it('puts the lines of a cell with a <br> under each other, in a column as wide as the longest', () => {
+    const out = md('| Step | Files |\n| --- | --- |\n| Parser | `src/a.ts` <br> `src/lexer.ts` |\n| Docs | README.md |');
+    expect(out.map((line) => line.trimEnd())).toEqual([
+      'Step   │ Files',
+      '───────┼─────────────',
+      'Parser │ src/a.ts',
+      '       │ src/lexer.ts',
+      'Docs   │ README.md',
+    ]);
+  });
+
   it('requires a rule row — a lone pipe line is plain text', () => {
     expect(md('| just | text |')).toEqual(['| just | text |']);
   });
