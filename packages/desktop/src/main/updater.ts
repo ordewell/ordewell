@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import type { UpdaterStatus } from '../shared/bridge';
 
 /**
@@ -26,6 +27,7 @@ export interface UpdaterPort {
   allowPrerelease: boolean;
   disableDifferentialDownload: boolean;
   checkForUpdates(): Promise<{ isUpdateAvailable: boolean; updateInfo: { version: string } } | null>;
+  /** Answers the files it downloaded. */
   downloadUpdate(): Promise<unknown>;
   quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
   on(event: 'download-progress', listener: (progress: { percent: number }) => void): unknown;
@@ -62,6 +64,7 @@ export class UpdateController {
   private updater: Promise<UpdaterPort> | undefined;
   private handingOver: Promise<void> | undefined;
   private abandonHandOver: ((message: string) => void) | undefined;
+  private downloaded: readonly string[] = [];
   private readonly listeners = new Set<(status: UpdaterStatus) => void>();
 
   constructor(private readonly deps: UpdaterDeps) {}
@@ -110,7 +113,8 @@ export class UpdateController {
       // is on, and its quitAndInstall then waits for that staging rather than
       // asking again; NsisUpdater adds its install-on-quit handler only then.
       updater.autoInstallOnAppQuit = true;
-      await updater.downloadUpdate();
+      const files = await updater.downloadUpdate();
+      this.downloaded = Array.isArray(files) ? files.filter((file): file is string => typeof file === 'string') : [];
       this.set({ phase: 'ready', version });
     } catch (error) {
       if (updater) updater.autoInstallOnAppQuit = false;
@@ -134,7 +138,7 @@ export class UpdateController {
 
   private async handOver(): Promise<void> {
     const updater = await this.port();
-    const message = await new Promise<string>((resolve) => {
+    const message = this.installerGone() ? 'The downloaded installer is gone. Something on this computer, such as a virus scanner, may have removed it.' : await new Promise<string>((resolve) => {
       const timer = setTimeout(() => resolve('Ordewell did not restart into the update.'), this.deps.installTimeoutMs ?? 60_000);
       this.abandonHandOver = (reason) => {
         clearTimeout(timer);
@@ -151,6 +155,15 @@ export class UpdateController {
     this.abandonHandOver = undefined;
     this.deps.log(`Update install failed: ${message}`);
     this.set({ phase: 'error', message });
+  }
+
+  /**
+   * On Windows the updater starts the installer and quits in one go, so it
+   * hears that there was nothing to start only once the app is on its way
+   * out, and nothing would open it again.
+   */
+  private installerGone(): boolean {
+    return (this.deps.platform ?? process.platform) === 'win32' && this.downloaded.some((file) => !existsSync(file));
   }
 
   /**
