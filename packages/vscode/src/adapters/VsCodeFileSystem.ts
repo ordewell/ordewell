@@ -319,7 +319,8 @@ export class VsCodeFileSystem extends BaseFileSystem {
     if (signal?.aborted) return { success: false, output: STOPPED_TOOL_RESULT, truncated: false };
 
     if (result.code !== 0) {
-      const detail = err || out || `exited with code ${result.code}`;
+      // `cargo test` names the failing test on stdout, and says on stderr only that one failed.
+      const detail = err && out ? `${err}\n[stdout]\n${out}` : err || out || `exited with code ${result.code}`;
       // A failing command is still research — the failure output is usually
       // the answer the model was diagnosing toward.
       // Whole lines only: executeTool redacts what this returns, and a cut inside

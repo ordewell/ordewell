@@ -425,6 +425,14 @@ describe('PoolFileSystem', () => {
       expect(result.output).toMatch(/exited \d+/);
     });
 
+    it('reports both streams of a failing command, the errors first', async () => {
+      const approving = new PoolFileSystem(tmpDir);
+      approving.setApproval({ request: async () => true });
+
+      const result = await approving.bash('echo "test adds ... FAILED"; echo "error: test failed" >&2; exit 101');
+      expect(result).toMatchObject({ success: false, output: 'Command exited 101:\nerror: test failed\n[stdout]\ntest adds ... FAILED' });
+    });
+
     describe('an auto-tier command whose argument names a path outside the workspace', () => {
       it('is denied with no approval channel wired, and never actually runs', async () => {
         const result = await fsAdapter.bash('cat /etc/hostname');
