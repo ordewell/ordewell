@@ -46,7 +46,7 @@ test('the examples stay and hold still under a growing goal, and undo brings tha
   await expect(composer).toHaveValue(goal);
 });
 
-test('in the smallest window the warning is in view before a goal is typed', async () => {
+test('in the smallest window the warning is in view, before a goal is typed and when the window shrinks around one', async () => {
   run = await startFirstRun('ordewell-firstrun-smallest-', {
     workspace: (sandbox) => {
       const file = path.join(sandbox.home, '.ordewell', 'settings.json');
@@ -56,9 +56,17 @@ test('in the smallest window the warning is in view before a goal is typed', asy
       return sandbox.repo;
     },
   });
-  const { win, editor } = run;
+  const { win, editor, composer } = run;
   const cdp = await win.context().newCDPSession(win);
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 720, height: 520, deviceScaleFactor: 1, mobile: false });
   await expect(editor.locator('.empty-state-example').first()).toBeVisible();
-  await expect(editor.getByText('Autorun and Full autonomy are on')).toBeInViewport({ ratio: 1 });
+  const warning = editor.getByText('Autorun and Full autonomy are on');
+  await expect(warning).toBeInViewport({ ratio: 1 });
+
+  // Under the 900 px from which Settings opens by itself and takes the room.
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 880, deviceScaleFactor: 1, mobile: false });
+  await expect(editor.locator('.empty-state.short')).toHaveCount(0);
+  await composer.fill('Move the settings page');
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 720, height: 520, deviceScaleFactor: 1, mobile: false });
+  await expect(warning).toBeInViewport({ ratio: 1 });
 });
