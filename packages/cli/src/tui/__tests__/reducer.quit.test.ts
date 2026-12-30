@@ -97,7 +97,7 @@ describe('where the daemon goes with the TUI (Windows)', () => {
 
   it('says quitting stops the run and how to resume it, and stays by default', () => {
     const shown = screen(askedToStop());
-    expect(shown).toContain('Quitting stops the run. Open this plan again and /resume-run finishes it.');
+    expect(shown).toContain('Quitting stops the run. Open this plan again and /resume-run picks up what was cut off.');
     expect(shown).toContain('❯ 1. Stay');
     expect(shown).toContain('2. Stop the run');
     expect(shown).not.toContain('background');

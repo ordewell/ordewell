@@ -1005,7 +1005,7 @@ function quitChecked(state: TuiState, live: boolean): Step {
       overlay: {
         kind: 'confirm',
         title: 'Quit during a run',
-        message: 'Quitting stops the run. Open this plan again and /resume-run finishes it.',
+        message: 'Quitting stops the run. Open this plan again and /resume-run picks up what was cut off.',
         action: { kind: 'quit', keepRun: false },
         choice: { index: 0, options: [{ label: 'Stay', confirms: false }, { label: 'Stop the run', confirms: true }] },
       },
