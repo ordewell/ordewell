@@ -495,7 +495,7 @@ describe('the user\'s merge_all', () => {
 
     expect(await env.run({ command: 'merge_all' })).toEqual({
       ok: false, outcome: 'refused',
-      message: 'Merge all stopped: it conflicts in the user\'s checkout: src/a.ts. Nothing was merged.',
+      message: 'Merging ordewell/run1/integration conflicted in src/a.ts, so nothing changed. Merge it with git and resolve the conflict.',
       payload: { kind: 'merge', result: conflict },
     });
     expect(await env.session.execute({ command: 'merge_all' }, { kind: 'user' })).toMatchObject({ ok: false, outcome: 'refused', payload: { kind: 'merge', result: conflict } });

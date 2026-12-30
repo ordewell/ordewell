@@ -5,7 +5,7 @@ import type { Key } from '../keys';
 import type { ComposerFile } from '../attachFiles';
 import type {
   StopBelow,
-  LandedTaskView, ModelView, ModeView, PickedPlanner, RewindTargetView, RunnerView, SessionView,
+  ModelView, ModeView, PickedPlanner, RewindTargetView, RunnerView, SessionView,
   SharedPrompt, TuiState,
 } from '../state';
 import { say } from '../transcript';
@@ -90,8 +90,7 @@ export type Effect =
   | { type: 'cancelPlannerResend'; sessionId: string }
   | { type: 'retryPlannerCompaction'; sessionId: string }
   | { type: 'isolationReviewDiff'; sessionId: string }
-  /** `branch` is only for the words the result is reported in; `repaired` likewise (ADR-0015). */
-  | ({ type: 'isolationMerge'; sessionId: string; branch: string; group?: boolean; repaired?: LandedTaskView[] } & MergeYes)
+  | ({ type: 'isolationMerge'; sessionId: string } & MergeYes)
   | { type: 'isolationDiscard'; sessionId: string; branch: string }
   | { type: 'isolationCleanup'; sessionId: string; branch: string }
   /** Replays a run a dirty tree parked; `stash` puts tracked changes aside first, `shared` runs in the working tree this once. */
@@ -271,8 +270,6 @@ export type Action =
   /** The edit the open planner turn holds, as it would leave the plan; null once it landed or was dropped. */
   | { type: 'isolationBlocked'; message: string; repos?: string[]; fromLastCommit?: true; sessionId?: string }
   | { type: 'handoffDiff'; diff: string; sessionId?: string }
-  /** A merge request this pane made ended without a merge to answer it (a transport failure), so the next merge result is not its own. */
-  | { type: 'mergeAbandoned'; sessionId?: string }
   /**
    * The daemon would not merge until asked: past a check that has not passed
    * (ADR-0055 D9), or beside an ops task running in the checkout (ADR-0020).

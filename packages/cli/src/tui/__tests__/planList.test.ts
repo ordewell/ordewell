@@ -43,6 +43,19 @@ const WAITS = [['t3', 'checkpoint'], ['t5', 'failed']].map(([id, kind]) => ({ id
 const status = (state: TuiState, id: string, to: string, over: Record<string, unknown> = {}): TuiState =>
   reduce(state, { type: 'runMessage', sessionId: 's1', message: { type: 'status_update', tasks: [{ id, status: to, verdict: null, attempted: true, ...over }], escalations: WAITS } } as Action).state;
 
+describe('a task Ordewell stopped under', () => {
+  it('reads as interrupted, with no failure mark, while it waits to be resumed', () => {
+    const cut = pane([task(1, 'Write the notes', { status: 'failed', attempted: true, verdict: { outcome: 'fail', reason: 'It was interrupted when Ordewell stopped, and nothing is running it now.', checks: [], decidedAt: '2026-12-30T10:00:00.000Z' } as TaskView['verdict'] })]);
+
+    expect(text(cut)).toContain('interrupted');
+    expect(text(cut)).not.toMatch(/✗|failed/);
+  });
+
+  it('still reads as failed when it failed itself', () => {
+    expect(text(pane([task(1, 'Write the notes', { status: 'failed', attempted: true })]))).toMatch(/✗.*Write the notes/);
+  });
+});
+
 describe('the groups', () => {
   it('stand in the same order as everywhere, what can start now before what waits, and Done folded to its count', () => {
     expect(outline(pane())).toEqual(['NEEDS YOU 2', '#3', '#5', 'RUNNING 1', '#4', 'NEXT 2', '#6', '#2', 'DONE 1']);

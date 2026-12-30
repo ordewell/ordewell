@@ -759,7 +759,7 @@ describe('automatic gate merging with real git', () => {
 
     const said = notices.map((n) => n.message);
     expect(said.filter((m) => m.includes('held back'))).toHaveLength(1);
-    expect(said.filter((m) => m.startsWith('Merged nothing'))).toHaveLength(1);
+    expect(said.filter((m) => m.includes('has uncommitted changes to x'))).toHaveLength(1);
     expect(new Set(said).size).toBe(said.length);
     expect(session.mergeGate('o2')).toEqual(['c1']);
   }, patient(30000));

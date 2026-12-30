@@ -1,7 +1,7 @@
 import { traceEnv } from '@ordewell/core/plan-utils';
 import { execSync } from 'child_process';
 import {
-  clipboardCopyCommand, getProviderMeta, isApiProvider, isCliProvider, isUserMessage, plannerKeyNeeded, runnerForProvider, describeRefusedPlannerModel, mergeOutcome, confirmedOverride, newTaskFields, taskActionCommand, TERMINAL_UI_COMMANDS, type HasBinFn, type SerializedConversationMessage, type SurfacePlan,
+  clipboardCopyCommand, getProviderMeta, isApiProvider, isCliProvider, isUserMessage, plannerKeyNeeded, runnerForProvider, describeRefusedPlannerModel, confirmedOverride, newTaskFields, taskActionCommand, TERMINAL_UI_COMMANDS, type HasBinFn, type SerializedConversationMessage, type SurfacePlan,
   type PlannerModelRecall,
   type Attachment, type ModelsResponse, type RunnersResponse, type SettingsUpdateResponse, type AccountsResponse,
 } from '@ordewell/core';
@@ -1114,8 +1114,8 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       dispatch({ type: 'handoffDiff', diff: await api.reviewRunDiff(effect.sessionId), sessionId: effect.sessionId });
       return;
 
-    // A conflict or a refusal is an answer, not a fault: either way the user's
-    // tree is exactly as it was, and the words say what to do next. A full
+    // Merged, conflicted or refused, the timeline's line of it says so and what
+    // to do next (ADR-0029), so the reply adds none. A full
     // merge of a settled run leaves nothing to hand over — the daemon has
     // cleared the run up and says so on the stream (`run_closed`); one
     // mid-run leaves the run going (ADR-0020).
@@ -1128,8 +1128,6 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
         // A question for the user, with the checks or the ops tasks named: not a failure (ADR-0055 D9, ADR-0020).
         const asked = err instanceof DaemonRefusal ? err.code === 'merge_past_check' ? 'pastChecks' : err.code === 'merge_beside_ops' ? 'besideOps' : null : null;
         if (!asked || !(err instanceof DaemonRefusal)) {
-          // Nothing was merged, so no result will come to be taken for the answer to this request.
-          dispatch({ type: 'mergeAbandoned', sessionId: effect.sessionId });
           throw err;
         }
         dispatch({ type: 'mergeHeld', message: err.message, asked, ...(Object.keys(given).length > 0 ? { given } : {}), sessionId: effect.sessionId });
@@ -1137,11 +1135,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       }
       if (merged.outcome === 'nothing') {
         dispatch({ type: 'notice', message: merged.message });
-        return;
       }
-      // A merge that landed is told once, by the daemon's notice of it, which every surface draws; the reply's words are for a failure.
-      const { ok, message } = mergeOutcome(merged, effect.branch, effect.group === true, effect.repaired ?? []);
-      if (!ok) dispatch({ type: 'failed', message });
       return;
     }
 

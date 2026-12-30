@@ -1358,7 +1358,8 @@ protocol (`composeContinuationPrompt`), not the original prompt; how the task
 ends is the runner's instructions, applied again on the resumed session.
 In an isolated run its task workspace starts at the integration tips and
 restores the previous attempt's unlanded work, including uncommitted edits
-saved on `ordewell-preserved/` branches before the kept worktrees go. A conflict
+saved on `ordewell-preserved/` branches before the kept worktrees go; each of
+those is deleted once the task has landed all that is on it. A conflict
 in any repo restores none of it: the agent gets the integration tips and the
 exact preserved branches and inspection commands. A shared run's edits remain
 in its checkout. The continuation message states which happened, so the

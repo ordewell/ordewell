@@ -20,7 +20,7 @@ interface HandoffCardProps {
   landed: readonly IsolationLandedTask[];
   /** An Act supervisor looks at this run when it wakes and may merge it; the actions stay the user's too. */
   deferredTo?: 'supervisor';
-  /** The result of the last Merge all, so a blocked or part-landed group is visible. */
+  /** The result of the last Merge all, for a surface with no conversation beside the card: a conversation has its own line of it. */
   mergeResult?: IsolationMergeResult | null;
   /**
    * Set while the run is still going and tasks wait at a merge gate

@@ -10,6 +10,7 @@ import type { LiveAttempt } from '../Attempts';
 import { ExecutionCommands, mergeStopped, type ApprovalReads, type ExecutionCommand, type ExecutionCommandsDeps, type ExecutionHost, type RunReads } from '../ExecutionCommands';
 import type { StartWait } from '../readiness';
 import type { RunControls } from '../SessionSaves';
+import { mergeWording } from '../mergeResultNotice';
 import { PlanStore } from '../PlanStore';
 import { ApprovalRecord } from '../ApprovalRecord';
 import { rootAuthority } from '../Mandate';
@@ -1097,13 +1098,15 @@ describe('the command seam: merge_all', () => {
   it.each<[string, Parameters<typeof mergeStopped>[0], string]>([
     ['a conflict', { outcome: 'conflict', repo: 'web', files: ['a.ts'], landed: ['api'] }, 'it conflicts in web: a.ts. api was merged already and stays merged.'],
     ['a failure', { outcome: 'failed', repo: 'web', landed: ['api', 'docs'] }, 'it failed in web. api, docs were merged already and stay merged.'],
-  ])('tells the supervisor and the timeline what merged before %s', async (_why, stopped, detail) => {
+  ])('tells the supervisor what merged before %s, and the timeline in words for its reader', async (_why, stopped, detail) => {
     const env = await landed(stopped);
 
     const result = await env.run({ command: 'merge_all' }, { kind: 'supervisor', level: 'act' });
 
     expect(result).toEqual({ ok: false, outcome: 'refused', message: `Merge all stopped: ${detail} Tell the user, who resolves it.` });
-    expect(env.timeline().at(-1)!.text).toContain(result.message);
+    const line = env.timeline().at(-1)!.text;
+    expect(line).toMatch(/^The supervisor asked to merge all\. .*api.* merged already and stay/);
+    expect(line).not.toMatch(/the user/i);
     expect(env.session.mergeGate('o2')).toEqual(['t1']);
   });
 
@@ -1126,7 +1129,7 @@ describe('the command seam: merge_all', () => {
     const result = await env.run({ command: 'merge_all' }, { kind: 'user' });
 
     expect(result).toEqual({
-      ok: false, outcome: 'refused', message: 'Merge all stopped: it failed in web. api was merged already and stays merged.',
+      ok: false, outcome: 'refused', message: expect.stringMatching(/^Could not merge .* in web: .*api was merged already and stays merged\./),
       payload: { kind: 'merge', result: stopped },
     });
     expect(env.timeline().at(-1)!.text).toContain(result.message);
@@ -1314,7 +1317,7 @@ describe('the command seam\'s extension points', () => {
     const orchestrator: RunReads = {
       isScheduling: false, startsHeld: false, hasLiveWork: true, runHeld: false, scheduledRun: false, startsPending: false, loopCarried: false, awaitsResume: false, advancesOnItsOwn: false,
       repairWait: () => null, loopRunsOn: () => false, startWaits: () => [], revertScope: () => ({ taskIds: [] }),
-      admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, startsChildPlan: () => false, gatesMergeByThemselves: false, holdStopped: vi.fn(), startQueued: () => false, holdReason: () => null, oweContinues: vi.fn(), dropContinues: vi.fn(), slotFree: () => true, startedByRun: () => [], holdGuarded: vi.fn(), takeRunRefusal: () => null,
+      admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, startsChildPlan: () => false, gatesMergeByThemselves: false, holdStopped: vi.fn(), startQueued: () => false, holdReason: () => null, oweContinues: vi.fn(), dropContinues: vi.fn(), slotFree: () => true, startedByRun: () => [], holdGuarded: vi.fn(), takeRunRefusal: () => null, mergeWords: () => mergeWording('ordewell/r1/integration', false, []),
       ...over.orchestrator,
     };
     const controls: RunControls = {

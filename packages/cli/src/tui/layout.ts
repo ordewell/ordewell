@@ -1913,7 +1913,7 @@ function taskLines(state: PlanInputs, planRow: TaskPlanRow, index: number, cols:
     }
     if (skills) lines.push(style.grey(truncate(`${bodyPad}skills: ${skills}`, cols)));
     if (effort || mode) lines.push(style.grey(truncate(`${bodyPad}${[effort, mode].filter(Boolean).join(' · ')}`, cols)));
-    lines.push(style.grey(`${bodyPad}${taskStatusLabel(taskStatusKind(task))}`));
+    lines.push(style.grey(`${bodyPad}${row.interrupted ? 'Interrupted' : taskStatusLabel(taskStatusKind(task))}`));
     if (task.isolation && task.isolation.state !== 'none' && task.isolation.branch) {
       lines.push(...taskText('Branch', task.isolation.branch, cols, bodyPad));
       if (row.repos.length > 0) lines.push(...taskText('Repos', row.repos.join(', '), cols, bodyPad));
