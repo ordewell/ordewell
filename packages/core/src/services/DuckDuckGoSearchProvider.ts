@@ -1,5 +1,6 @@
 import type { ISearchProvider, SearchHit, SearchOutcome, SearchTransport } from '../interfaces/ISearchProvider';
 import { decodeEntities } from '../utils/htmlEntities';
+import { withoutTextTags } from '../utils/inlineTags';
 
 /**
  * DuckDuckGo's lite endpoint: no API key, no account, and stable enough for
@@ -36,7 +37,7 @@ export function looksLikeChallenge(html: string): boolean {
 }
 
 function plainText(html: string): string {
-  return decodeEntities(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+  return decodeEntities(withoutTextTags(html).replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
 /** Attributes of one start tag, in either quote style (or none) and any order. */

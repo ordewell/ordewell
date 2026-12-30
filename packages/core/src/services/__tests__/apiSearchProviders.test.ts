@@ -260,6 +260,13 @@ describe('BraveSearch', () => {
     });
   });
 
+  it('adds no space where a snippet marks part of a word or a command', async () => {
+    const marked = { type: 'search', web: { results: [{ title: 'git <code>clone</code>', url: 'https://git-scm.com/docs/git-clone', description: 'Use <code>--template=</code><var>dir</var> with <span class="hl">Node</span>.js, <kbd>Ctrl</kbd><kbd>K</kbd>.' }] } };
+    const outcome = await new BraveSearch({ apiKey: 'BSA-test', fetch: vi.fn().mockResolvedValue(json(marked)) }).search('git', unusedGet);
+
+    expect(outcome).toEqual({ kind: 'hits', hits: [{ title: 'git clone', url: 'https://git-scm.com/docs/git-clone', snippet: 'Use --template=dir with Node.js, Ctrl K.' }] });
+  });
+
   it('never cuts a long snippet inside a character past U+FFFF, which a model request cannot carry', async () => {
     const long = { type: 'search', web: { results: [{ title: 'Emoji', url: 'https://emoji.example/', description: '😀'.repeat(200) }] } };
     const outcome = await new BraveSearch({ apiKey: 'BSA-test', fetch: vi.fn().mockResolvedValue(json(long)) }).search('emoji', unusedGet);

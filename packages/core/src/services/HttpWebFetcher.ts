@@ -14,6 +14,7 @@ import { GITHUB_API_ORIGIN, withoutApiLinks } from './gitHubJson';
 import { WebResponseCache } from './WebResponseCache';
 import type { DecideOptions, DecisionRecord, WebRead, WebReadDecision, WebReadPolicy } from './webReadPolicy';
 import { decodeEntities } from '../utils/htmlEntities';
+import { withoutTextTags } from '../utils/inlineTags';
 import { textHead } from '../utils/textCut';
 
 /**
@@ -155,7 +156,7 @@ function replaceTags(html: string, by: '' | ' '): string {
 }
 
 function proseText(html: string): string {
-  const lines = html
+  const lines = withoutTextTags(html)
     .replace(/<\/(p|div|li|h[1-6]|tr|section|article)>/gi, '\n')
     .replace(/<br\s*\/?>/gi, '\n');
   return decodeEntities(replaceTags(lines, ' '))
