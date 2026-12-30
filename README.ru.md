@@ -45,7 +45,7 @@
 | Настольное приложение | [Скачать для macOS, Windows или Linux](https://ordewell.ai/download) |
 | Терминал | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS и Linux, для Windows [используйте npm](#установка-в-терминале)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
-| Nix / NixOS | `nix profile install github:ordewell/ordewell` — [настольное приложение и CLI](#nix-и-nixos) |
+| Nix | `nix profile install github:ordewell/ordewell` ([терминальное приложение, Linux](#nix)) |
 | iPhone | [App Store](https://apps.apple.com/app/id6852482132): следите за агентами на своём компьютере и управляйте ими |
 
 **Для работы нужен** установленный агент, например Claude Code или Codex, с активным
@@ -147,58 +147,20 @@ npm install -g ordewell
 Терминальный интерфейс работает в самой Windows. Для поддержки мыши и вставки нужен
 Node.js 22.17 или новее. См. [особенности платформ](https://ordewell.ai/docs#platforms).
 
-### Nix и NixOS
+### Nix
 
-В репозитории есть `flake.nix`, который собирает настольное приложение
-(Electron) и терминальное приложение (CLI и TUI) из исходников для
-`x86_64-linux` и `aarch64-linux`.
+Флейк собирает терминальное приложение из исходников на Linux:
 
 ```bash
-# Установить настольное приложение (пакет по умолчанию)
-nix profile install github:ordewell/ordewell
-# или из локальной копии репозитория:
-nix profile install .#ordewell-desktop
-
-# Установить CLI/TUI:
-nix profile install github:ordewell/ordewell#ordewell
-
-# Запустить настольное приложение или CLI без установки:
-nix run github:ordewell/ordewell
-nix run github:ordewell/ordewell#ordewell -- demo
+nix run github:ordewell/ordewell -- demo       # попробовать
+nix profile install github:ordewell/ordewell   # установить
 ```
 
-Чтобы добавить Ordewell в конфигурацию NixOS, подключите этот репозиторий как
-flake-вход и добавьте пакет в `environment.systemPackages`:
-
-```nix
-{
-  inputs.ordewell.url = "github:ordewell/ordewell";
-
-  outputs = { self, nixpkgs, ordewell, ... }:
-    let system = "x86_64-linux"; # или aarch64-linux
-    in {
-      nixosConfigurations.your-host = nixpkgs.lib.nixosSystem {
-        inherit system;
-        modules = [
-          ({ pkgs, ... }: {
-            environment.systemPackages = [
-              ordewell.packages.${system}.default # настольное приложение
-              # или ordewell.packages.${system}.ordewell для CLI/TUI
-            ];
-          })
-        ];
-      };
-    };
-}
-```
-
-Настольный пакет использует Electron из nixpkgs и включает локальный демон,
-пакет CLI включает Node.js 22. Оба добавляют `bubblewrap` (`bwrap`) в `PATH`
-для песочницы read-only задач. `ordewell update` не может заменить копию,
-управляемую Nix, в store только для чтения: обновляйте через
-`nix profile upgrade` или обновляя flake-вход и пересобирая конфигурацию.
-На Wayland запуск настольного приложения с `NIXOS_OZONE_WL=1` включает
-нативный backend Wayland.
+На NixOS добавьте `github:ordewell/ordewell` как flake-вход и поместите
+`ordewell.packages.${system}.default` в `environment.systemPackages`.
+Это следует за `main`, а не за последним релизом.
+Обновляйте через `nix profile upgrade ordewell` или `nix flake update ordewell`,
+а не через `ordewell update`.
 
 ### VS Code
 

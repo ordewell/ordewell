@@ -623,6 +623,8 @@ describe('a path outside the workspaces that only some checks read', () => {
     ['scripts/test-temp.mjs', ALL, WINDOWS_ALL, ['bench', 'desktop', 'engine', 'harness', 'merge', 'planner', 'sandbox', 'suites', 'windows']],
     ['scripts/test-temp.test.mjs', {}, {}, ['bench', 'harness']],
     ['.gitattributes', {}, WINDOWS_ALL, ['harness', 'windows']],
+    ['flake.nix', {}, {}, []],
+    ['flake.lock', {}, {}, []],
     ['bench/README.md', {}, {}, []],
     ['bench/scale/README.md', {}, {}, []],
     ['bench/live/.gitignore', {}, {}, []],
