@@ -1,4 +1,5 @@
 import type { SlashCommandSpec } from '../shared/slashCommands';
+import type { TaskSends } from '../host/taskSends';
 import type { FilePort } from './fileDraft';
 import type { SentFiles } from './sentFiles';
 import type { SkillEntry } from './slashSuggestions';
@@ -31,6 +32,12 @@ export interface TouchSurface {
   answerInChild?: (command: string) => string;
   /** The composer's words, where leaving the screen ends the page they are typed in. */
   draft?: KeptDraft;
+  /** What a task was sent and is not known to have got, where the page may end before its answer. */
+  sends?: TaskSends;
+  /** What is typed and sent to the questions of the session's own plan, there too. */
+  answers?: KeptDraft;
+  /** The session is only drawn as it was last known. */
+  behind?: boolean;
   /** Photos and PDFs for the composer, where the surface picks and holds them itself. */
   files?: FilePort;
   /** What opens the files of messages already sent. */

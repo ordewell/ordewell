@@ -1,14 +1,16 @@
 import type { HeldFile } from '../chat/fileDraft';
 import type { KeptDraft } from '../chat/touch';
+import { TaskSends, type TaskSent } from '../host/taskSends';
 import type { KeptSends, SentWords } from './sending';
 
-/** Where words are written in a session: the main planner's chat, a new session's goal, the notes on Needs you and the answers to subplanners' questions, a subplanner's chat, or a task's. */
+/** Where words are written in a session: the main planner's chat, a new session's goal, the notes on Needs you, the answers to subplanners' questions and to the plan's own, a subplanner's chat, or a task's. */
 export const CHAT = 'chat';
 export const GOAL = 'goal';
 /** The id a goal was last sent under, while it may stand: a later screen has an id of its own, and could start it twice. */
 export const GOAL_SENT = 'goal/sent';
 export const NEEDS = 'needs';
 export const ANSWERS = 'answers';
+export const PLAN_ANSWERS = 'answers/plan';
 export const childChat = (childId: string): string => `child/${childId}`;
 export const taskChat = (childId: string | undefined, taskId: string): string => `task/${childId ?? ''}/${taskId}`;
 
@@ -48,6 +50,21 @@ export class PhoneDrafts {
       read: () => JSON.parse(this.held.get(SENDING + where) ?? '[]') as SentWords[],
       write: (sends) => this.write(SENDING + where, sends.length === 0 ? '' : JSON.stringify(sends)),
     };
+  }
+
+  private readonly toTasks = new Map<string, TaskSends>();
+
+  /** As {@link sending}, of what was sent to a task: one for the page, whoever draws the task. */
+  sendsTo(where: string): TaskSends {
+    let sends = this.toTasks.get(where);
+    if (!sends) {
+      sends = new TaskSends({
+        read: () => JSON.parse(this.held.get(SENDING + where) ?? '[]') as TaskSent[],
+        write: (sent) => this.write(SENDING + where, sent.length === 0 ? '' : JSON.stringify(sent)),
+      });
+      this.toTasks.set(where, sends);
+    }
+    return sends;
   }
 
   private write(where: string, text: string): void {

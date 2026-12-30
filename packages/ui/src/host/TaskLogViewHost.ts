@@ -3,7 +3,7 @@ import type {
 } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
 import {
-  accountLimitsOf, assignedRunnerOf, EMPTY_TASK_LOG_FOLLOW, followTaskLog, lastServedModel, taskActionCommand, taskLogHeaderView,
+  accountLimitsOf, assignedRunnerOf, EMPTY_TASK_LOG_FOLLOW, followTaskLog, glued, lastServedModel, taskActionCommand, taskLogHeaderView,
   type TaskLogFollow,
 } from '@ordewell/core/plan-utils';
 import { diffConversation } from '../shared/conversationPatch';
@@ -11,6 +11,8 @@ import type { KeptDraft } from '../chat/touch';
 import type { ReadingBack } from '../shared/readingBack';
 import type { HostToTaskLog, TaskLogRefund, TaskLogStatus, TaskLogToHost } from '../shared/taskLogProtocol';
 import { taskMessageCommand } from './taskMessages';
+import { arrived, placeOf, type SaidIn, type TaskSends, type TaskSent } from './taskSends';
+import { timesSaid } from '../shared/timesSaid';
 
 /** The plan fields a log's header and limits read, which a plan task and a run view's task both carry. */
 export interface TaskLogTask {
@@ -44,6 +46,8 @@ export interface TaskLogSubject {
   approvals: number;
   /** A conflict repair of it starts by itself once this clears (ADR-0015). */
   repairWaits?: RepairWait;
+  /** It is only as it was last known, until the session is read again. */
+  behind?: boolean;
 }
 
 /** Which attempts have a saved log, and the stream position the listing was read at. */
@@ -139,6 +143,8 @@ export class TaskLogViewHost {
   private readonly listeners = new Set<(message: HostToTaskLog) => void>();
   private saved: unknown;
   private kept: KeptDraft | undefined;
+  private sends: TaskSends | undefined;
+  private looking = false;
   private paging: 'idle' | 'loading' | 'failed' = 'idle';
   /** The attempt older pages were read of. */
   private pagedBack: number | undefined;
@@ -159,6 +165,8 @@ export class TaskLogViewHost {
   getState(): unknown { return this.saved; }
   setState(state: unknown): void { this.saved = state; }
   keepIn(draft: KeptDraft): void { this.kept = draft; }
+  /** Where a message is kept until it is known to have arrived. */
+  keepSent(sends: TaskSends): void { this.sends = sends; }
 
   /**
    * A session event, with the stamp its frame carried. Only this task's log
@@ -183,6 +191,7 @@ export class TaskLogViewHost {
   refresh(): void {
     this.pushStatus();
     this.pushAccountLimits();
+    void this.giveBackSent();
   }
 
   /** The session is followed again, its daemon back: a log whose read failed meanwhile is read now. */
@@ -190,6 +199,7 @@ export class TaskLogViewHost {
     const failed = this.failedRead;
     this.failedRead = undefined;
     failed?.();
+    void this.giveBackSent();
     if (this.paging !== 'failed') return;
     this.paging = 'idle';
     this.pushStatus();
@@ -229,6 +239,7 @@ export class TaskLogViewHost {
         // A reloaded view holds nothing, so it is sent them whatever was sent before.
         this.lastLimits = NO_LIMITS;
         this.pushAccountLimits();
+        void this.giveBackSent();
         return;
       case 'loadEarlier':
         void this.readOlder();
@@ -242,11 +253,11 @@ export class TaskLogViewHost {
       case 'sendTaskMessage':
         if (msg.attachments?.length) {
           const { text, attachments } = msg;
-          this.control(() => {
+          this.deliver(text, () => {
             if (!this.port.messageWithFiles) throw new Error('This window cannot send files to a task.');
             return this.port.messageWithFiles(text, attachments);
-          }, { draft: text, attachments });
-        } else this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { draft: msg.text });
+          }, { files: attachments });
+        } else this.deliver(msg.text, () => this.port.execute(taskMessageCommand(this.taskId, msg)));
         return;
       case 'removeAttachments':
         this.control(async () => { if (await this.port.removeAttachments?.()) this.emit({ type: 'attachmentsRemoved' }); });
@@ -255,7 +266,7 @@ export class TaskLogViewHost {
         this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { takeBack: msg.id, ...(msg.filled ? { filled: msg.filled } : {}) });
         return;
       case 'sendTaskMessageNow':
-        this.control(() => this.port.execute(taskMessageCommand(this.taskId, msg)), { draft: msg.text });
+        this.deliver(msg.text, () => this.port.execute(taskMessageCommand(this.taskId, msg)));
         return;
       case 'sendQueuedTaskMessageNow':
       case 'interruptTask':
@@ -271,7 +282,7 @@ export class TaskLogViewHost {
       case 'continueTask':
         // The continue is a new attempt: show it, even from an earlier one.
         this.follow = { ...this.follow, followLatest: true };
-        this.control(() => this.port.execute({ command: 'retry_task', task: this.taskId, from: 'session', message: msg.text }), { draft: msg.text });
+        this.deliver(msg.text, () => this.port.execute({ command: 'retry_task', task: this.taskId, from: 'session', message: msg.text }), { continues: true });
         return;
       // The card settles when the task log reports the answer.
       case 'answerApproval':
@@ -446,12 +457,77 @@ export class TaskLogViewHost {
   }
 
   /** A refusal is the seam's answer, shown in the log rather than swallowed by an unhandled rejection. */
-  private control(run: () => unknown, refund: TaskLogRefund = {}): void {
+  private control(run: () => unknown, refund: TaskLogRefund = {}, done?: () => void): void {
     try {
-      Promise.resolve(run()).catch((error: unknown) => this.showError(error, refund));
+      Promise.resolve(run()).catch((error: unknown) => this.showError(error, refund)).finally(done);
     } catch (error) {
       this.showError(error, refund);
+      done?.();
     }
+  }
+
+  /** The person's words to the task: a refusal gives them back, and so does the next page if this one ends before the answer. */
+  private deliver(text: string, run: () => unknown, { files, continues }: { files?: Attachment[]; continues?: true } = {}): void {
+    const { view, attempt, attempts } = this.follow;
+    const latest = attempts.at(-1) ?? 0;
+    // Files alone leave no words in the log to know them by.
+    const done = text.trim() === '' ? undefined : this.sends?.start({
+      text, ...(files ? { files } : {}), attempt: latest,
+      ...(attempt === latest ? { next: view.nextId, ahead: timesSaid(view.queued.flatMap((m) => (m.from ? [] : [m.text])), text) } : { next: 1, ahead: 0 }),
+      ...(continues ? { continues } : {}),
+    });
+    this.control(run, { draft: text, ...(files ? { attachments: files } : {}) }, done);
+  }
+
+  /**
+   * Puts back in the box what a page before this one sent and the task does
+   * not have. Its log is asked anew, back to where it stood when they left.
+   */
+  private async giveBackSent(): Promise<void> {
+    const { sends } = this;
+    if (!sends || sends.before.length === 0 || this.looking || !this.ready || this.port.subject().behind) return;
+    const asked = sends.before;
+    // Taken, a continue has its attempt before that has a log: only a task that can still be continued did not get it.
+    const { continuable, resumable } = this.status().header;
+    const waits = (attempts: readonly number[]) => asked.filter((sent) => sent.continues && !continuable && !resumable && (attempts.at(-1) ?? 0) <= sent.attempt);
+    if (waits(this.follow.attempts).length === asked.length) return;
+    this.looking = true;
+    try {
+      const { attempts } = await this.port.attempts();
+      const logs = await this.saidSince(attempts, asked);
+      // The view went meanwhile: they are still kept for the next one.
+      if (!this.ready || this.sends !== sends) return;
+      const waiting = waits(attempts);
+      const known = asked.filter((sent) => arrived(sent, logs) || !waiting.includes(sent));
+      const lost = known.filter((sent) => !arrived(sent, logs));
+      const files = lost.flatMap((sent) => sent.files ?? []);
+      if (lost.length > 0) this.emit({ type: 'giveBack', draft: glued(lost.map(({ text }) => text)), ...(files.length > 0 ? { attachments: files } : {}) });
+      if (known.length > 0) sends.settle(known);
+    } catch {
+      // Still kept: asked again with the next connection, or by the next page.
+    } finally {
+      this.looking = false;
+    }
+  }
+
+  /** What the log shows since the oldest of `sends`, no further back than it takes to find them all. */
+  private async saidSince(attempts: readonly number[], sends: readonly TaskSent[]): Promise<SaidIn[]> {
+    const logs: SaidIn[] = [];
+    const first = Math.min(...sends.map((sent) => sent.attempt));
+    for (const attempt of attempts.filter((one) => one >= first).reverse()) {
+      const read = await this.port.readAttempt(attempt, { blocks: '1' });
+      const { view, earlier } = followTaskLog(EMPTY_TASK_LOG_FOLLOW, { type: 'loaded', attempt, events: read.events, ...(read.tail ? { tail: read.tail } : {}) });
+      const log = { attempt, blocks: view.blocks, queued: view.queued };
+      logs.push(log);
+      const from = Math.min(...sends.map((sent) => (sent.attempt < attempt ? 1 : sent.attempt === attempt ? sent.next : Infinity)));
+      for (let before = earlier; before !== undefined && placeOf(before) > from && !sends.every((sent) => arrived(sent, logs));) {
+        const { page } = await this.port.readAttempt(attempt, { blocks: '1', before });
+        if (!page) throw new Error('The log cannot be read further back.');
+        log.blocks = [...page.blocks, ...log.blocks];
+        before = page.earlier;
+      }
+    }
+    return logs;
   }
 
   private showError(err: unknown, { draft, attachments, takeBack, filled }: TaskLogRefund = {}): void {

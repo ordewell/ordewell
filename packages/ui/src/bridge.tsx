@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import type { HostToWebview, WebviewToHost } from './shared/protocol';
 import type { HostToTaskLog, TaskLogToHost } from './shared/taskLogProtocol';
 import type { KeptDraft } from './chat/touch';
+import type { TaskSends } from './host/taskSends';
 
 /**
  * How a surface talks to the host that draws it: the VS Code webview over
@@ -22,6 +23,8 @@ export type ChatBridge = HostBridge<WebviewToHost, HostToWebview>;
 export interface TaskLogBridge extends HostBridge<TaskLogToHost, HostToTaskLog> {
   /** Where refused words go while no view is there to take them back. */
   keepIn?(draft: KeptDraft): void;
+  /** Where a message stays until it is known to have arrived. */
+  keepSent?(sends: TaskSends): void;
 }
 
 /**

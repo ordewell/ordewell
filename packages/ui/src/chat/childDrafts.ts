@@ -200,6 +200,8 @@ interface KeptAnswer {
   draft: AnswerDraft;
   /** The answers to this question the host has not taken, oldest first. */
   deliveries: readonly Delivery[];
+  /** The draft is an answer a page before this one sent, and nobody knows yet whether it arrived. */
+  sent?: true;
 }
 
 type Answers = Readonly<Record<string, KeptAnswer>>;
@@ -235,6 +237,7 @@ const typedAfter = (kept: KeptAnswer, field: Field): boolean => {
 };
 
 function listed(kept: KeptAnswer): Undelivered | undefined {
+  if (kept.sent) return undefined;
   const { childId, title, taskId, question } = kept;
   const sent = refusedWords(kept);
   const refused = FIELDS.flatMap((field) => { const text = sent[field]; return text ? [{ field, text }] : []; });
@@ -280,9 +283,14 @@ function land(kept: KeptAnswer, id: string): KeptAnswer | undefined {
   return deliveries.length === 0 && blank(draft) ? undefined : { ...kept, draft, deliveries };
 }
 
-/** What is typed into the forms, for a page after this one: what was sent is the host's to say. */
+/** What is typed into the forms, for a page after this one, and the root's answer that is out, which its card has let go of. */
 const formsOf = (answers: Answers): string => {
-  const forms = Object.values(answers).filter(({ draft }) => !blank(draft)).map(({ childId, taskId, question, title, draft }) => ({ childId, taskId, question, title, draft }));
+  const forms = Object.values(answers).flatMap(({ childId, taskId, question, title, draft, sent, deliveries }): Omit<KeptAnswer, 'deliveries'>[] => {
+    const form = { childId, taskId, question, title };
+    if (!blank(draft)) return [{ ...form, draft, ...(sent ? { sent } : {}) }];
+    const out = deliveries.at(-1);
+    return out && isOut(out) && !blank(out.given) ? [{ ...form, draft: out.given, sent: true }] : [];
+  });
   return forms.length === 0 ? '' : JSON.stringify(forms);
 };
 
@@ -304,6 +312,8 @@ export function useChildAnswers(
   bridge: ChatBridge, notify: (notice: ChildNotice) => void, landed?: (about: string) => void,
   /** Where what is typed outlives this page. */
   kept?: KeptDraft,
+  /** The questions the root still asks, as task id and question; undefined until that is known. */
+  asked?: ReadonlySet<string>,
 ): KeptAnswers {
   const [answers, setAnswers] = useState(() => readForms(kept));
   // Written at once, not on render: a result can come before the render of the answer it names, and another result right after it.
@@ -313,6 +323,11 @@ export function useChildAnswers(
     setAnswers(latest.current);
     kept?.write(formsOf(latest.current));
   }, [kept]);
+  // An answer whose question is no longer asked arrived, or came too late: it is no later question's.
+  useEffect(() => {
+    const over = Object.keys(latest.current).filter((key) => { const { sent, taskId, question } = latest.current[key]; return sent && asked && !asked.has(JSON.stringify([taskId, question])); });
+    if (over.length > 0) change((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !over.includes(key))));
+  }, [asked, answers, change]);
   // Prefixed per page, as an escalation's request is: a result on its way to the old page must not match a new count.
   const page = useRef(Math.random().toString(36).slice(2));
   const nextAnswer = useRef(0);
@@ -357,7 +372,8 @@ export function useChildAnswers(
     of: ({ sessionId: childId, title }) => ({
       out: (taskId) => Object.values(answers).some((kept) => kept.childId === childId && kept.taskId === taskId && kept.deliveries.some(isOut)),
       refusal: (taskId, question) => { const kept = answers[answerKey(childId, taskId, question)]; return kept && refusals(kept).at(-1)?.error; },
-      draft: (taskId, question) => answers[answerKey(childId, taskId, question)]?.draft ?? EMPTY_ANSWER_DRAFT,
+      // Until the question is known to be asked still, its answer may have arrived.
+      draft: (taskId, question) => { const kept = answers[answerKey(childId, taskId, question)]; return kept && (asked || !kept.sent) ? kept.draft : EMPTY_ANSWER_DRAFT; },
       edit: (taskId, question, draft) => change((current) => {
         const key = answerKey(childId, taskId, question);
         const kept = current[key] ?? { childId, taskId, question, title, draft: EMPTY_ANSWER_DRAFT, deliveries: [] };
@@ -366,7 +382,7 @@ export function useChildAnswers(
         const deliveries = kept.deliveries.map((delivery) => (isOut(delivery)
           ? delivery
           : { ...delivery, sent: Object.fromEntries(Object.entries(delivery.sent).filter(([field]) => !cleared(field as Field))) }));
-        return { ...current, [key]: { ...kept, title, draft, deliveries } };
+        return { ...current, [key]: { ...kept, title, draft, deliveries, sent: undefined } };
       }),
       give: (taskId, { question, answer, words, raiseTokens }) => {
         const key = answerKey(childId, taskId, question);
