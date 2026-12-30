@@ -1342,7 +1342,10 @@ where not (ADR-0055 D17).
 It is verified and landed like any attempt, is not offered on conflicts, and
 leaves dependents alone, as retry does. It starts once the runner of the
 attempt it continues has wound down (ADR-0018, L1), so a session never runs in
-two processes and its count starts from what that runner last reported. It never crosses runners: a saved
+two processes and its count starts from what that runner last reported. A runner
+that cannot take the session up (it no longer has it, or ties it to another
+folder) has the task started afresh in the same attempt, on the files it had
+written, with what the continue asked, and the user is told in one line. It never crosses runners: a saved
 session records the runner that owns it (`Task.runnerSessionOwner`, else the
 runner of the last attempt, via `sessionOwner`; a session saved with neither is
 given the task's runner as the plan loads, before a move can lose it), and
@@ -1369,15 +1372,16 @@ runners.
 
 **Resume run** (`resume_run`, `plans.resumeRun`, `resumePlan`; ADR-0081) — the
 user's one act for a session a host that came back restored: each owed
-landing lands with no model turn, the rest starts as Execute starts it, and
-each task the restart cut with a saved session, or a child plan, is a
-*Continue* in it, told Ordewell restarted. A script or ops task the restart cut
+landing lands with no model turn, each task the restart cut with a saved
+session, or a child plan, is a *Continue* in it, told Ordewell restarted, and
+the rest starts after those as Execute starts it. A cut task past the limit of
+tasks at once goes on by itself as the next place frees. A script or ops task the restart cut
 is never run again here: it is listed, with its reason, for the user to retry or
 mark complete. So is a task that waited on the user, and one they had stopped.
 A quit is a restart like a crash: the host leaves each session as it stands
 (`Session.leaveAsItStands`) before it stops what runs.
-Its answer (`ResumeRunResult`) names what was landed, continued, started and
-left. Loading the session does none of it, and a run under way starts nothing
+Its answer (`ResumeRunResult`) names what was landed, continued, queued for a
+place, started and left. Loading the session does none of it, and a run under way starts nothing
 more, so asking twice does nothing twice. The terminal's words for it are
 `/resume-run` and `ordewell resume-run [session]`; `/resume` stays the alias of
 `/sessions`.

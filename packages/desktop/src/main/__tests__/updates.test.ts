@@ -280,6 +280,30 @@ describe('UpdateService: Check for updates…', () => {
     expect(updates.state().latest).toBeUndefined();
   });
 
+  it('on a download build with no network says it got no answer, not that this is the latest, for as long as it has asked nothing since', async () => {
+    remember({ lastCheckAt: at(NOW - 2 * DAY) });
+    let asked = 0;
+    const offline: PingFetch = async () => {
+      asked += 1;
+      throw new TypeError('fetch failed');
+    };
+    const updates = service({ fetch: offline });
+    updates.start();
+    const failed = { kind: 'failed', message: expect.stringContaining('got no answer') };
+    await expect(updates.check()).resolves.toEqual(failed);
+    await expect(updates.check()).resolves.toEqual(failed);
+    // The next start of the app, still within the day.
+    const next = service({ fetch: offline });
+    next.start();
+    await expect(next.check()).resolves.toEqual(failed);
+    expect(asked).toBe(1);
+
+    remember({ ...JSON.parse(readFileSync(stateFile(), 'utf8')), lastCheckAt: at(NOW - 2 * DAY) });
+    const online = service({ fetch: server(null) });
+    online.start();
+    await expect(online.check()).resolves.toEqual({ kind: 'up-to-date' });
+  });
+
   it('on a download build with the toggle off asks nothing and says why', async () => {
     const fetch = server('1.4.0');
     const updates = service({ fetch, enabled: false });

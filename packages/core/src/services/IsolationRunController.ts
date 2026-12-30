@@ -198,6 +198,8 @@ export interface IsolationRunControllerDeps {
    * the user mid-attempt.
    */
   liveTasks: () => ReadonlySet<string>;
+  /** Whether a Continue could take the task up in its saved session (ADR-0018 K1). */
+  continuable?: (taskId: string) => boolean;
   /** What a task depends on now, directly or not, read as it lands: the plan may let go of that later, and a revert may not (ADR-0054). */
   landedOn: (taskId: string) => readonly string[];
   /**
@@ -351,6 +353,14 @@ export class IsolationRunController {
   private readonly stateRoot: string | undefined;
   private readonly listener: IsolationRunListener;
   private readonly liveTasks: () => ReadonlySet<string>;
+  private readonly continuable: (taskId: string) => boolean;
+  /**
+   * The tasks an adopted run was left with at work whose saved session a
+   * Continue could take up, until the prune has kept their records: that
+   * session may be tied to its folder, which is named after the run. Not one
+   * that landed: the ledger speaks for it, and its run may be spent.
+   */
+  private interrupted: ReadonlySet<string> = new Set();
   private readonly landedOn: IsolationRunControllerDeps['landedOn'];
   private readonly sessionId: () => string;
   private readonly actsForUser: () => boolean;
@@ -423,6 +433,7 @@ export class IsolationRunController {
     this.stateRoot = deps.stateRoot;
     this.listener = deps.listener;
     this.liveTasks = deps.liveTasks;
+    this.continuable = deps.continuable ?? (() => false);
     this.landedOn = deps.landedOn;
     this.sessionId = deps.sessionId ?? (() => '');
     this.actsForUser = deps.actsForUser ?? (() => false);
@@ -717,13 +728,16 @@ export class IsolationRunController {
     this.merged = this.run ? null : mergedRun ?? null;
     this.sawLandedMerge = false;
     const run = this.run;
+    const interrupted = new Set(Object.values(run?.tasks ?? {})
+      .filter((r) => r.status === 'active' && run?.landings?.[r.taskId] === undefined && this.continuable(r.taskId)).map((r) => r.taskId));
+    this.interrupted = interrupted;
     const recovering = this.recoverGitConfig();
     if (!run) return foreign ? 'changed' : 'unchanged';
     // Ahead of the prune, which commits what a worktree holds.
     if (recovering) await recovering;
     if (this.run !== run) return 'unchanged';
     try {
-      const pruned = await this.isolation.pruneOrphans(run);
+      const pruned = await this.isolation.pruneOrphans(run, interrupted);
       // Never silently: work kept back from the sweep has to be named, or the
       // user has a worktree they do not know about and a task that looks done.
       for (const task of pruned.kept) {
@@ -732,6 +746,8 @@ export class IsolationRunController {
       this.report(pruned);
     } catch (err) {
       this.tell('warn', `Could not prune leftover worktrees: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      if (this.interrupted === interrupted) this.interrupted = new Set();
     }
     if (this.run !== run) return 'unchanged';
     const found = await this.findLanded(run);
@@ -1735,11 +1751,11 @@ export class IsolationRunController {
    * not one that reverted the tasks it had: a retry starts from its tip
    * (ADR-0054). A record that names a child holds a code root, on a path that
    * child's own run is tied to, whether or not a Stop has yet taken it off
-   * `active` (ADR-0055 D17).
+   * `active` (ADR-0055 D17). So does one of a task {@link interrupted}.
    */
   private continuableRun(root: string): IsolationRun | null {
     const run = this.run;
-    return run && run.workspaceRoot === root && (hasReverted(run) || hasLedgeredLanding(run) || Object.values(run.tasks).some((r) => r.status !== 'active' || r.childSession)) ? run : null;
+    return run && run.workspaceRoot === root && (hasReverted(run) || hasLedgeredLanding(run) || Object.values(run.tasks).some((r) => r.status !== 'active' || r.childSession || this.interrupted.has(r.taskId))) ? run : null;
   }
 
   /**
@@ -1782,7 +1798,7 @@ export class IsolationRunController {
     for (const record of Object.values(run.tasks)) {
       if (live.has(record.taskId) || record.childSession || (record.continuationWork?.length ?? 0) > 0) return false;
       if (record.status === 'merged') continue;
-      if (record.status !== 'active') return false;
+      if (record.status !== 'active' || this.interrupted.has(record.taskId)) return false;
       if (await this.isolation.holdsUnlandedWork(run, record).catch(() => true)) return false;
     }
     return true;

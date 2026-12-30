@@ -53,6 +53,7 @@ function resumedWords(result: ResumeRunResult): { title: string; tone: 'info' | 
   const done = [
     result.landed.length > 0 ? `Landed: ${refs(result.landed)}. Their kept work is in, and they did not run again.` : '',
     result.continued.length > 0 ? `Continued in its saved session: ${refs(result.continued)}.` : '',
+    result.queued ? `Continues once a running task ends: ${refs(result.queued)}.` : '',
     result.started.length > 0 ? `Started: ${refs(result.started)}.` : '',
   ].filter((line) => line !== '');
   const left = result.left.map((task) => `${task.ref} ${task.title} (${LEFT_KINDS[task.kind]}): ${task.reason}`);

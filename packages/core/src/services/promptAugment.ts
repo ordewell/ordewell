@@ -194,7 +194,7 @@ export interface ComposeOptions {
   /** An ops task's last attempt, as its output ended (ADR-0020); absent on a first attempt. */
   previousAttempt?: string;
   /** A carry-over: the runner whose usage-limit-paused attempt this one starts from, and what became of that work. */
-  carriedOver?: { from: string; work?: PreviousWork; parked?: string; undeclared?: readonly string[]; stillUndeclared?: readonly string[] };
+  carriedOver?: { from: string; work?: PreviousWork; parked?: string; asked?: string; noFiles?: boolean; undeclared?: readonly string[]; stillUndeclared?: readonly string[] };
   /** The AI check's next round, after its body has landed (ADR-0047). */
   loop?: { round: number; previousHandoff?: StoredHandoff; previousReport?: string };
   /** A change task in an isolated run with work that may land beside it: where that lands and how it is taken in (ADR-0013). */
@@ -379,19 +379,22 @@ export function delegatedWorkNote(title: string, work: PreviousWork | undefined)
  * runner finds files it did not write, and nothing of the reasoning behind
  * them, so it is told where they came from and not to trust them as done. A
  * parked task's fresh session is told the same, after what it waited for
- * (ADR-0074), and so is a retry of work that landed nowhere for writing
+ * (ADR-0074), so is a continue whose session could not be taken up, with what
+ * it asked (ADR-0018 K1), and so is a retry of work that landed nowhere for writing
  * repos its task did not then declare (ADR-0014).
  */
-function renderCarriedOver({ from, work, parked, undeclared, stillUndeclared }: NonNullable<ComposeOptions['carriedOver']>): string {
+function renderCarriedOver({ from, work, parked, asked, noFiles, undeclared, stillUndeclared }: NonNullable<ComposeOptions['carriedOver']>): string {
   const moved = parked
     ? `An earlier attempt of this task on ${from} stopped to wait for other tasks' work, and its session cannot be continued, so this is a fresh one. ${parked}`
+    : asked
+      ? `This task already ran on ${from}, and that session cannot be continued, so this is a fresh one. It was asked to go on with this:\n\n${asked}\n\n`
     : undeclared && stillUndeclared?.length
       // Moved to another runner without its repos widened: that write is still not its to land.
       ? `An earlier attempt of this task on ${from} wrote ${undeclared.join(', ')}, which its repos did not include, so none of its work landed. Its repos still do not include ${stillUndeclared.join(', ')}, and this is a fresh session: undo what that attempt changed in ${stillUndeclared.length === 1 ? 'it' : 'them'}, or none of your work will land either.`
       : undeclared
         ? `An earlier attempt of this task on ${from} wrote ${undeclared.join(', ')}, which its repos did not include then, so none of its work landed. Its repos include ${undeclared.length === 1 ? 'it' : 'them'} now, and this is a fresh session.`
         : `This task was paused on ${from}'s usage limit and moved to you.`;
-  const body = work?.outcome === 'fallback'
+  const body = noFiles ? moved.trimEnd() : work?.outcome === 'fallback'
     ? `${moved} The work its previous attempt on ${from} left could not be applied on top of the integration tip, so your working tree starts fresh at the integration tip. `
       + `${keptWorkLines(work.preserved, "the previous attempt's work")} It may be unfinished.`
     : `${moved} The files in your working tree come from a previous attempt on ${from} and may be unfinished: check what is already there before building on it. That attempt's session is not continued.`;

@@ -565,9 +565,18 @@ describe('handleTui', () => {
         leftDaemon.daemonHasLiveRun.mockImplementation(async () => true);
       });
 
-      it('quits without asking and stops it', async () => {
+      it('asks before a run is stopped with it, and stops both only when told to', async () => {
         await started();
         fakeTerminal.onKey!({ name: 'ctrl-c' });
+        await vi.waitFor(() => expect(frame()).toContain('Quitting stops the run.'));
+        fakeTerminal.onKey!({ name: 'enter' });
+        await vi.waitFor(() => expect(frame()).not.toContain('Quitting stops the run.'));
+        expect(exitSpy).not.toHaveBeenCalled();
+        expect(daemon.stopDaemon).not.toHaveBeenCalled();
+
+        fakeTerminal.onKey!({ name: 'ctrl-c' });
+        await vi.waitFor(() => expect(frame()).toContain('2. Stop the run'));
+        fakeTerminal.onKey!({ name: 'char', char: '2' });
         await exitedZero();
         expect(daemon.stopDaemon).toHaveBeenCalledWith(4000);
         expect(leftDaemon.findLeftDaemon).not.toHaveBeenCalled();

@@ -14,7 +14,7 @@ import {
 import { MCP_SURFACE_SERVER_NAME, ORDEWELL_MCP_SERVER_NAME } from '../mcp';
 import { untrustedProjects } from './codexRepoConfig';
 import { CODEX_ORDEWELL } from './codexOrdewell';
-import { awaitAttach, MCP_ATTACH_TIMEOUT_MS, type AttachState } from './ordewellBinding';
+import { awaitAttach, MCP_ATTACH_TIMEOUT_MS, SessionNotResumable, type AttachState } from './ordewellBinding';
 import { CodexRpc, type RpcMessage, type RpcResponse } from './codexRpc';
 import { settleWithin } from './settleWithin';
 import { PermissionLedger } from './permissionLedger';
@@ -598,9 +598,8 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
    * process died mid-session: `thread/resume` puts the agent back in front of
    * the context it already paid to read. A planner's failed resume is not an
    * error — it falls back to a fresh thread, which is the same degradation
-   * `restoreChat` performs on every surface (T4). A task's is: Continue (K1)
-   * offers the session that did the work, and a fresh thread in its place
-   * would pretend it was resumed.
+   * `restoreChat` performs on every surface (T4). A task's is: a fresh thread
+   * needs the task's own prompt, which its caller starts it with (K1).
    */
   private async openThread(opts: AgentStartOptions): Promise<void> {
     const initialized = await this.rpc.call('initialize', { clientInfo: { name: 'ordewell', title: 'Ordewell', version: '0.1.0' } });
@@ -614,7 +613,7 @@ export class CodexAdapter extends StdioAgentAdapter implements TaskModeAgentAdap
     this.retellsUsage = resumeId !== undefined;
     let opened = await this.requestThread(resumeId);
     if ('reason' in opened && resumeId) {
-      if (opts.kind === 'task') throw new Error(`Codex could not resume thread ${resumeId}: ${opened.reason}`);
+      if (opts.kind === 'task') throw new SessionNotResumable(`Codex could not resume thread ${resumeId}: ${opened.reason}`);
       opened = await this.requestThread();
     }
     if ('reason' in opened) throw new Error(`The Codex app-server could not start a thread: ${opened.reason}`);

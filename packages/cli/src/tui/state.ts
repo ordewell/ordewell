@@ -900,8 +900,12 @@ export interface TuiState {
   daemonPlatform?: string;
   /** This computer and the port of the server the session is on, as `/remote` words them. */
   reachedAs: { platform: string; user: string; hostname: string; port: number };
-  /** This TUI's daemon outlives it, so quitting during a run asks what to do with the run (ADR-0084 M7). */
-  quitAsks: boolean;
+  /**
+   * What quitting during a run asks (ADR-0084 M7): `keep`, whether to leave the
+   * run going, as this TUI's daemon outlives it; `stop`, whether to stop the run,
+   * as its daemon goes with it (Windows). False where the daemon is another machine's.
+   */
+  quitAsks: 'keep' | 'stop' | false;
   /** How the person answered that: the daemon is left running as this TUI exits. */
   keepRunOnExit: boolean;
   /** Cycles while a task is running to animate the plan pane's spinner. */

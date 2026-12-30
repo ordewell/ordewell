@@ -86,11 +86,13 @@ describe('the planner chat composer tip', () => {
     expect(placeholder()).toMatch(/^Tip: Use \//);
   });
 
-  it('shows no reply cue once a plan exists', () => {
+  it('invites a change to the plan once one is drafted, and no longer once it has run', () => {
     merged();
     host.session(turnStarted, askedAQuestion, usage, turnEnded);
     expect(placeholder()).toBe(REPLY);
     send({ type: 'planUpdated', plan: planWithTask });
+    expect(placeholder()).toBe('Change the plan?');
+    send({ type: 'planUpdated', plan: { ...planWithTask, tasks: [{ ...planWithTask.tasks[0], status: 'completed' as const }] } });
     expect(placeholder()).toMatch(/^Tip: Use \//);
   });
 });

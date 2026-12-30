@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { RUNNER_IDS } from '@ordewell/core/plan-utils';
 import { patient } from '@ordewell/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DaemonCallResult, DaemonStatus, OrdewellBridge, RecentWorkspace, TerminalEvent, TerminalOpenResult, TerminalOpenSpec } from '../../../shared/bridge';
+import type { DaemonCallResult, DaemonStatus, OrdewellBridge, RecentWorkspace, TerminalEvent, TerminalOpenResult, TerminalOpenSpec, UpdateCheckOutcome, UpdateState } from '../../../shared/bridge';
 import { Welcome } from '../../Welcome';
 
 vi.mock('../../views/terminal/xterm', async () => (await import('../../test/xtermMock')).fakeXtermModule());
@@ -71,6 +71,7 @@ function installBridge({ recents = [], routes = {}, platform = 'darwin' }: {
       unforgetWorkspace: vi.fn(() => Promise.resolve(recents)),
       rememberRecent: vi.fn(() => Promise.resolve()),
       openDroppedFolder: vi.fn(() => Promise.resolve({ ok: true })),
+      onMenuCommand: vi.fn(() => () => undefined),
       onRecentsChange: vi.fn((cb: () => void) => { recentsListeners.add(cb); return () => { recentsListeners.delete(cb); }; }),
     },
     daemon: {
@@ -131,6 +132,63 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('Welcome: Check for Updates… with no project open', () => {
+  const state = { current: '1.2.0', method: 'download' as const, updater: { phase: 'idle' as const } };
+
+  function withUpdates(outcome: UpdateCheckOutcome, found: Partial<UpdateState> = {}): { choose(command: string): void; update: Record<string, ReturnType<typeof vi.fn>> } {
+    const bridge = installBridge();
+    const chosen = new Set<(command: string) => void>();
+    bridge.app.onMenuCommand = vi.fn((cb: (command: string) => void) => { chosen.add(cb); return () => { chosen.delete(cb); }; });
+    const update = {
+      state: vi.fn(async () => ({ ...state, ...found })),
+      onChange: vi.fn(() => () => undefined),
+      check: vi.fn(async () => outcome),
+      download: vi.fn(async () => undefined),
+    };
+    Object.assign(window.ordewell, { update });
+    return { choose: (command) => act(() => { for (const cb of [...chosen]) cb(command); }), update };
+  }
+
+  it('says so when this is the latest version, as a project window does, and OK puts it away', async () => {
+    const { choose } = withUpdates({ kind: 'up-to-date' });
+    render(<Welcome status={CONNECTED} />);
+    choose('update.check');
+    expect(await screen.findByRole('heading', { name: "You're up to date" })).toBeInTheDocument();
+    expect(await screen.findByText('Ordewell 1.2.0 is the latest version.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: "You're up to date" })).toBeNull());
+  });
+
+  it('offers a newer version it finds, and says when it could not look', async () => {
+    const newer = withUpdates({ kind: 'available', latest: '1.3.0' }, { latest: '1.3.0' });
+    const { unmount } = render(<Welcome status={CONNECTED} />);
+    newer.choose('update.check');
+    expect(await screen.findByRole('heading', { name: 'Ordewell 1.3.0 is available. You have 1.2.0.' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+    unmount();
+
+    const failing = withUpdates({ kind: 'failed', message: 'No answer from the server.' });
+    render(<Welcome status={CONNECTED} />);
+    failing.choose('update.check');
+    expect(await screen.findByText('No answer from the server.')).toBeInTheDocument();
+  });
+
+  it('stays quiet until asked, whatever is known and whatever else the menu runs', async () => {
+    const { choose, update } = withUpdates({ kind: 'up-to-date' }, { latest: '1.3.0' });
+    render(<Welcome status={CONNECTED} />);
+    await screen.findByText('Ordewell 0.4.0');
+    choose('layout.reset');
+    expect(update.check).not.toHaveBeenCalled();
+    expect(screen.queryByText(/is available/)).toBeNull();
+  });
+
+  it('answers at once in a window opened for the question', async () => {
+    withUpdates({ kind: 'up-to-date' });
+    render(<Welcome status={CONNECTED} checkUpdates />);
+    expect(await screen.findByRole('heading', { name: "You're up to date" })).toBeInTheDocument();
+  });
 });
 
 describe('Welcome: the hero and the footer', () => {

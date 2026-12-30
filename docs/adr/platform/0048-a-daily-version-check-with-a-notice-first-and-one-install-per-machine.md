@@ -64,7 +64,8 @@ the update line, and decides only where they appear.
 - **One install per machine.** The state is `version-check.json` in
   `globalDataDir()` (`~/.ordewell/`), next to the global `settings.json`:
   `installId`, `installIdAt`, `noticeShownAt`, `lastCheckAt`, `latest`,
-  `latestAt` and `updateShownAt`. The CLI, the VS Code extension and the
+  `latestAt`, `updateShownAt` and `unanswered`, set while the last ping got no
+  answer. The CLI, the VS Code extension and the
   desktop app read and write the same file. It is written atomically and owner only. A field of the
   wrong type counts as absent, as does a `latest` that is not a version, so a
   file an earlier release wrote loads as it is; an earlier release that
@@ -350,3 +351,4 @@ still running afterwards, and one with the same contract is driven.
 - 2026-11-17 — every answer's version is kept for every copy and never cleared by no news; the hourly timer re-reads it, in the process that showed the notice too.
 - 2026-12-02 — `ordewell demo` starts no version check ([ADR-0079](../surfaces/0079-ordewell-demo-runs-the-real-engine-with-scripted-runners-in-a-throwaway-repository.md)).
 - 2026-12-23: only installs are counted: a source checkout, a development run of the desktop app or the VS Code extension, and CI send nothing.
+- 2026-12-30 — a ping that got no answer is remembered (`unanswered`), so the desktop app's "Check for Updates…" no longer calls the running version the latest with no network. It sends no second ping for it.

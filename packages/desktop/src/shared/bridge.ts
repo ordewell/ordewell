@@ -23,8 +23,9 @@ export interface AppInfo {
  * workspace. `host` is the machine a remote folder is on (ADR-0084 M5): its
  * sessions, files and git come from that machine's daemon. `editor`, for such
  * a window only, is the one that can open its folder, when one here can.
+ * `checkUpdates`: opened by "Check for Updates…", which it then answers.
  */
-export type WindowContext = { kind: 'welcome' } | { kind: 'workspace'; path: string; host?: string; editor?: RemoteEditorName };
+export type WindowContext = { kind: 'welcome'; checkUpdates?: true } | { kind: 'workspace'; path: string; host?: string; editor?: RemoteEditorName };
 
 /** An editor that can open a folder on another machine, over its own Remote-SSH (ADR-0084 M10). */
 export type RemoteEditorName = 'VS Code' | 'Cursor';

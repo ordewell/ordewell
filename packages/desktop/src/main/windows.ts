@@ -64,9 +64,9 @@ export class WindowManager {
 
   constructor(private readonly options: WindowManagerOptions) {}
 
-  openWelcome(): BrowserWindow {
+  openWelcome(options: { checkUpdates?: true } = {}): BrowserWindow {
     if (this.welcome && !this.welcome.isDestroyed()) return this.focus(this.welcome);
-    this.welcome = this.create({ kind: 'welcome' }, 'Ordewell', { width: 1000, height: 720 });
+    this.welcome = this.create({ kind: 'welcome', ...options }, 'Ordewell', { width: 1000, height: 720 });
     this.welcome.on('closed', () => { this.welcome = undefined; });
     return this.welcome;
   }

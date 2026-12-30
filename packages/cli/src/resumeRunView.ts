@@ -22,13 +22,16 @@ export interface ResumeRunCommands {
  * shell reads a word that starts with `#` as a comment.
  */
 export function resumeRunLines(result: ResumeRunResult, commands: ResumeRunCommands): string[] {
-  const { landed, continued, started, left, blocked } = result;
+  const { landed, continued, started, queued = [], left, blocked } = result;
   const lines: string[] = [];
   if (landed.length > 0) {
     lines.push(`Landed the kept work of ${tasks(landed.length)}, without running ${landed.length === 1 ? 'it' : 'them'} again:`, ...list(landed));
   }
   if (continued.length > 0) {
     lines.push(`Continuing ${tasks(continued.length)} in ${continued.length === 1 ? 'its' : 'their'} saved ${continued.length === 1 ? 'session' : 'sessions'}:`, ...list(continued));
+  }
+  if (queued.length > 0) {
+    lines.push(`As many tasks as the limit allows are running. Next, once one ends, ${queued.length === 1 ? 'this one continues' : 'these continue'}:`, ...list(queued));
   }
   if (started.length > 0) {
     lines.push(`Started the run: ${tasks(started.length)} ${started.length === 1 ? 'starts' : 'start'} as ${started.length === 1 ? 'its' : 'their'} dependencies finish:`, ...list(started));

@@ -17,6 +17,9 @@ export interface UpdateServiceDeps {
   now?: () => number;
 }
 
+/** The day's one ping is not sent again for being asked twice (ADR-0048), so this says when it asks next. */
+const NO_ANSWER = 'Ordewell got no answer when it last asked, so it cannot say. It asks once a day. The newest version is always at ordewell.ai/download.';
+
 /** Added to core's notice, which names only the variable: here the person also has a switch to click. */
 const SETTINGS_SWITCH = 'In this app: Settings → Check for new versions.';
 
@@ -145,6 +148,7 @@ export class UpdateService {
     if (this.pinged !== undefined) return { kind: 'available', latest: this.pinged };
     // Core sends nothing for such a copy, so it cannot say this one is the latest.
     const sends = this.deps.ping !== false && !inCi(this.deps.env ?? process.env);
+    if (sends && this.check_?.unanswered()) return { kind: 'failed', message: NO_ANSWER };
     return sends ? { kind: 'up-to-date' } : { kind: 'off', reason: 'not-sent' };
   }
 

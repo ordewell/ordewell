@@ -9,6 +9,7 @@ import { OPENCODE_ORDEWELL, OPENCODE_PLANNER_PERMISSION, OPENCODE_SEARCH_OFF } f
 import { PlannerShellSandbox, plannerShellProfile, sealedShellProfile, type SealedAvailability } from '../../sandbox/plannerSandbox';
 import type { SandboxBackend, SandboxProfile } from '../../sandbox/SandboxBackend';
 import { mapAgentTool } from '../agentTools';
+import { SessionNotResumable } from '../ordewellBinding';
 import { mcpClientConfig, TASK_COMPLETION_CONTRACT, taskCompletionContract } from '../../mcp';
 import type { ProjectMcpServer } from '../repoConfig';
 import type { StructuredEvent } from '../../../interfaces/IRunner';
@@ -274,6 +275,23 @@ describe('OpenCode 2.x — start', () => {
 
     await expect(start(fakeServer({ [`GET /api/session/${SES}`]: gone }), taskStart({ resumeSessionId: SES })))
       .rejects.toThrow(/could not resume session/);
+  });
+
+  // 2.5.1: the session is answered for, but a prompt from anywhere else is a 404 once its folder is gone, and runs in that folder while it is there.
+  it('takes up a session only in the folder it belongs to', async () => {
+    const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'ordewell-oc-here-')));
+    const elsewhere = mkdtempSync(join(tmpdir(), 'ordewell-oc-there-'));
+    const madeIn = (directory: string) => fakeServer({ [`GET /api/session/${SES}`]: () => ({ data: { id: SES, location: { directory } } }) });
+
+    const here = await start(madeIn(cwd), taskStart({ cwd, resumeSessionId: SES }));
+    expect(here.adapter.nativeSessionId()).toBe(SES);
+    here.adapter.dispose();
+
+    for (const directory of [elsewhere, join(cwd, 'gone')]) {
+      const server = madeIn(directory);
+      await expect(start(server, taskStart({ cwd, resumeSessionId: SES }))).rejects.toThrow(SessionNotResumable);
+      expect(server.requests.some((r) => r.method === 'POST')).toBe(false);
+    }
   });
 });
 

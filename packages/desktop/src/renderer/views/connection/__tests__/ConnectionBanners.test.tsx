@@ -370,6 +370,7 @@ describe('the restored-session banner', () => {
     result: {
       landed: [{ id: 'a', ref: '#1', title: 'Read the auth module' }],
       continued: [{ id: 'b', ref: '#2', title: 'Add the login button' }],
+      queued: [{ id: 'd', ref: '#4', title: 'Write the docs' }],
       started: [{ id: 'c', ref: '#3', title: 'Write the tests' }],
       left: [],
     },
@@ -453,6 +454,7 @@ describe('the restored-session banner', () => {
     const done = await screen.findByRole('region', { name: 'Run resumed' });
     expect(done).toHaveTextContent('Landed: #1 Read the auth module');
     expect(done).toHaveTextContent('Continued in its saved session: #2 Add the login button');
+    expect(done).toHaveTextContent('Continues once a running task ends: #4 Write the docs.');
     expect(done).toHaveTextContent('Started: #3 Write the tests');
     expect(done).not.toHaveTextContent('Not re-run');
     expect(done.textContent).not.toContain('\u2014');

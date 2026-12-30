@@ -32,6 +32,12 @@ describe('the empty planner composer shows a command tip (#137)', () => {
     expect(composerText(at(80))).toBe(`❯   ${ALLOWLIST_TIP}`);
   });
 
+  it('invites a change to a plan drafted and not yet run in its place', () => {
+    const task = { id: 't1', order: 1, title: 'Add a login route', status: 'pending', dependencies: [] } as unknown as TaskView;
+    expect(composerText(at(80, { tasks: [task] }))).toBe('❯   Change the plan?');
+    expect(composerText(at(80, { tasks: [{ ...task, status: 'completed' }] }))).toContain('Tip:');
+  });
+
   it('still reads as a tip with colour off', () => {
     style.enabled = false;
     expect(composerText(at(80))).toContain(ALLOWLIST_TIP);

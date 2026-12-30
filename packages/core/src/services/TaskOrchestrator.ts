@@ -77,7 +77,7 @@ import type { NodeBoard } from './Board';
 import { leasedIsolation, type RunChanges } from './leasedIsolation';
 import { LocalWorktreeLease } from './LocalWorktreeLease';
 import { MAX_WAITS_AT_ONCE, SlotPool, type PoolNode } from './SlotPool';
-import { StartLedger, type Offer, type QueuedStart } from './StartLedger';
+import { StartLedger, type Offer, type QueuedStart, type OwedContinue } from './StartLedger';
 import type { NodeBudget } from './TreeLedger';
 import type { RoomWait } from '../taskRow/status';
 import type { ExecutionBackend, LeaseRequest, ReservedLease } from './executionLease';
@@ -493,7 +493,8 @@ export class TaskOrchestrator {
    * told what happened to the task rather than edited by hand. Its drain
    * calls back here to judge and claim each; a tick starts what it carries.
    */
-  private readonly starts: StartLedger<Admitted> = new StartLedger<Admitted>({
+  private readonly starts: StartLedger<Admitted, RunOrigin> = new StartLedger<Admitted, RunOrigin>({
+    continues: (id, owed) => this.offerContinue(id, owed),
     queued: (id, start) => this.offerQueued(id, start),
     repair: (id, admission) => this.offerRepair(id, admission),
     resume: (id) => this.offerResume(id),
@@ -675,6 +676,10 @@ export class TaskOrchestrator {
         branchRepairEnded: (taskId) => orchestrator.unawaited(orchestrator.retireBranchRepair(taskId, RESOLVER_NOT_NEEDED), 'Could not let go of a repair that is no longer needed'),
       },
       liveTasks: (): ReadonlySet<string> => orchestrator.liveTaskIds(),
+      continuable: (taskId) => {
+        const task = store.get(taskId);
+        return !!task && continuability(task).ok;
+      },
       landedOn: (taskId) => landedOnOf(taskId, store.allTasks),
       ...(options.sessionId ? { sessionId: options.sessionId } : {}),
       ...(options.actsForUser ? { actsForUser: options.actsForUser } : {}),
@@ -1606,9 +1611,24 @@ export class TaskOrchestrator {
     if (status === 'pending' || status === 'approved') this.starts.hold(taskId, GUARDED_HOLD, 'guarded');
   }
 
-  /** Whether the task's start was asked for and waits, behind its dependencies say. */
+  /** Whether the task's start was asked for and waits, behind its dependencies or for a slot, say. */
   startQueued(taskId: string): boolean {
-    return this.starts.queued.has(taskId);
+    return this.starts.queued.has(taskId) || this.starts.owesContinue(taskId);
+  }
+
+  /** Continue each task a restart cut as a slot is free for it, ahead of anything that has not begun (ADR-0081). */
+  oweContinues(owed: ReadonlyArray<{ id: string; message: string }>, origin: RunOrigin): void {
+    for (const { id, message } of owed) this.starts.oweContinue(id, { message, origin });
+  }
+
+  /** The run they were to go on in did not begin. */
+  dropContinues(taskIds: readonly string[]): void {
+    for (const id of taskIds) this.starts.dropContinue(id);
+  }
+
+  /** Whether a start of the task made now would find a slot. */
+  slotFree(taskId: string): boolean {
+    return !this.slotsFull(this.store.get(taskId));
   }
 
   /** Hold what the user stopped before a restart, which took the Stop's own hold with it: only their retry, continue or force start releases one. */
@@ -2003,7 +2023,7 @@ export class TaskOrchestrator {
         this.starts.hold(task.id, failure.hold, 'failed-start');
       }
       if (failure.leaves !== 'held' || !failure.preserveWorktree) {
-        await this.leases.letGo(task.id, { keep: failure.leaves === 'failed' && failure.keepWorktree, reason: 'spawn failed' });
+        await this.leases.letGo(task.id, { keep: failure.keepWorktree === true, reason: 'spawn failed' });
       }
       const { level, text, toastOnly } = failure.notice;
       if (toastOnly) this.notifications[level](text);
@@ -3170,7 +3190,7 @@ export class TaskOrchestrator {
 
   /** A start of this task waits in the queue, and starts with nobody asked once what holds it clears. */
   startQueuedFor(taskId: string): boolean {
-    return this.starts.queued.has(taskId);
+    return this.startQueued(taskId);
   }
 
   /**
@@ -3318,6 +3338,24 @@ export class TaskOrchestrator {
     if (this.leases.refusal(request) === null) return false;
     this.leases.reserve(request);
     return true;
+  }
+
+  /** An owed Continue, once a slot is free. One that can no longer be continued, as after an edit of its runner, is owed nothing. */
+  private offerContinue(id: string, owed: OwedContinue<RunOrigin>): Offer<() => Promise<void>> {
+    const task = this.store.get(id);
+    if (!task || this.attempts.has(id) || !continuability(task).ok) return 'ends';
+    if (this.slotsFull(task)) return 'full';
+    return {
+      start: async () => {
+        try {
+          await this.continueTask(id, owed.message, owed.origin);
+        } catch (err) {
+          // Another start took the slot while its run opened.
+          if (this.slotsFull(task)) this.starts.oweContinue(id, owed);
+          else this.tell('warn', `Task "${task.title}" was not continued: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      },
+    };
   }
 
   /** A kept resume, once the tree has room for it. One a cancel since left not waiting for its reset is owed nothing. */

@@ -1,4 +1,5 @@
 import type { DisplayBlock } from '../conversation/blocks';
+import { NOT_STARTED } from '../taskRow/status';
 
 /**
  * What an empty planner chat composer says (#137), one table for every surface
@@ -12,6 +13,8 @@ export interface ComposerMoment {
   merged?: boolean;
   /** The planner asked something, and the answer goes here. */
   waiting?: boolean;
+  /** A plan is there and nothing of it has run ({@link planDrafted}): what is typed next changes it. */
+  planned?: boolean;
   /** The merge is the last thing that happened (`RunView.whatNext`). */
   whatNext?: boolean;
 }
@@ -26,8 +29,17 @@ export function answersPlanner(blocks: readonly DisplayBlock[]): boolean {
   return last?.type === 'message' && last.role === 'planner' && !last.streaming;
 }
 
+interface DraftedTask { status: string; attempted?: boolean; subtasks?: readonly DraftedTask[] }
+
+/** Whether there is a plan and no task of it has ever run. */
+export function planDrafted(tasks: readonly DraftedTask[]): boolean {
+  const untouched = (task: DraftedTask): boolean => !task.attempted && NOT_STARTED.has(task.status) && (task.subtasks ?? []).every(untouched);
+  return tasks.length > 0 && tasks.every(untouched);
+}
+
 const INVITATION = 'Describe what you want to build, or type / for commands';
 const WHAT_NEXT = 'What next?';
+const CHANGE_THE_PLAN = 'Change the plan?';
 export const REPLY_TO_PLANNER = 'Reply to the planner';
 
 export interface ComposerTip {
@@ -87,9 +99,10 @@ export function composerTip(seq: number, answers: ReadonlySet<string>): string |
   return cycle[((seq % cycle.length) + cycle.length) % cycle.length].text;
 }
 
-/** The words in an empty composer: what to do there, the answer the planner waits for first, and a tip only once a run has been merged. */
-export function composerPrompt(seq: number, answers: ReadonlySet<string>, { merged, waiting, whatNext }: ComposerMoment): string {
+/** The words in an empty composer: what to do there, the answer the planner waits for first, a change to a plan not yet run, and a tip only once a run has been merged. */
+export function composerPrompt(seq: number, answers: ReadonlySet<string>, { merged, waiting, planned, whatNext }: ComposerMoment): string {
   if (waiting) return REPLY_TO_PLANNER;
+  if (planned) return CHANGE_THE_PLAN;
   if (whatNext) return WHAT_NEXT;
   return (merged && composerTip(seq, answers)) || INVITATION;
 }

@@ -25,6 +25,10 @@ describe('resumeRunLines', () => {
     expect(resumeRunLines({ ...none, continued: [task('#4', 'A'), task('#5', 'B')] }, commands)[0]).toBe('Continuing 2 tasks in their saved sessions:');
   });
 
+  it('lists what the restart cut that waits for a place, and goes on by itself', () => {
+    expect(resumeRunLines({ ...none, queued: [task('#5', 'Docs')] }, commands)).toEqual(['As many tasks as the limit allows are running. Next, once one ends, this one continues:', '  #5 "Docs"']);
+  });
+
   it('lists the tasks the run started, as their dependencies finish', () => {
     expect(resumeRunLines({ ...none, started: [task('#6', 'Build')] }, commands)).toEqual(['Started the run: 1 task starts as its dependencies finish:', '  #6 "Build"']);
     expect(resumeRunLines({ ...none, started: [task('#6', 'A'), task('#7', 'B')] }, commands)[0]).toBe('Started the run: 2 tasks start as their dependencies finish:');

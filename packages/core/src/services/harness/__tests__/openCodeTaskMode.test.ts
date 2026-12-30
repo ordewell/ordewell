@@ -9,6 +9,7 @@ import type { AgentEvent, AgentProcessDeps, AgentStartOptions, SpawnFn, TaskStar
 import { mcpClientConfig, TASK_COMPLETION_CONTRACT, taskCompletionContract } from '../../mcp';
 import type { RunnerPlacement } from '../../executionLease';
 import { OPENCODE_PLANNER_PERMISSION } from '../openCodeOrdewell';
+import { SessionNotResumable } from '../ordewellBinding';
 import { OPENCODE_MANIFEST } from '../../../plugins/builtin/opencode.manifest';
 import { ABSENT_REPO, fakeProcessDeps, modeIds, fakeSpawn, spawnedProcess, sseResponse, type FakeEventStream } from '../../__tests__/harnessTestKit';
 import type { StructuredEvent } from '../../../interfaces/IRunner';
@@ -1194,6 +1195,13 @@ describe('OpenCodeAdapter task mode — resume', () => {
     const server = fakeServer({ 'GET /session/ses_gone': () => ({ status: 404 }) });
     await expect(startTask(server, taskStart({ resumeSessionId: 'ses_gone' }))).rejects.toThrow(/could not resume session ses_gone/);
     expect(server.requests.some((r) => r.method === 'POST' && r.path === '/session')).toBe(false);
+  });
+
+  // From 1.15 a prompt runs in the folder the session was made in, wherever the server is, and is a 500 once that is gone.
+  it('takes up no session that belongs to another folder', async () => {
+    const server = fakeServer({ 'GET /session/ses_saved': () => ({ id: 'ses_saved', directory: join(tmpdir(), 'ordewell-oc1-gone') }) });
+    await expect(startTask(server, taskStart({ resumeSessionId: 'ses_saved' }))).rejects.toThrow(SessionNotResumable);
+    expect(server.requests.some((r) => r.method === 'POST')).toBe(false);
   });
 });
 

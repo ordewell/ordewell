@@ -1611,7 +1611,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     }));
   }
 
-  pruneOrphans(run: IsolationRun): Promise<IsolationPruneResult> {
+  pruneOrphans(run: IsolationRun, continuable: ReadonlySet<string> = new Set()): Promise<IsolationPruneResult> {
     const fault = this.recordRefusal(run);
     if (fault) return Promise.resolve({ kept: [], preserved: [], refused: [fault] });
     return this.inTurn(() => this.admin(stateRootOf(run), async () => {
@@ -1637,6 +1637,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
           if (await this.holdsUnlandedWork(run, record)) {
             record.status = 'kept';
             kept.push({ taskId: record.taskId, order: record.order, title: record.title });
+          } else if (continuable.has(record.taskId)) {
+            // Empty, but the folder its saved session belongs to, named after this run: kept as a stopped attempt's is, so a Continue finds both.
+            record.status = 'kept';
           } else {
             absorbRemoval(removal, await this.removeTask(run, record, { dropRecord: true }));
           }

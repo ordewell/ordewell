@@ -51,7 +51,7 @@ export { DEFAULT_MAX_PARALLEL } from './utils/maxParallel';
 export { ACT_RISK, AUTORUN_RISK, FULL_AUTONOMY, DELEGATION_NETWORK_RISK, DELEGATION_RISK, containersOffered, PLANNED_WITH_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, parseCount, plural, rememberDelegationBudget, turnSubplannersOn, CHANGE_LIMIT, LIMIT_LABEL, LIMIT_UNIT, NO_LIMIT, limitField, limitHint, limitLine, limitWarning, readLimit, SUGGESTED_LIMIT } from './services/runSettingsText';
 export { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN } from './services/childPlanText';
 // The empty planner composer's tips (#137), one table for both planner chats.
-export { answersPlanner, COMPOSER_TIPS, composerPrompt, composerTip, REPLY_TO_PLANNER, type ComposerMoment, type ComposerTip } from './services/composerTips';
+export { answersPlanner, COMPOSER_TIPS, composerPrompt, composerTip, planDrafted, REPLY_TO_PLANNER, type ComposerMoment, type ComposerTip } from './services/composerTips';
 // The shared conversation view (#51) is pure too, so every surface — a webview
 // included — draws from the same reducer.
 export * from './conversation';

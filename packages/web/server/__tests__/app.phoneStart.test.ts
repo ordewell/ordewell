@@ -173,7 +173,9 @@ describe('a session started from a phone', () => {
 
   it('is started once, sent again by any of its routes while its first turn runs, and after it', async () => {
     let finish = (): void => undefined;
-    turn = () => new Promise<void>((resolve) => { finish = resolve; });
+    // Made here, not as the turn begins: the requests below can all be answered before it has.
+    const finished = new Promise<void>((resolve) => { finish = resolve; });
+    turn = () => finished;
     const first = startIn(project);
     await vi.waitFor(() => expect(starts).toHaveLength(1));
     for (const route of ['converse/start', 'generate', 'start']) {

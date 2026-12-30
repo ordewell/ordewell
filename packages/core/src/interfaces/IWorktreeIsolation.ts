@@ -965,9 +965,10 @@ export interface IWorktreeIsolation {
    * edits in its worktree — is not a crash orphan: it may belong to a runner
    * another host is still driving, so it is kept as `kept` and named in the
    * result. A leftover directory holding work is kept on a branch before it
-   * goes, as {@link release} does.
+   * goes, as {@link release} does. A worktree of a `continuable` task stays
+   * even with nothing in it: some runners tie a saved session to its folder.
    */
-  pruneOrphans(run: IsolationRun): Promise<IsolationPruneResult>;
+  pruneOrphans(run: IsolationRun, continuable?: ReadonlySet<string>): Promise<IsolationPruneResult>;
 
   /**
    * Whether a task's record holds work nobody else has, as {@link pruneOrphans}

@@ -323,7 +323,7 @@ describe('VersionCheck', () => {
     it('drops a corrupt field when the file is next written, and keeps the rest', async () => {
       seenNotice(DAY);
       fs.writeFileSync(stateFile(), JSON.stringify({ ...readState(), latest: 'soon', latestAt: 'yesterday-ish' }));
-      await start({ fetch: fakeFetch(reply(500)).fetch }).check.settled();
+      await start({ fetch: fakeFetch(reply(204)).fetch }).check.settled();
       expect(readState()).toEqual({
         installId: '7d5c1c8e-2f8a-4c43-9d0e-1d6f4c2a9b11',
         installIdAt: '2026-10-21T09:00:00.000Z',
@@ -341,7 +341,19 @@ describe('VersionCheck', () => {
       seenNotice(DAY);
       fs.writeFileSync(stateFile(), JSON.stringify({ ...readState(), latest: '0.11.0', latestAt: '2026-10-22T09:00:00.000Z' }));
       await start({ fetch: fakeFetch(answer as () => ReturnType<PingFetch>).fetch }).check.settled();
-      expect(readState()).toMatchObject({ latest: '0.11.0', latestAt: '2026-10-22T09:00:00.000Z' });
+      expect(readState()).toMatchObject({ latest: '0.11.0', latestAt: '2026-10-22T09:00:00.000Z', unanswered: true });
+    });
+
+    it('is told from no news by a ping that got no answer, until one does', async () => {
+      seenNotice(DAY);
+      const offline = start({ fetch: fakeFetch(() => Promise.reject(new Error('offline'))).fetch }).check;
+      await offline.settled();
+      expect(offline.unanswered()).toBe(true);
+      fs.writeFileSync(stateFile(), JSON.stringify({ ...readState(), lastCheckAt: undefined }));
+      const online = start({ fetch: fakeFetch(reply(204)).fetch }).check;
+      await online.settled();
+      expect(online.unanswered()).toBe(false);
+      expect(readState()).not.toHaveProperty('unanswered');
     });
   });
 

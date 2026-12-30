@@ -258,6 +258,8 @@ export const newSessionResponseSchema = obj({
 });
 export type AcpSessionState = z.output<typeof newSessionResponseSchema>;
 
+export const listSessionsResponseSchema = obj({ sessions: z.array(obj({ sessionId: z.string(), cwd: z.string().nullish() })), nextCursor: z.string().nullish() });
+
 export const setModeRequestSchema = obj({ sessionId: z.string(), modeId: z.string() });
 
 export const setConfigOptionRequestSchema = obj({

@@ -9,6 +9,7 @@ import {
   ACP_PROTOCOL_VERSION,
   initializeResponseSchema,
   isAuthRequired,
+  listSessionsResponseSchema,
   newSessionResponseSchema,
   parseAcp,
   parseSessionUpdate,
@@ -25,6 +26,7 @@ import {
   type AcpToolCall,
 } from './acpSchema';
 import { compactionBetween, endTurn, newTurn, outlivesItsCall, parentCall, reduceUpdate, subagentStillWorking, type AcpContextReading, type AcpTurn } from './acpEvents';
+import { samePlace } from '../stateRoot';
 import { taskCompactAtOf } from '../taskCompactWindow';
 import { commandLineValue } from '../runnerArgValue';
 import { acpOrdewellBinding } from './acpOrdewell';
@@ -110,6 +112,9 @@ interface PlanSetting {
  * agent streams can end it, and no timer does. There is no steer (ADR-0023; ADR-0060, R8):
  * a message for a running task waits for the turn's end.
  */
+/** How many pages of an agent's session list are read for the one session a resume names. */
+const MAX_SESSION_PAGES = 50;
+
 export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
   readonly holdsRules = true as const;
   readonly agentId: string;
@@ -634,10 +639,9 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   }
 
   /**
-   * Put the agent back in front of the session that did the work. A task's
-   * failed resume is an error, never a fresh session in its place: Continue
-   * (K1) offers the session that did the work, and a new one would pretend
-   * it was resumed.
+   * Put the agent back in front of the session that did the work. A refused
+   * resume is an error, never a fresh session in its place, which needs the
+   * task's own prompt: its caller starts it with that (K1).
    */
   private async resumeSession(started: Started, id: string): Promise<void> {
     const { sessionCapabilities, loadSession } = this.capabilities;
@@ -646,6 +650,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     if (this.sessionsElsewhere) {
       throw new SessionNotResumable(`${this.name} could not resume session ${id}: on the key Ordewell hands it, it keeps its sessions in a home of each process's own, gone with the process that made it.`);
     }
+    if (this.profile.sessionKeepsFolder && sessionCapabilities?.list) await this.holdFolder(id, this.sessionCwd(started));
     this.sessionId = id;
     // With no count kept, the session's first figure only sets the baseline: it holds turns counted before.
     this.countedUsd = started.resumeCost?.sessionId === id ? started.resumeCost.usd : undefined;
@@ -660,7 +665,25 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     });
     if (!resumed.ok) {
       this.sessionRefused = true;
-      throw isAuthRequired(resumed) ? this.signedOutError() : new Error(`${this.name} could not resume session ${id}: ${this.reason(resumed)}`);
+      throw isAuthRequired(resumed) ? this.signedOutError() : new SessionNotResumable(`${this.name} could not resume session ${id}: ${this.reason(resumed)}`);
+    }
+  }
+
+  /** Refuse a session its agent says is another folder's; one it does not list, or gives no folder, is not doubted. */
+  private async holdFolder(id: string, cwd: string): Promise<void> {
+    let cursor: string | undefined;
+    // A bound, for an agent whose pages never end: past it the session counts as one it does not list.
+    for (let page = 0; page < MAX_SESSION_PAGES; page++) {
+      let next: string | undefined;
+      await this.setupCall('session/list', { ...(cursor !== undefined ? { cursor } : {}) }, (result) => {
+        const listed = parseAcp(listSessionsResponseSchema, result);
+        if (!listed.ok) return;
+        const found = listed.value.sessions.find((s) => s.sessionId === id);
+        if (!found) next = listed.value.nextCursor || undefined;
+        else if (found.cwd && !samePlace(found.cwd, cwd)) throw new SessionNotResumable(`${this.name} could not resume session ${id}: it belongs to another folder.`);
+      });
+      if (next === undefined || next === cursor) return;
+      cursor = next;
     }
   }
 

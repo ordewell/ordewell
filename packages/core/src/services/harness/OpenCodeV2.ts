@@ -1,5 +1,7 @@
 import { readOnlyTaskPolicy, readOnlyTask } from './plannerPermissions';
 import { realpathSync } from 'fs';
+import { samePlace } from '../stateRoot';
+import { SessionNotResumable } from './ordewellBinding';
 import type { ApprovalDecision } from '../../interfaces/IApproval';
 import type { AgentEvent, PlannerStartOptions, TaskStartOptions } from './AgentAdapter';
 import { taskCompletionContract } from '../mcp';
@@ -170,6 +172,8 @@ interface V2Message {
 export interface OpenCodeV2Host {
   /** What `/api/info` reports. */
   version?: string;
+  /** The folder the server runs in, as the server names it. */
+  cwd: string;
   /** The native-shell launcher every command of a planner must run in (ADR-0036 N2); null when the opt-in is off. */
   nativeShell?: string | null;
   /** The user's MCP servers the server listed, for telling a planner's MCP tool request from a built-in's (ADR-0026). */
@@ -240,6 +244,11 @@ function textRun(messageId: string, ordinal: number | undefined): string {
 
 function contentText(content: V2ToolContent[] | undefined): string {
   return (content ?? []).filter((c) => c.type === 'text' && typeof c.text === 'string').map((c) => c.text).join('\n');
+}
+
+/** Whether a session belongs to another folder than the one given; a server that does not say is not doubted. */
+export function belongsElsewhere(directory: unknown, cwd: string): boolean {
+  return typeof directory === 'string' && directory !== '' && !samePlace(directory, cwd);
 }
 
 /** The subagent's report without the `<subagent …>` envelope the delegating tool wraps it in. */
@@ -331,12 +340,15 @@ export class OpenCodeV2 {
     const resume = this.opts.resumeSessionId;
     if (resume) {
       // A resume id names a session on disk, not on this process — so it is checked rather than trusted.
-      const existing = await this.host.json<{ data?: { id?: string; permissions?: unknown } }>('GET', `/api/session/${resume}`).catch(() => null);
+      const existing = await this.host.json<{ data?: { id?: string; permissions?: unknown; location?: { directory?: unknown } } }>('GET', `/api/session/${resume}`).catch(() => null);
       // Its rules are the ones it was created with, which no route changes: a planner session from before
       // `execute` was denied would keep running the planner's code unasked, so it is treated as stale.
       // The shell rules must match the opt-in too (ADR-0036 N1): resuming a session created without it
       // would leave the new process with a shell it may not use, or with one it may when the user turned it off.
-      const resumable = !readOnlyTask(this.opts)
+      // A session runs in the folder it was made in, wherever the server is: from another one a prompt works on that
+      // folder's files, and is a 404 (`LocationNotFoundError`) once it has gone (checked against 2.5.1).
+      const elsewhere = belongsElsewhere(existing?.data?.location?.directory, this.host.cwd);
+      const resumable = !elsewhere && !readOnlyTask(this.opts)
         && (this.role === 'task' || rulesDeny(existing?.data?.permissions, 'execute'))
         && this.shellRulesMatch(existing?.data?.permissions);
       if (existing?.data?.id && resumable) {
@@ -350,8 +362,8 @@ export class OpenCodeV2 {
         return;
       }
       // A stale planner session degrades to a fresh one, which the caller reseeds from Ordewell's own
-      // transcript. A task's continue without its session would run against none of the work it continues.
-      if (this.opts.kind === 'task') throw new Error(`OpenCode could not resume session ${resume}: the server does not know it.`);
+      // transcript. A task's continue is its caller's to start afresh, with the task's own prompt.
+      if (this.opts.kind === 'task') throw new SessionNotResumable(`OpenCode could not resume session ${resume}: ${elsewhere ? 'it belongs to another folder' : 'the server does not know it'}.`);
     }
     // With no provider chosen, 2.x's `websearch` asks the user to pick one through `question`, which a
     // planner is denied: the search ends "cancelled", and the model reads that as a refusal (ADR-0027).

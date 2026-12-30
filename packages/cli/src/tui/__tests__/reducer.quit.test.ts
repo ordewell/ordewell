@@ -6,7 +6,8 @@ import type { Key } from '../keys';
 
 /**
  * Quitting a TUI whose daemon outlives it (ADR-0084 M7): a live run is asked
- * about, and kept by default. A TUI whose daemon dies with it quits as before.
+ * about, and kept by default. Where its daemon dies with it (Windows) the
+ * question is whether to quit at all, and the default is not to.
  */
 
 const press = (state: TuiState, key: Key) => reduce(state, { type: 'key', key });
@@ -27,19 +28,19 @@ const QUITS: Array<[string, (state: TuiState) => ReturnType<typeof reduce>]> = [
 
 /** The question on screen, as a quit during a live run leaves it. */
 function asked(): TuiState {
-  const checking = press(initialState({ quitAsks: true }), { name: 'ctrl-c' });
+  const checking = press(initialState({ quitAsks: 'keep' }), { name: 'ctrl-c' });
   return reduce(checking.state, { type: 'quitChecked', live: true }).state;
 }
 
 describe.each(QUITS)('quitting with %s', (_name, quit) => {
-  it('exits at once when the daemon goes with the TUI', () => {
+  it('exits at once when its daemon is another machine\'s', () => {
     const { state, effects } = quit(initialState({ quitAsks: false }));
     expect(state.exiting).toBe(true);
     expect(effects).toEqual([{ type: 'exit' }]);
   });
 
-  it('first asks the daemon whether a run is live when it outlives the TUI', () => {
-    const { state, effects } = quit(initialState({ quitAsks: true }));
+  it.each(['keep', 'stop'] as const)('first asks the daemon whether a run is live, to %s it', (quitAsks) => {
+    const { state, effects } = quit(initialState({ quitAsks }));
     expect(state.exiting).toBe(false);
     expect(effects).toEqual([{ type: 'checkQuit' }]);
   });
@@ -47,7 +48,7 @@ describe.each(QUITS)('quitting with %s', (_name, quit) => {
 
 describe('the daemon\'s answer', () => {
   it('quits as before with no live run', () => {
-    const { state, effects } = reduce(initialState({ quitAsks: true }), { type: 'quitChecked', live: false });
+    const { state, effects } = reduce(initialState({ quitAsks: 'keep' }), { type: 'quitChecked', live: false });
     expect(state.exiting).toBe(true);
     expect(state.keepRunOnExit).toBe(false);
     expect(effects).toEqual([{ type: 'exit' }]);
@@ -85,9 +86,34 @@ describe('the daemon\'s answer', () => {
 
   it('leaves a request that came meanwhile on screen to be answered', () => {
     const approval = { kind: 'approval' as const, request: { id: 'a1', kind: 'shell_command' as const, subject: 'npm test', scope: 'npm test' } };
-    const { state } = reduce(initialState({ quitAsks: true, overlay: approval }), { type: 'quitChecked', live: true });
+    const { state } = reduce(initialState({ quitAsks: 'keep', overlay: approval }), { type: 'quitChecked', live: true });
     expect(state.overlay).toEqual(approval);
     expect(state.exiting).toBe(false);
+  });
+});
+
+describe('where the daemon goes with the TUI (Windows)', () => {
+  const askedToStop = (): TuiState => reduce(press(initialState({ quitAsks: 'stop' }), { name: 'ctrl-c' }).state, { type: 'quitChecked', live: true }).state;
+
+  it('says quitting stops the run and how to resume it, and stays by default', () => {
+    const shown = screen(askedToStop());
+    expect(shown).toContain('Quitting stops the run. Open this plan again and /resume-run picks up what was cut off.');
+    expect(shown).toContain('❯ 1. Stay');
+    expect(shown).toContain('2. Stop the run');
+    expect(shown).not.toContain('background');
+  });
+
+  it.each<[string, Key]>([['enter', { name: 'enter' }], ['a second ctrl-c', { name: 'ctrl-c' }], ['escape', { name: 'escape' }]])('stays on %s', (_how, key) => {
+    const { state, effects } = press(askedToStop(), key);
+    expect(state.overlay).toBeNull();
+    expect(state.exiting).toBe(false);
+    expect(effects).toEqual([]);
+  });
+
+  it('stops the run and quits when that is picked', () => {
+    const { state, effects } = press(askedToStop(), { name: 'char', char: '2' });
+    expect(state).toMatchObject({ exiting: true, keepRunOnExit: false });
+    expect(effects).toEqual([{ type: 'exit' }]);
   });
 });
 

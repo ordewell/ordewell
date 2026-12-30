@@ -89,5 +89,5 @@ export function App(): JSX.Element | null {
   if (context?.kind !== 'welcome') return error
     ? <EmptyState title="Ordewell could not open" body={error} action={<Button onClick={() => setAttempt((value) => value + 1)}>Retry</Button>} />
     : <LoadingState label="Opening Ordewell…" />;
-  return <Welcome status={status} />;
+  return <Welcome status={status} checkUpdates={context.checkUpdates === true} />;
 }

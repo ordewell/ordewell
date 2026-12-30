@@ -14,9 +14,13 @@ function planOf(has: (taskId: string) => boolean): LoadedPlan {
 const ALL_OWED = (): boolean => true;
 
 /** A claimant that answers each owed start from a table, recording what it was offered. */
-function claimant(answers: { queued?: Record<string, Offer<() => Promise<void>>>; repair?: Record<string, Offer<() => void>>; resume?: Record<string, Offer<() => void>> } = {}) {
+function claimant(answers: { continues?: Record<string, Offer<() => Promise<void>>>; queued?: Record<string, Offer<() => Promise<void>>>; repair?: Record<string, Offer<() => void>>; resume?: Record<string, Offer<() => void>> } = {}) {
   const offered: string[] = [];
   const stub: StartClaimant<string> = {
+    continues: (id) => {
+      offered.push(`continues:${id}`);
+      return answers.continues?.[id] ?? 'waits';
+    },
     queued: (id) => {
       offered.push(`queued:${id}`);
       return answers.queued?.[id] ?? 'waits';
@@ -388,6 +392,7 @@ describe('StartLedger offer', () => {
     const replaced: QueuedStart = { pastGate: ['x'] };
     const seen: QueuedStart[] = [];
     const ledger: StartLedger<string> = new StartLedger<string>({
+      continues: () => 'waits',
       queued: (id, start) => {
         seen.push(start);
         if (id === 'a') return { start: async () => ledger.queue('b', replaced) };
@@ -407,7 +412,7 @@ describe('StartLedger offer', () => {
     let release = () => {};
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const queued = vi.fn((id: string): Offer<() => Promise<void>> => (id === 'a' ? { start: () => gate } : 'waits'));
-    const ledger: StartLedger<string> = new StartLedger<string>({ queued, repair: () => 'waits', resume: () => 'waits' });
+    const ledger: StartLedger<string> = new StartLedger<string>({ continues: () => 'waits', queued, repair: () => 'waits', resume: () => 'waits' });
     ledger.queue('a', AT_GATE);
     ledger.queue('b', AT_GATE);
     const drained = ledger.offer('now');
@@ -495,5 +500,72 @@ describe('StartLedger carried work', () => {
     ledger.cancelled('a');
     ledger.forcedNow('a');
     expect(ledger.carriesCheck('a')).toBe(true);
+  });
+});
+
+describe('StartLedger continues (ADR-0081)', () => {
+  const OWED = { message: 'go on', origin: 'user' };
+
+  it('offers a Continue ahead of what is queued, keeps it and those after it while no slot is free, and owes it no more once made', async () => {
+    const made: string[] = [];
+    const answers: { continues: Record<string, Offer<() => Promise<void>>> } = { continues: { a: { start: async () => { made.push('a'); } }, b: 'full' } };
+    const { ledger, offered } = ledgerOf(answers);
+    ledger.queue('q', AT_GATE);
+    for (const id of ['a', 'b', 'c']) ledger.oweContinue(id, OWED);
+    await ledger.offer('now');
+    expect(offered).toEqual(['continues:a', 'continues:b', 'queued:q']);
+    expect(made).toEqual(['a']);
+    expect(['a', 'b', 'c'].map((id) => ledger.owesContinue(id))).toEqual([false, true, true]);
+    expect(ledger.pendingUnasked(() => false)).toBe(true);
+  });
+
+  it('goes past one that waits for something else, and does not make one that is over or was asked anew since the drain began', async () => {
+    const again = { message: 'go on, once more', origin: 'user' };
+    const made: string[] = [];
+    const offered: string[] = [];
+    const ledger: StartLedger<string> = new StartLedger<string>({
+      ...claimant().stub,
+      continues: (id) => {
+        offered.push(id);
+        if (id === 'waits') return 'waits';
+        if (id === 'over') return 'ends';
+        return { start: async () => { made.push(id); ledger.oweContinue('anew', again); } };
+      },
+    });
+    for (const id of ['waits', 'over', 'made', 'anew']) ledger.oweContinue(id, OWED);
+    await ledger.offer('now');
+    expect(offered).toEqual(['waits', 'over', 'made']);
+    expect(made).toEqual(['made']);
+    expect(['waits', 'over', 'made', 'anew'].map((id) => ledger.owesContinue(id))).toEqual([true, false, false, true]);
+  });
+
+  it('is dropped where its run came to nothing, and with its task where the plan has it no more', () => {
+    const { ledger } = ledgerOf();
+    ledger.oweContinue('a', OWED);
+    ledger.oweContinue('b', OWED);
+    ledger.dropContinue('a');
+    expect(ledger.owesContinue('a')).toBe(false);
+    ledger.planLoaded(planOf((id) => id !== 'b'), { keepsChosen: true, edited: true });
+    expect(ledger.owesContinue('b')).toBe(false);
+  });
+
+  it('outlasts the load its run begins with, and neither another plan nor the user\'s Stop', () => {
+    const { ledger } = ledgerOf();
+    ledger.oweContinue('a', OWED);
+    ledger.stopped('restart');
+    ledger.planLoaded(planOf(ALL_OWED), { keepsChosen: true, edited: false });
+    expect(ledger.owesContinue('a')).toBe(true);
+    ledger.planLoaded(planOf(ALL_OWED), { keepsChosen: false, edited: false });
+    expect(ledger.owesContinue('a')).toBe(false);
+    ledger.oweContinue('a', OWED);
+    ledger.stopped('user');
+    expect(ledger.owesContinue('a')).toBe(false);
+  });
+
+  it.each(['retried', 'forced', 'completed', 'skipped', 'left'] as const)('is over once the task is %s', (how) => {
+    const { ledger } = ledgerOf();
+    ledger.oweContinue('a', OWED);
+    ledger[how]('a');
+    expect(ledger.owesContinue('a')).toBe(false);
   });
 });

@@ -219,6 +219,7 @@ export interface WaitingRequest {
  * that owe no save of their own, passed in as they are.
  */
 export type RunReads = Pick<TaskOrchestrator,
+  | 'holdReason' | 'oweContinues' | 'dropContinues' | 'slotFree'
   | 'isScheduling' | 'startsHeld' | 'hasLiveWork' | 'runHeld' | 'scheduledRun' | 'startsPending' | 'loopCarried' | 'awaitsResume' | 'advancesOnItsOwn'
   | 'repairWait' | 'loopRunsOn' | 'startWaits' | 'revertScope'
   | 'admitStart' | 'readyFailed' | 'startAtGate' | 'parkedNow' | 'freshStartOf' | 'startsChildPlan' | 'gatesMergeByThemselves' | 'holdStopped' | 'startQueued'
@@ -1496,9 +1497,9 @@ export class ExecutionCommands {
   /**
    * Resume run (ADR-0081), through the paths each wait already has: an owed
    * landing lands as `retry_task` from `session` lands it, before any run, so
-   * what waited on it can start in the run; the rest starts as Execute starts
-   * it, but for what this continues or leaves; then each task the restart cut
-   * with a saved session goes on in it, in that run. With a run under way, it
+   * what waited on it can start in the run; then each task the restart cut with
+   * a saved session goes on in it, ahead of the rest, which starts as Execute
+   * starts it. One past the slots goes on as the next one frees. With a run under way, it
    * starts nothing more: that run has its tasks. So a second call finds each
    * landing landed and each continue live, and does nothing again.
    */
@@ -1521,7 +1522,7 @@ export class ExecutionCommands {
     const tasks = this.host.tasks() ?? [];
     // A landing under way (another Resume run's, or a Mark complete's) is that act's own, as a running task is its run's.
     const landing = new Set(flattenTasks([...tasks]).filter((t) => waitOf(this.orchestrator.startWaits(t), 'completing')).map((t) => t.id));
-    const owed = resumePlan(tasks, (id) => this.running(id) || landing.has(id) || this.orchestrator.startQueued(id));
+    const owed = resumePlan(tasks, (id) => this.running(id) || landing.has(id) || (this.orchestrator.startQueued(id) && !this.host.runBlocked()));
     const result: ResumeRunResult = { landed: [], continued: [], started: [], left: [...owed.left, ...owed.theirs] };
     // A run starts what is not started, so what the user stopped is held as their Stop held it, before anything here can begin one.
     this.orchestrator.holdStopped(owed.theirs.filter((t) => t.kind === 'stopped').map((t) => t.id));
@@ -1547,6 +1548,7 @@ export class ExecutionCommands {
       else result.left.push({ ...task, kind: 'landing', reason: refused ?? (why ? `Its kept work still did not land: ${why.reason}` : 'Its kept work still did not land: git refused it again. Open it to see why, then land it again or retry it.'), ...(refused === undefined && why?.retryOnly ? { retryOnly: true as const } : {}) });
     }
     const underWay = this.orchestrator.isScheduling || this.orchestrator.hasLiveWork || this.orchestrator.runHeld || this.orchestrator.scheduledRun;
+    let began = false;
     if (!stopped() && !underWay) {
       const keep = new Set([...result.left, ...owed.resume].map((t) => t.id).concat([...landing]));
       // What waits on a landing another act had git refuse cannot start, as what waits on one this run left cannot.
@@ -1554,33 +1556,55 @@ export class ExecutionCommands {
       const held = heldBehind(this.host.tasks() ?? [], new Set(result.left.map((t) => t.id).concat(refusedElsewhere)));
       const rest = this.all().filter(({ task }) => task.type !== 'user' && task.status !== 'completed' && task.status !== 'skipped' && !keep.has(task.id) && !held.has(task.id) && !this.running(task.id));
       if (rest.length > 0) {
+        // Owed before the run begins, so its first tick continues them before it starts anything new.
+        this.orchestrator.oweContinues(owed.resume.map(({ id }) => ({ id, message: this.resumeMessage(id) })), runOrigin(actor));
         const refusal = await this.refusalOf(() => this.host.runPlan(actor, keep));
-        if (refusal) result.blocked = `Nothing started: ${refusal.brief}`;
-        else if (!this.host.runBlocked()) result.started = rest.map(({ task, ref }) => ({ id: task.id, ref, title: task.title }));
+        if (refusal) {
+          this.orchestrator.dropContinues(owed.resume.map(({ id }) => id));
+          result.blocked = `Nothing started: ${refusal.brief}`;
+        } else {
+          began = true;
+          if (!this.host.runBlocked()) result.started = rest.map(({ task, ref }) => ({ id: task.id, ref, title: task.title }));
+        }
       }
     }
+    const queued: ResumedTask[] = [];
     for (const task of owed.resume) {
-      // A dirty checkout holds the run: a continue would wait in it as well, so the next Resume run continues it.
+      // A dirty checkout holds the run: a continue waits in it as well, for the user's answer or the next Resume run.
       if (stopped() || result.blocked || this.host.runBlocked()) break;
       try {
-        const cut = this.located(task.id)?.task;
-        await this.controls.continueTask(task.id, cut ? reopenMessage(cut, RESUME_MESSAGE) : RESUME_MESSAGE, runOrigin(actor));
-        result.continued.push(task);
+        // Not one the run it began, or another Resume run, has taken up.
+        if (!began && !this.running(task.id) && !this.orchestrator.startQueued(task.id)) {
+          if (this.orchestrator.slotFree(task.id)) await this.controls.continueTask(task.id, this.resumeMessage(task.id), runOrigin(actor));
+          else this.orchestrator.oweContinues([{ id: task.id, message: this.resumeMessage(task.id) }], runOrigin(actor));
+        }
+        const live = this.attempts.liveAttempt(task.id);
+        const now = this.located(task.id)?.task;
+        // A start that fails is reported, not thrown: only what runs, or has already ended well, went on.
+        if (live || now?.status === 'completed') (live?.startedAfresh ? result.started : result.continued).push(task);
+        else if (this.orchestrator.startQueued(task.id)) queued.push(task);
+        else result.left.push({ ...task, kind: 'continue', reason: this.orchestrator.holdReason(task.id) ?? (now?.outputSummary?.reviewReason || 'It did not start.') });
       } catch (err) {
         result.left.push({ ...task, kind: 'continue', reason: err instanceof Error ? err.message : String(err) });
       }
     }
+    if (queued.length > 0) result.queued = queued;
     if (this.host.runBlocked()) {
       result.started = [];
       result.continued = [];
       result.blocked = USER_VOICE.blockedRun(this.lastCommitOffered);
     }
-    const acted = result.landed.length + result.continued.length + result.started.length > 0;
+    const acted = result.landed.length + result.continued.length + result.started.length + queued.length > 0;
     return {
       message: result.blocked ?? resumeLine(result),
       payload: { kind: 'resume', result },
       ...(acted ? {} : { startedNothing: true }),
     };
+  }
+
+  private resumeMessage(taskId: string): string {
+    const cut = this.located(taskId)?.task;
+    return cut ? reopenMessage(cut, RESUME_MESSAGE) : RESUME_MESSAGE;
   }
 
   /**
@@ -2529,6 +2553,7 @@ function resumeLine(result: ResumeRunResult): string {
     result.landed.length > 0 ? `Landed the kept work of ${list(result.landed)}, without running ${result.landed.length === 1 ? 'it' : 'them'} again.` : '',
     result.started.length > 0 ? `The run started: ${list(result.started)} ${result.started.length === 1 ? 'starts' : 'start'} as ${result.started.length === 1 ? 'its' : 'their'} dependencies finish.` : '',
     result.continued.length > 0 ? `Continuing ${list(result.continued)} in ${result.continued.length === 1 ? 'its' : 'their'} saved session${result.continued.length === 1 ? '' : 's'}.` : '',
+    result.queued ? `As many tasks as the limit allows are running: ${list(result.queued)} ${result.queued.length === 1 ? 'continues' : 'continue'} next, once one ends.` : '',
   ].filter(Boolean);
   const left = result.left.map((task) => `Task ${task.ref} "${task.title}": ${task.reason}`);
   if (done.length === 0) return [left.length > 0 ? 'Nothing was left to resume by itself.' : 'Nothing was left to resume.', ...left].join(' ');
