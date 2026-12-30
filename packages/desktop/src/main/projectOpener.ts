@@ -1,6 +1,7 @@
 import { BrowserWindow, dialog, type WebContents } from 'electron';
 import type { LiveWorkKind, OpenWorkspaceOptions } from '../shared/bridge';
 import type { LiveRun } from './daemon/liveRuns';
+import { showMessageBox } from './dialogs';
 import { liveWorkReasons, openProject, parseLiveWork, type SwitchPorts } from './projectSwitch';
 import type { RecentsStore } from './recents';
 import { bringForward } from './testWindows';
@@ -47,7 +48,7 @@ export class ProjectOpener {
         });
       },
       ask: async (win, prompt) => {
-        const answer = await dialog.showMessageBox(win, {
+        const answer = await showMessageBox(win, {
           type: 'question',
           message: prompt.message,
           detail: prompt.detail,

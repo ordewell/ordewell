@@ -13,6 +13,7 @@ import { validPref, type PrefsStore } from './prefs';
 import { readClipboard, writeClipboard } from './clipboard';
 import { droppedFolder } from './droppedFolder';
 import { EditorChoices } from './editors/EditorChoices';
+import { showMessageBox } from './dialogs';
 import { launchDetached } from './editors/start';
 import { claimFirstRunFeedback, claimShareHintForWindow } from './firstRunFeedback';
 import type { ProjectOpener } from './projectOpener';
@@ -341,7 +342,7 @@ export function registerIpc(deps: IpcDeps): void {
       noLink: true,
     };
     const parent = BrowserWindow.fromWebContents(event.sender);
-    const answer = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+    const answer = await showMessageBox(parent ?? undefined, options);
     return answer.response === 0;
   });
 
