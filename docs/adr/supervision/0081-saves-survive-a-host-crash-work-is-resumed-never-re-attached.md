@@ -126,12 +126,17 @@ none of it:
   no model turn: every task waiting with work to land, whether Ordewell
   stopped before it landed or git refused it. It lands before any run starts,
   so what waited on it can start in that run. One git refuses again is listed.
-- **What is left starts as Execute starts it**, failures given their fresh
+- **What is left starts as Execute starts it**, after what the next item
+  continues, failures given their fresh
   chance (ADR-0053), but for what Resume run continues or lists, which the run
   leaves as it is, and the tasks that need what it lists, which say they wait.
   A task the restart cut with nothing saved to go on in starts over here.
 - **A task the restart cut with a saved native session is continued** in it
-  (K1), inside that run, so its dependents start once it ends. Its runner is
+  (K1), inside that run and ahead of everything in it that has not begun, so
+  its dependents start once it ends. One past the limit of tasks at once is
+  owed its continue, and goes on by itself as the next place frees, before any
+  new task; the answer lists it as `queued`. A continue whose runner could not
+  start is listed with why, and the next Resume run tries it again. Its runner is
   told first that Ordewell restarted and its last turn was cut off. A task the
   restart cut is one failed as interrupted; any other failure is Execute's. So
   is one paused on a usage limit or a failed turn with a saved session, which
@@ -276,3 +281,4 @@ waits for an explicit decision; neither ADR carries a *Pending* line until then.
   the Desktop no longer sends its runs a Stop as it quits. Resume run leaves
   what waited on the user or was stopped by them, continues a pause and a
   delegated task's child, and is offered for a cut task with no saved session.
+- 2026-12-30: Resume run continues what the restart cut before it starts anything new, and what is past the limit goes on by itself as a place frees. It named a task as continued whose runner had not started, and left a cut task behind with "2 tasks are already running".

@@ -112,6 +112,9 @@ interface PlanSetting {
  * agent streams can end it, and no timer does. There is no steer (ADR-0023; ADR-0060, R8):
  * a message for a running task waits for the turn's end.
  */
+/** How many pages of an agent's session list are read for the one session a resume names. */
+const MAX_SESSION_PAGES = 50;
+
 export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
   readonly holdsRules = true as const;
   readonly agentId: string;
@@ -668,11 +671,20 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
 
   /** Refuse a session its agent says is another folder's; one it does not list, or gives no folder, is not doubted. */
   private async holdFolder(id: string, cwd: string): Promise<void> {
-    await this.setupCall('session/list', {}, (result) => {
-      const listed = parseAcp(listSessionsResponseSchema, result);
-      const madeIn = listed.ok ? listed.value.sessions.find((s) => s.sessionId === id)?.cwd : undefined;
-      if (madeIn && !samePlace(madeIn, cwd)) throw new SessionNotResumable(`${this.name} could not resume session ${id}: it belongs to another folder.`);
-    });
+    let cursor: string | undefined;
+    // A bound, for an agent whose pages never end: past it the session counts as one it does not list.
+    for (let page = 0; page < MAX_SESSION_PAGES; page++) {
+      let next: string | undefined;
+      await this.setupCall('session/list', { ...(cursor !== undefined ? { cursor } : {}) }, (result) => {
+        const listed = parseAcp(listSessionsResponseSchema, result);
+        if (!listed.ok) return;
+        const found = listed.value.sessions.find((s) => s.sessionId === id);
+        if (!found) next = listed.value.nextCursor || undefined;
+        else if (found.cwd && !samePlace(found.cwd, cwd)) throw new SessionNotResumable(`${this.name} could not resume session ${id}: it belongs to another folder.`);
+      });
+      if (next === undefined || next === cursor) return;
+      cursor = next;
+    }
   }
 
   /**

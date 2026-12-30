@@ -2162,6 +2162,28 @@ describe('AcpAdapter resume (K1)', () => {
     }
   });
 
+  it('reads on through a session list of several pages, and doubts only a session a page puts elsewhere', async () => {
+    const keeps: AcpProfile = { ...PROFILE, sessionKeepsFolder: true };
+    const other = { sessionId: 'sess-other', cwd: '/elsewhere' };
+    const pages = (second: unknown): FakeAcpStep[] => [
+      { expect: 'initialize', reply: initializedWith({ sessionCapabilities: { resume: {}, list: {} } }) },
+      { expect: 'session/list', reply: { sessions: [other], nextCursor: 'p2' } },
+      { expect: 'session/list', reply: second },
+      { expect: 'session/resume', reply: {} },
+    ];
+    const gone = setup(pages({ sessions: [{ sessionId: 'sess-old', cwd: '/repo/.ordewell/worktrees/run1/1-task' }] }), keeps);
+    await expect(gone.adapter.start(taskStart('ask', { resumeSessionId: 'sess-old' }))).rejects.toThrow(SessionNotResumable);
+    expect(gone.agent.requests('session/resume')).toEqual([]);
+
+    // Its own folder on page two; and an agent that gives the same cursor for ever.
+    for (const second of [{ sessions: [{ sessionId: 'sess-old', cwd: '/repo' }] }, { sessions: [other], nextCursor: 'p2' }]) {
+      const here = setup(pages(second), keeps);
+      await here.adapter.start(taskStart('ask', { resumeSessionId: 'sess-old' }));
+      expect(here.agent.requests('session/list').map((request) => request.params)).toEqual([{}, { cursor: 'p2' }]);
+      expect(here.adapter.nativeSessionId()).toBe('sess-old');
+    }
+  });
+
   it('names the login command when the agent wants a sign-in to resume', async () => {
     const { adapter } = setup([
       { expect: 'initialize', reply: initializedWith({ sessionCapabilities: { resume: {} } }) },

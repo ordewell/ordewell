@@ -376,8 +376,8 @@ describe('a continue whose session cannot be resumed', () => {
     expect(h.task('t1').status).toBe('failed');
     expect(h.task('t1').outputSummary?.logTail).toContain('No conversation found with session ID: sess-1');
     expect(exiting.spawn).toHaveBeenCalledTimes(2);
-    // The runner refused the session, so it is no longer offered to continue.
-    expect(continuability(h.task('t1')).ok).toBe(false);
+    // No session took the refused one's place, so a Continue is still what brings the task back, with its files.
+    expect(continuability(h.task('t1'))).toEqual({ ok: true, sessionId: 'sess-1' });
   });
 });
 

@@ -44,10 +44,17 @@ export interface QueuedStart {
 export type Offer<Start> = 'waits' | 'full' | 'ends' | { start: Start };
 
 /** The orchestrator as the ledger's drain calls back into it, to judge an owed start and claim it. */
-export interface StartClaimant<Admission> {
+export interface StartClaimant<Admission, Origin = unknown> {
+  continues(taskId: string, owed: OwedContinue<Origin>): Offer<() => Promise<void>>;
   queued(taskId: string, start: QueuedStart): Offer<() => Promise<void>>;
   repair(taskId: string, admission: Admission): Offer<() => void>;
   resume(taskId: string): Offer<() => void>;
+}
+
+/** What a Continue that waits for a slot tells the task's session, and whose start it is. */
+export interface OwedContinue<Origin> {
+  readonly message: string;
+  readonly origin: Origin;
 }
 
 type StopReason = 'user' | 'restart';
@@ -70,8 +77,9 @@ export interface LoadedPlan {
  * until the user retries or force-starts, which would otherwise loop forever
  * on a task whose spawn always throws. What it owes is made by
  * {@link offer}: a start queued by the user's act, a conflict repair a slot or
- * a start hold put off outside a scheduler, and a resume at a usage limit's
- * reset a slot elsewhere in the tree put off (ADR-0055 D18). Nothing else
+ * a start hold put off outside a scheduler, a resume at a usage limit's
+ * reset a slot elsewhere in the tree put off (ADR-0055 D18), and the Continue
+ * of a task a restart cut, which goes ahead of all that has not begun (ADR-0081). Nothing else
  * would make those, so each is what keeps its run open. It also keeps what a
  * claim takes over: a Continue's message for a child it reopens, and the
  * children a Continue could not reopen, which the next run keeps failed.
@@ -82,16 +90,17 @@ export interface LoadedPlan {
  * because a Stop ends them and a reload does not bring them back; an edit
  * does neither. The loops carried on so are `LoopRounds`' (ADR-0045 L5).
  */
-export class StartLedger<Admission> {
+export class StartLedger<Admission, Origin = unknown> {
   private readonly held = new Map<string, { reason: string; kind: HoldKind }>();
   private readonly waiting = new Map<string, QueuedStart>();
   private readonly repairs = new Set<string>();
   private readonly resumes = new Set<string>();
   private readonly reopens = new Map<string, Continuation>();
+  private readonly continues = new Map<string, OwedContinue<Origin>>();
   private readonly kept = new Set<string>();
   private readonly checks = new Set<string>();
 
-  constructor(private readonly claimant: StartClaimant<Admission>) {}
+  constructor(private readonly claimant: StartClaimant<Admission, Origin>) {}
 
   readonly holds: HeldStarts = {
     has: (taskId) => this.held.has(taskId),
@@ -136,6 +145,20 @@ export class StartLedger<Admission> {
   /** A resume the reset was owed that a slot elsewhere in the tree put off. */
   keepResume(taskId: string): void {
     this.resumes.add(taskId);
+  }
+
+  /** A Continue of a task a restart cut, made once a slot is free. It outlasts the load its run begins with. */
+  oweContinue(taskId: string, owed: OwedContinue<Origin>): void {
+    this.continues.set(taskId, owed);
+  }
+
+  owesContinue(taskId: string): boolean {
+    return this.continues.has(taskId);
+  }
+
+  /** The run it was owed in came to nothing. */
+  dropContinue(taskId: string): void {
+    this.continues.delete(taskId);
   }
 
   /** A Continue for a child it reopens: the task's next claim continues with it. */
@@ -186,13 +209,13 @@ export class StartLedger<Admission> {
   }
 
   /**
-   * Whether a start is owed that nobody will ask for again: an owed repair, a
-   * kept resume, or a queued start `queuedMoves` counts. What reads this
+   * Whether a start is owed that nobody will ask for again: an owed repair or
+   * Continue, a kept resume, or a queued start `queuedMoves` counts. What reads this
    * names which queued starts count, since one waiting on the user is owed a
    * Stop but is not work under way.
    */
   pendingUnasked(queuedMoves: (taskId: string) => boolean = () => true): boolean {
-    return this.repairs.size > 0 || this.resumes.size > 0 || [...this.waiting.keys()].some(queuedMoves);
+    return this.repairs.size > 0 || this.resumes.size > 0 || this.continues.size > 0 || [...this.waiting.keys()].some(queuedMoves);
   }
 
   /** A claim of the task: the reopen a Continue owed it is what it continues with, and is taken, and a carried check is started. */
@@ -204,11 +227,20 @@ export class StartLedger<Admission> {
   }
 
   /**
-   * Offer every owed start its start: the queued ones, each made in turn, then
+   * Offer every owed start its start: the Continues of what a restart cut,
+   * ahead of anything new, and the queued ones, each made in turn, then
    * the repairs and the resumes. One a path ended while an earlier start was
    * being made, as a Stop does, is not offered.
    */
   async offer(admission: Admission): Promise<void> {
+    for (const [id, owed] of [...this.continues]) {
+      if (this.continues.get(id) !== owed) continue;
+      const offer = this.claimant.continues(id, owed);
+      if (offer === 'full') break;
+      if (offer === 'waits') continue;
+      this.continues.delete(id);
+      if (offer !== 'ends') await offer.start();
+    }
     for (const [id, start] of [...this.waiting]) {
       if (this.waiting.get(id) !== start) continue;
       const offer = this.claimant.queued(id, start);
@@ -238,12 +270,14 @@ export class StartLedger<Admission> {
     this.repairs.delete(taskId);
     this.resumes.delete(taskId);
     this.reopens.delete(taskId);
+    this.continues.delete(taskId);
     this.kept.delete(taskId);
   }
 
   /** A force start took it, now or queued behind its dependencies: the start is the user's own act. */
   forced(taskId: string): void {
     this.release(taskId);
+    this.continues.delete(taskId);
   }
 
   /** A force start made now: what was queued for it is the start being made. */
@@ -318,6 +352,7 @@ export class StartLedger<Admission> {
     this.runEnded();
     if (reason !== 'user') return;
     this.waiting.clear();
+    this.continues.clear();
     this.reopens.clear();
     this.kept.clear();
   }
@@ -336,6 +371,7 @@ export class StartLedger<Admission> {
       if (!opts.keepsChosen || !OUTLASTS_A_RUN.has(kind) || !plan.has(id)) this.held.delete(id);
     }
     for (const id of [...this.waiting.keys()]) if (!opts.edited || !plan.has(id)) this.waiting.delete(id);
+    for (const id of [...this.continues.keys()]) if (!opts.keepsChosen || !plan.has(id)) this.continues.delete(id);
     this.repairs.clear();
     this.resumes.clear();
     for (const id of [...this.checks]) if (!opts.edited || !plan.has(id)) this.checks.delete(id);
@@ -344,6 +380,7 @@ export class StartLedger<Admission> {
   private settled(taskId: string): void {
     this.release(taskId);
     this.waiting.delete(taskId);
+    this.continues.delete(taskId);
     this.repairs.delete(taskId);
     this.resumes.delete(taskId);
   }

@@ -37,6 +37,8 @@ export interface ResumeRunResult {
   landed: ResumedTask[];
   continued: ResumedTask[];
   started: ResumedTask[];
+  /** Cut by the restart too, and past the limit of tasks at once: each goes on in its saved session as a slot frees, ahead of what has not begun. */
+  queued?: ResumedTask[];
   left: LeftTask[];
   blocked?: string;
 }
@@ -95,6 +97,15 @@ function cut(task: Readonly<Task>): boolean {
 }
 
 /**
+ * A Continue of it never got a runner going, so it goes on in the session it
+ * still has: only such a start leaves one on a task with no verdict that no
+ * Stop put back. A fresh start would leave its files on a branch.
+ */
+function neverContinued(task: Readonly<Task>): boolean {
+  return task.type === 'ai' && !!task.runnerSessionId && !task.verdict && (task.status === 'failed' || task.status === 'pending') && !stopped(task);
+}
+
+/**
  * Stopped, and not readied by an Execute since. A script keeps no ledger, only
  * the number of the attempt it ran, which says no more than that it ran and is
  * back to not started: that is enough to leave it to the user.
@@ -130,7 +141,7 @@ export function resumePlan(tasks: readonly Task[], live: (taskId: string) => boo
     else if (stopped(task)) plan.theirs.push({ ...named, kind: 'stopped', reason: effect === 'script' ? SCRIPT_STOPPED : STOPPED });
     else if (effect && cut(task)) plan.left.push({ ...named, kind: effect, reason: task.verdict?.reason === UNCHECKED_REASON ? UNCHECKED_REASON : effect === 'script' ? SCRIPT_CUT : OPS_CUT });
     else if (effect && waits) plan.theirs.push({ ...named, kind: effect, reason: effectWaits(task) });
-    else if (cut(task) || (waits && (task.awaitingReason === 'question-lost' || pausedOnLimit(task) || waitsOnFailedTurn(task)))) {
+    else if (cut(task) || neverContinued(task) || (waits && (task.awaitingReason === 'question-lost' || pausedOnLimit(task) || waitsOnFailedTurn(task)))) {
       const goesOn = continuability(task);
       if (goesOn.ok) plan.resume.push(named);
       // A fresh start would discard its child plan, with all that landed there (ADR-0055 D15).
