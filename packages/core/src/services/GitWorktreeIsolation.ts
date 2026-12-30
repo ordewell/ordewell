@@ -618,6 +618,25 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return false;
   }
 
+  async landingsOut(root: string, landings: readonly HandoffLanding[]): Promise<readonly HandoffLanding[]> {
+    const byRepo = new Map<string, HandoffLanding[]>();
+    for (const landing of landings) byRepo.set(landing.repo, [...(byRepo.get(landing.repo) ?? []), landing]);
+    const out: HandoffLanding[] = [];
+    for (const [repo, theirs] of byRepo) {
+      const [{ cwd }] = placedLandings(root, theirs);
+      const merges = [...new Set(theirs.map(({ merge }) => merge))];
+      const unheld = await tryGit(this.gitInvoker, cwd, ['rev-list', ...merges, '--not', 'HEAD', ...OWN_BRANCHES.map((own) => `--exclude=${own.slice('refs/heads/'.length)}*`), '--branches']);
+      if (unheld.ok) {
+        const listed = new Set(unheld.stdout.split(/\r?\n/));
+        out.push(...theirs.filter(({ merge }) => listed.has(merge)));
+        continue;
+      }
+      // One commit git has pruned fails the whole list.
+      for (const merge of merges) if (await this.takenOut(root, [{ repo, merge }])) out.push(...theirs.filter((landing) => landing.merge === merge));
+    }
+    return out;
+  }
+
   async blobOn(root: string, branch: string, file: string): Promise<string | null | undefined> {
     const named = await tryGit(this.gitInvoker, root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]);
     const tip = named.ok ? named : await tryGit(this.gitInvoker, root, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
@@ -1908,28 +1927,44 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
   async findInHead(run: IsolationRun): Promise<string[]> {
     const changed: string[] = [];
+    // The same for every task, and a planner's turn waits for this: asked of each repo once.
+    const user = new Map<string, Promise<string[] | null>>();
+    const gone = new Map<string, Promise<boolean>>();
+    const once = <T>(known: Map<string, Promise<T>>, repo: IsolationRepo, ask: () => Promise<T>): Promise<T> => {
+      const asked = known.get(repo.path) ?? ask();
+      known.set(repo.path, asked);
+      return asked;
+    };
+    const asks = { userBranches: (repo: IsolationRepo) => once(user, repo, () => this.userBranches(repo)), integrationGone: (repo: IsolationRepo) => once(gone, repo, () => this.integrationGone(repo)) };
     for (const record of Object.values(run.tasks)) {
       if (record.status !== 'merged') continue;
-      const merged = await this.headContains(run, record);
-      if (merged === !!record.inHead) continue;
-      if (merged) record.inHead = true;
+      const found = await this.headContains(run, record, asks);
+      if ((found !== null) === !!record.inHead && (found === 'gone') === !!record.branchGone) continue;
+      if (found) record.inHead = true;
       else delete record.inHead;
+      if (found === 'gone') record.branchGone = true;
+      else delete record.branchGone;
       changed.push(record.taskId);
     }
     return changed;
   }
 
-  private async headContains(run: IsolationRun, record: IsolationTaskRecord): Promise<boolean> {
+  /** `gone`: none of it can be merged any more, and in some repo only for want of the integration branch. */
+  private async headContains(run: IsolationRun, record: IsolationTaskRecord, asks: { userBranches(repo: IsolationRepo): Promise<string[] | null>; integrationGone(repo: IsolationRepo): Promise<boolean> }): Promise<'merged' | 'gone' | null> {
+    let gone = false;
     for (const repo of run.repos) {
       const entry = record.repos[repo.path];
       // Every merge of the task, since a later attempt's record says nothing of those before it. A task landed before its tip was recorded counts as merged once the whole integration branch is.
       const landed = [...landingsOf(run, record.taskId, repo.path), ...(entry?.changed && !entry.landedTip ? [repo.integrationBranch] : [])];
       for (const commit of landed) {
-        const merged = await this.inUserBranch(repo, commit);
-        if (merged === null || (!merged && !(await this.integrationGone(repo)) && !(await this.settledByUser(run, repo, commit)))) return false;
+        const merged = await this.inUserBranch(repo, commit, asks.userBranches);
+        if (merged === null) return null;
+        if (merged) continue;
+        if (await asks.integrationGone(repo)) gone = true;
+        else if (!(await this.settledByUser(run, repo, commit))) return null;
       }
     }
-    return true;
+    return gone ? 'gone' : 'merged';
   }
 
   /** A repair of a conflict with the user's branch, which their branch lacks though it holds all the run did: they settled that conflict themselves, and nothing is left of it to merge (ADR-0015). */
@@ -1948,7 +1983,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * something else, of {@link holdersOf}. Null when git cannot say, which reads
    * as not merged, and which names no branch as only a review either.
    */
-  private async inUserBranch(repo: IsolationRepo, commit: string): Promise<boolean | null> {
+  private async inUserBranch(repo: IsolationRepo, commit: string, userBranches = (of: IsolationRepo) => this.userBranches(of)): Promise<boolean | null> {
     const sha = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', `${commit}^{commit}`]);
     if (!sha.ok) return sha.code === 1 ? false : null;
     const merge = sha.stdout.trim();
@@ -1956,7 +1991,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     const holding = await this.branchesHolding(repo, merge);
     if (!holding) return null;
     if (holding.length === 0) return false;
-    return (await this.userBranches(repo))?.some((ref) => holding.includes(ref)) ?? null;
+    return (await userBranches(repo))?.some((ref) => holding.includes(ref)) ?? null;
   }
 
   /**

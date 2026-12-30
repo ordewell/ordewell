@@ -56,6 +56,21 @@ describe('what became of landed work', () => {
   });
 });
 
+describe('landed work whose integration branch is gone', () => {
+  const gone = run('r1', { a: true });
+  gone.tasks.a.branchGone = true;
+
+  it('is called neither merged nor waiting, also where the run was cleared before anyone looked', () => {
+    const waiting = observeLanded(undefined, run('r1', { a: false }), null);
+    expect(observeLanded(waiting, gone, null)?.tasks).toEqual({ a: 'gone' });
+    expect(observeLanded(waiting, null, 'r1', gone)?.tasks).toEqual({ a: 'gone' });
+  });
+
+  it('is no longer called merged where a merge git found before went with it', () => {
+    expect(observeLanded({ run: 'r1', tasks: { a: 'merged' } }, gone, null)?.tasks).toEqual({ a: 'undone' });
+  });
+});
+
 describe('the line itself', () => {
   it.each<[LandedFates, LandedFates, string | null]>([
     [{}, {}, null],
@@ -65,6 +80,10 @@ describe('the line itself', () => {
     [{ a: 'merged' }, { a: 'merged', b: 'merged', c: 'merged', d: 'waiting', e: 'waiting' }, "Landed work: 2 tasks merged into the user's branch; 2 still wait to be merged."],
     [{}, { a: 'merged', b: 'discarded', c: 'reverted' }, "Landed work: 1 task merged into the user's branch, 1 discarded (work gone), 1 reverted; none waits to be merged."],
     [{ a: 'merged' }, { a: 'waiting' }, 'Landed work: 1 task waits to be merged.'],
+    [{ a: 'merged' }, { a: 'undone', b: 'merged' }, "Landed work: 1 task merged into the user's branch, 1 no longer in the user's branch as merged (taken out or rewritten); none waits to be merged."],
+    // Nobody knows whether it is merged, so nothing is said of it, nor that nothing waits.
+    [{}, { a: 'gone' }, null],
+    [{ a: 'waiting' }, { a: 'gone', b: 'merged' }, "Landed work: 1 task merged into the user's branch."],
   ])('told %j, now %j', (told, now, said) => { expect(line(told, now)).toBe(said); });
 });
 

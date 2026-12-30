@@ -372,6 +372,8 @@ export class IsolationRunController {
   private run: IsolationRun | null = null;
   /** See {@link mergedRun}. */
   private merged: string | null = null;
+  /** See {@link lastClosed}. */
+  private closedRun: IsolationRun | null = null;
   /** See {@link mergedIntoCheckout}. */
   private sawLandedMerge = false;
   /** An adoption stays scoped even while cleanup temporarily leaves no run record. */
@@ -452,6 +454,9 @@ export class IsolationRunController {
    * record, and once a later run decides how it executes. Saved with the plan.
    */
   get mergedRun(): string | null { return this.run ? null : this.merged; }
+
+  /** The run last cleared from the plan, as git had marked it by then: what became of its work is read off it once more. */
+  get lastClosed(): IsolationRun | null { return this.closedRun; }
 
   get isOpen(): boolean { return this.mode !== null; }
 
@@ -762,6 +767,7 @@ export class IsolationRunController {
     // of continuing one whose branches are being deleted under it.
     const resolvers = this.resolvers;
     this.run = null;
+    this.closedRun = run;
     this.resolvers = {};
     this.merged = run.id;
     const discarded = await this.discardMerged(run);
@@ -1362,6 +1368,15 @@ export class IsolationRunController {
     return await this.isolation.takenOut?.(this.workspaceRoot(), [...last.values()]).catch(() => false) ?? false;
   }
 
+  /** The tasks whose merge the person took back out, by id; see {@link IWorktreeIsolation.landingsOut}. Null where git cannot be asked. */
+  async tasksTakenOut(tasks: readonly Readonly<Task>[]): Promise<ReadonlySet<string> | null> {
+    const kept = tasks.map((task) => ({ id: task.id, landings: landingsKept(task) }));
+    const out = await this.isolation.landingsOut?.(this.workspaceRoot(), kept.flatMap(({ landings }) => landings)).catch(() => null);
+    if (!out) return null;
+    const merges = new Set(out.map(({ repo, merge }) => `${repo} ${merge}`));
+    return new Set(kept.filter(({ landings }) => landings.some(({ repo, merge }) => merges.has(`${repo} ${merge}`))).map(({ id }) => id));
+  }
+
   /** See {@link IWorktreeIsolation.blobOn}. */
   async blobOn(branch: string, file: string): Promise<string | null | undefined> {
     return this.isolation.blobOn?.(this.workspaceRoot(), branch, file).catch(() => undefined);
@@ -1538,6 +1553,7 @@ export class IsolationRunController {
     const adoption = this.adoptions;
     const resolvers = this.resolvers;
     this.run = null;
+    this.closedRun = run;
     this.resolvers = {};
     this.merged = run.id;
     const discarded = await this.discardMerged(run);
@@ -1614,6 +1630,7 @@ export class IsolationRunController {
   /** The run goes from the plan; `merged` names it as {@link mergedRun} when everything it landed was merged. */
   private forget(run: IsolationRun, merged?: string): void {
     this.run = null;
+    this.closedRun = run;
     this.endResolvers();
     this.endBranchRepair(run);
     this.merged = merged ?? null;

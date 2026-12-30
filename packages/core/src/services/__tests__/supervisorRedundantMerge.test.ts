@@ -46,6 +46,9 @@ async function liveAct(tasks = [task('t1', 1)], mergeAtGatesAutomatically = true
   return { ...env, isolation };
 }
 
+/** What the turn says of landed work once it is merged, whatever opens it. */
+const MERGED = "Landed work: 1 task merged into the user's branch; none waits to be merged.";
+
 describe('the Act supervisor after an automatic Merge all closed the run', () => {
   it('is told the run merged, and merge_all answers without a refusal for the user', async () => {
     const env = await liveAct();
@@ -65,14 +68,15 @@ describe('the Act supervisor after an automatic Merge all closed the run', () =>
     // Went to the live context: the transcript's auto-merge line is not replayed to it.
     expect(env.planner.aiService.continueConversation).toHaveBeenCalledTimes(1);
     expect(env.planner.aiService.startConversation).toHaveBeenCalledTimes(1);
-    // The Act brief invites merge_all, so the run update is the only place the input could say the merge is done.
+    // The Act brief invites merge_all, so the input has to say that the merge is done.
     expect(woken.message).toContain('and merge_all');
 
     const merge = await env.planner.tools().mergeAll!({}, ctx);
     const refusedLine = 'The supervisor asked to merge all; refused: This plan has no isolated run';
 
     // 1. the model input says the run's work is already merged, so it has nothing to merge;
-    expect(runUpdate(woken.message)).toMatch(/merged/i);
+    expect(woken.message.match(/merged into/g)).toHaveLength(1);
+    expect(woken.message).toContain(MERGED);
     // 2. a merge_all that finds it merged is not a refusal the user is told of.
     expect(merge.isError).toBeFalsy();
     expect(JSON.parse(merge.text)).toEqual({ ok: true, result: expect.stringMatching(/^Nothing to merge/) });
@@ -166,7 +170,7 @@ describe('a run that closed merged, across a daemon restart', () => {
     // The wake-up its turn never answered goes with the user's next message, still saying so.
     const sent = restarted.continueConversation('what happened?');
     await until(() => planner.calls.length === 1);
-    expect(runUpdate(planner.calls[0].message)).toMatch(/everything it landed is merged into the user's branch/);
+    expect(planner.calls[0].message).toContain(MERGED);
     planner.calls[0].finish(prose('The run merged.'));
     await sent;
   });
@@ -177,7 +181,7 @@ describe('controls a correction must keep', () => {
     const env = await liveAct([task('t1', 1), task('t2', 2)], true, new FakeWorktreeIsolation(), {}, 'first task');
     env.run.of('t1').reportComplete({ status: 'done', summary: '' });
     await until(() => env.planner.calls.length === 2);
-    expect(runUpdate(env.planner.calls[1].message)).toMatch(/nothing to merge/);
+    expect(env.planner.calls[1].message).toContain(MERGED);
     env.planner.calls[1].finish(prose('Merged already.'));
     await settled();
 
@@ -187,7 +191,7 @@ describe('controls a correction must keep', () => {
     await until(() => env.planner.calls.length === 3);
     expect(env.session.runMergeView()).not.toBeNull();
     expect(runUpdate(env.planner.calls[2].message)).toMatch(/its landed work is not merged yet/);
-    expect(runUpdate(env.planner.calls[2].message)).not.toMatch(/nothing to merge/);
+    expect(env.planner.calls[2].message).not.toContain('Landed work:');
 
     const merge = await env.planner.tools().mergeAll!({}, ctx);
     expect(merge.isError).toBeFalsy();

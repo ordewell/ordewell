@@ -371,7 +371,8 @@ export interface TaskRead {
 export function readTask(plan: readonly Task[], task: Task, fields: readonly TaskQueryField[], fates: LandedFates = {}): TaskRead {
   const wants = (field: TaskQueryField) => fields.includes(field);
   const loop = loopRead(plan, task);
-  const fate = task.status === 'completed' ? fates[task.id] : undefined;
+  const known = task.status === 'completed' ? fates[task.id] : undefined;
+  const fate = known === 'gone' ? undefined : known;
   return {
     ref: taskRefOf(plan, task.id) ?? `#${task.order}`,
     id: task.id,
@@ -393,7 +394,7 @@ export function readTask(plan: readonly Task[], task: Task, fields: readonly Tas
 }
 
 /** A fate as a read states it, so it says the same as the line a turn carries (`landedLine`). */
-const LANDED_WORDS: Record<LandedFate, string> = { waiting: 'waits to be merged', merged: 'merged', discarded: 'discarded', reverted: 'reverted' };
+const LANDED_WORDS: Record<Exclude<LandedFate, 'gone'>, string> = { waiting: 'waits to be merged', merged: 'merged', discarded: 'discarded', reverted: 'reverted', undone: 'merged, then taken out of the branch or rewritten' };
 
 function loopRead(plan: readonly Task[], task: Task): TaskLoopRead | undefined {
   if (task.loop) {

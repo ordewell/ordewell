@@ -258,6 +258,8 @@ export interface IsolationTaskRecord {
    * out; it goes with the record too, so a revert asks git of each merge instead.
    */
   inHead?: true;
+  /** `inHead` for want of its integration branch alone: git finds the work in no branch of the user's, which a squash merge and a deleted branch both leave. */
+  branchGone?: true;
 }
 
 /**
@@ -1031,6 +1033,8 @@ export interface IWorktreeIsolation {
    * where git cannot say. A `git revert` keeps it in the branch, and is not seen.
    */
   takenOut?(root: string, landings: readonly HandoffLanding[]): Promise<boolean>;
+  /** Which of these landings {@link takenOut} is true of, each on its own, asked of git at once per repository. */
+  landingsOut?(root: string, landings: readonly HandoffLanding[]): Promise<readonly HandoffLanding[]>;
 
   /**
    * The blob `file` holds on `branch`, relative to `root`, the workspace

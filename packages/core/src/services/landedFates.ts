@@ -5,8 +5,12 @@ import { landedWork } from './LandingLedger';
  * What became of a task's landed work: on the run's integration branch and
  * `waiting` for a merge, `merged` into the user's branch, gone with a
  * `discarded` run, or `reverted` before a merge (ADR-0013, ADR-0054).
+ * `undone` was merged, and no branch of the user's holds that merge any more.
+ * `gone` can no longer be merged, its integration branch deleted, and git
+ * finds it in no branch of theirs: a squash merge leaves that, and so does a
+ * plain delete, so nothing is said of it, not even that it no longer waits.
  */
-export type LandedFate = 'waiting' | 'merged' | 'discarded' | 'reverted';
+export type LandedFate = 'waiting' | 'merged' | 'discarded' | 'reverted' | 'undone' | 'gone';
 
 /** Each task's fate, by its id. */
 export type LandedFates = Readonly<Record<string, LandedFate>>;
@@ -22,10 +26,12 @@ export interface LandedMemory {
  * Read off the run's own record rather than told by each merge, so work that
  * leaves by hand, at a gate or in another session's clean-up counts the same.
  * `mergedRun` is the run that closed with all it landed merged; one that is
- * gone without that name was discarded.
+ * gone without that name was discarded. `closed` is the run last cleared: git
+ * may have marked it, and cleared it, since it was looked at.
  */
-export function observeLanded(memory: LandedMemory | undefined, run: IsolationRun | null, mergedRun: string | null): LandedMemory | undefined {
+export function observeLanded(memory: LandedMemory | undefined, run: IsolationRun | null, mergedRun: string | null, closed: IsolationRun | null = null): LandedMemory | undefined {
   if (!memory && !run) return undefined;
+  if (closed && memory?.run === closed.id && run?.id !== closed.id) return observeLanded(observeLanded(memory, closed, null), run, mergedRun);
   const tasks: Record<string, LandedFate> = { ...memory?.tasks };
   const waiting = () => Object.keys(tasks).filter((id) => tasks[id] === 'waiting');
   if (memory?.run && memory.run !== run?.id) {
@@ -36,13 +42,18 @@ export function observeLanded(memory: LandedMemory | undefined, run: IsolationRu
   if (!run) return { tasks };
   // A retry drops a landed task's record and leaves its merge on the branch: only a revert takes that out of the ledger.
   if (run.reverted) for (const id of waiting()) if (!landedWork(run, id)) tasks[id] = 'reverted';
-  for (const { taskId, status, inHead } of Object.values(run.tasks)) {
+  for (const { taskId, status, inHead, branchGone } of Object.values(run.tasks)) {
     if (status !== 'merged' || !landedWork(run, taskId)) continue;
     // A discard that could not finish keeps its record, whose deleted branch reads as merged.
     if (!inHead) tasks[taskId] = 'waiting';
-    else if (tasks[taskId] !== 'discarded') tasks[taskId] = 'merged';
+    else if (tasks[taskId] !== 'discarded') tasks[taskId] = !branchGone ? 'merged' : tasks[taskId] === 'merged' || tasks[taskId] === 'undone' ? 'undone' : 'gone';
   }
   return { run: run.id, tasks };
+}
+
+/** The memory once git was asked, of the `asked` tasks merged by a run now closed, whose merge is `out` of every branch of the user's. */
+export function takenOutLanded(memory: LandedMemory, asked: readonly string[], out: ReadonlySet<string>): LandedMemory {
+  return { ...memory, tasks: { ...memory.tasks, ...Object.fromEntries(asked.map((id) => [id, out.has(id) ? 'undone' as const : 'merged' as const])) } };
 }
 
 /**
@@ -64,9 +75,10 @@ export function landedLine(told: LandedFates, now: LandedFates, into: string): s
   const ids = Object.keys(now);
   const left = (fate: LandedFate) => ids.filter((id) => now[id] === fate && told[id] !== fate).length;
   const waiting = ids.filter((id) => now[id] === 'waiting').length;
-  const parts = ([[left('merged'), `merged into ${into}`], [left('discarded'), 'discarded (work gone)'], [left('reverted'), 'reverted']] as const)
+  const parts = ([[left('merged'), `merged into ${into}`], [left('discarded'), 'discarded (work gone)'], [left('reverted'), 'reverted'], [left('undone'), 'no longer in the user\'s branch as merged (taken out or rewritten)']] as const)
     .flatMap(([count, what]) => (count > 0 ? [[count, what] as const] : []))
     .map(([count, what], i) => `${i === 0 ? tasksCounted(count) : count} ${what}`);
+  if (parts.length > 0 && ids.some((id) => now[id] === 'gone')) return `Landed work: ${parts.join(', ')}.`;
   if (parts.length > 0) return `Landed work: ${parts.join(', ')}; ${waiting === 0 ? 'none waits' : waiting === 1 ? '1 still waits' : `${waiting} still wait`} to be merged.`;
   // Told as merged, and the user took the merge out or the task landed again since.
   return ids.some((id) => now[id] === 'waiting' && told[id] === 'merged') ? `Landed work: ${tasksCounted(waiting)} ${waiting === 1 ? 'waits' : 'wait'} to be merged.` : null;

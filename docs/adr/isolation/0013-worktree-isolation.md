@@ -754,8 +754,12 @@ everything below applies per repo of the group.
   last marked it, never told by each merge, so Merge all, automatic merging, a
   merge by hand, Discard, a revert (ADR-0054) and another session's clean-up all
   count (`landedFates.ts`). The plan keeps each task's fate past the run record a
-  merge or a discard clears. Git is asked before a turn only where a checked-out
-  commit moved since the last look. A task that landed in several repositories
+  merge or a discard clears. Before a turn git is asked in one call which landed
+  merges no branch of the user's holds, and of each task only where that changed. A
+  merge of a closed run that no branch of theirs holds any more is told as taken out
+  or rewritten, never as merged. Where the integration branch is gone and git finds the work nowhere
+  else, a squash merge and a lost branch look alike, so the planner is told nothing
+  of it, and not that nothing waits. A task that landed in several repositories
   counts as merged once each holds it. Work that only waits gets no line, nor does
   a merge the planner made itself. A new live context, and one compacted since, is
   told the counts once more; a task read says the same of one task

@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import * as path from 'path';
 import { resolveHandoffReferences } from './handoffReferences';
-import { readSavedPatch } from './taskDiffRead';
+import { landingsKept, readSavedPatch } from './taskDiffRead';
 import { traceRun } from '../telemetry/trace';
 import { afterAllReader } from './AfterAll';
 import { savedPatchOf } from '../models/Handoff';
@@ -34,7 +34,7 @@ import { SessionOverlap, type OverlapLine } from './SessionOverlap';
 import { delegationOffered, rememberDelegationBudget } from './runSettingsText';
 import { WAITS_AT_THE_LIMIT } from './TreeLedger';
 import { limitIsTheirs } from './limitQuestion';
-import { discardedLanded, observeLanded, type LandedFates } from './landedFates';
+import { discardedLanded, observeLanded, takenOutLanded, type LandedFates } from './landedFates';
 import { SURFACE_CONTROLS, UserSurface, surfaceSettingsBlock, type ClientSurface, type SurfaceSettings } from './surfaceControls';
 import { checksDelegatedTask, type DelegatedRow } from '../models/Delegation';
 import type { SlotPool } from './SlotPool';
@@ -908,7 +908,7 @@ export class Session {
   private readonly ignoredEffectRules = new Set<string>();
   /** The run was forgotten and no surface has been told yet; see {@link announceClosed}. */
   private closedUnannounced = false;
-  /** The run and the commits checked out when landed work was last looked for in the user's branch. */
+  /** The run, and what of its landed work no branch of the user's held, when it was last looked for there. */
   private landedLookedAt: string | null = null;
   private readonly notifications: INotification;
   private readonly onNotice?: (notice: SessionNotice) => void;
@@ -1314,7 +1314,6 @@ export class Session {
       waitAsked: (taskId) => this.waitAsked(taskId)?.asked,
       latestAttempt: (task) => this.orchestrator.attemptReads.latestAttempt(task),
       landedWork: () => (this.runMergeView() ? 'pending' : this.runs.mergedRun ? 'merged' : null),
-      mergeTarget: () => this.position.mergeTarget(),
       landingError: (taskId) => this.runs.landingErrorOf(taskId),
       recentOutput: (taskId) => this.lastSaid(taskId),
       reportTail: (taskId) => this.reportTail(taskId),
@@ -2660,25 +2659,47 @@ export class Session {
   private landedFates(): LandedFates {
     const { plan } = this;
     if (!plan) return {};
-    const seen = observeLanded(plan.landed, this.runs.planIsolation?.run ?? null, this.runs.mergedRun);
+    const seen = observeLanded(plan.landed, this.runs.planIsolation?.run ?? null, this.runs.mergedRun, this.runs.lastClosed);
     if (seen) plan.landed = seen;
     return seen?.tasks ?? {};
   }
 
   /**
    * Work merged by hand is git's to tell, and nothing says when. Asked before a
-   * planner turn only where a commit the user has checked out moved since the
-   * last look: each landed task costs git a few calls. Undefined with nothing
-   * landed, so such a turn waits for nothing.
+   * planner turn only where a branch of the user's took landed work in, or let
+   * it go, since the last look, which is one call: each landed task costs git a
+   * few. What a closed run
+   * merged is one call for all of it, since a merge can be reset away.
+   * Undefined with nothing landed, so such a turn waits for nothing.
    */
   private lookAtLanded(): Promise<void> | undefined {
+    const { plan } = this;
+    if (!plan) return undefined;
     const run = this.runs.planIsolation?.run;
-    return run && Object.values(run.tasks).some((record) => record.status === 'merged') ? this.lookInUserBranch(run) : undefined;
+    const fates = this.landedFates();
+    const merged = this.store.allTasks.filter(({ id }) => (fates[id] === 'merged' || fates[id] === 'undone') && !run?.tasks[id]);
+    const looks = [
+      ...(run && Object.values(run.tasks).some((record) => record.status === 'merged') ? [this.lookInUserBranch(run)] : []),
+      ...(merged.length > 0 ? [this.lookForTakenOut(plan, merged)] : []),
+    ];
+    return looks.length > 0 ? Promise.all(looks).then(() => undefined) : undefined;
+  }
+
+  private async lookForTakenOut(plan: LegacyPlanState, merged: readonly Readonly<Task>[]): Promise<void> {
+    const out = await this.runs.tasksTakenOut(merged);
+    if (!out || !plan.landed) return;
+    // One that ran again while git was asked is its new run's to say.
+    const asked = merged.map(({ id }) => id).filter((id) => plan.landed?.tasks[id] === 'merged' || plan.landed?.tasks[id] === 'undone');
+    plan.landed = takenOutLanded(plan.landed, asked, out);
   }
 
   private async lookInUserBranch(run: IsolationRun): Promise<void> {
-    const heads = await this.runs.checkedOutHeads().catch((): null => null);
-    const at = heads && JSON.stringify([run.id, heads]);
+    const landed = this.store.allTasks.filter(({ id }) => run.tasks[id]?.status === 'merged');
+    const out = landed.every((task) => landingsKept(task).length > 0) ? await this.runs.tasksTakenOut(landed) : null;
+    // One that any branch of the user's holds may leave the one its run started on, or reach it, unseen by that call.
+    const outside = out && landed.every(({ id }) => out.has(id));
+    const heads = outside ? {} : await this.runs.checkedOutHeads().catch((): null => null);
+    const at = heads && JSON.stringify([run.id, landed.map(({ id }) => id), out && [...out], heads]);
     if (at !== null && at === this.landedLookedAt) return;
     await this.orchestrator.lookAtLanded();
     this.landedLookedAt = at;

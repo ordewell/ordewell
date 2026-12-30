@@ -414,4 +414,4 @@ ADR-0008's exploration envelope is unchanged.
 - 2026-12-25 — T11: adding a dependency moves no task, so a number keeps its meaning (M8).
 - 2026-12-25 — T11: a number is given once and never again, and a task's place is kept apart from it (M9, M10).
 - 2026-12-28 — T10: past its cap the plan block lists the unfinished tasks and the 12 that ended last, not the oldest finished ones, a finished task leaves the list without a line, and how to read one not listed is said once per context. On a long plan the oldest finished tasks filled most of the list, and each new task pushed one out and each finish pulled another in, a line each time.
-- 2026-12-30 — a completed task's read says where its landed work is (`landed`: waits to be merged, merged or discarded), as the line a turn carries does (ADR-0013).
+- 2026-12-30 — a completed task's read says where its landed work is (`landed`: waits to be merged, merged, discarded, reverted, or merged and taken out again; absent where git cannot tell), as the line a turn carries does (ADR-0013).
