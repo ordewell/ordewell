@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { MermaidDiagram } from '@ordewell/ui';
+import { copyCodeBlock, MermaidDiagram, watchCodeWidths } from '@ordewell/ui';
 import { Button } from '@ordewell/ui/design';
 import { renderMermaid } from '@ordewell/ui/mermaid';
 import { loadMonaco, type MonacoApi } from '../../../../monaco';
@@ -238,12 +238,15 @@ export default function MarkdownViewer({ path, fileKey, file, readBytes, openFil
         sources.set(block, source);
         const coloured = await monaco.editor.colorize(source, language, { tabSize: 4 });
         if (!live) return;
-        block.innerHTML = coloured;
+        // Monaco's spaces are no-break ones, where a wrapped line could break only inside a word.
+        block.innerHTML = coloured.replace(/&#160;|\u00a0/g, ' ');
         block.classList.add('md-colorized');
       }
     })().catch(() => undefined);
     return () => { live = false; };
   }, [html, dark]);
+
+  useLayoutEffect(() => (root.current ? watchCodeWidths(root.current) : undefined), [html]);
 
   useLayoutEffect(() => {
     const node = root.current;
@@ -271,6 +274,12 @@ export default function MarkdownViewer({ path, fileKey, file, readBytes, openFil
   const onClick = (event: MouseEvent<HTMLDivElement>): void => {
     const target = event.target as Element;
     if (target.closest('.md-mermaid-slot')) return;
+    // Its source, not the coloured text: Monaco's spaces are no-break ones.
+    if (copyCodeBlock(target, (code) => sources.get(code))) {
+      // A file may put a block inside a link.
+      event.preventDefault();
+      return;
+    }
     const link = target.closest('a');
     if (!link || !event.currentTarget.contains(link)) return;
     event.preventDefault();

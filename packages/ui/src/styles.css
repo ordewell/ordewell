@@ -799,6 +799,176 @@ section:has(> .child-undelivered) > h3 {
   border-radius: 0;
 }
 
+/* The block around a <pre> is drawn as its box, so the code tools stand beside the code. */
+.chat-msg-planner .chat-msg-content .code-block {
+  margin: 0 0 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+}
+
+.chat-msg-planner .chat-msg-content .code-block:last-child {
+  margin-bottom: 0;
+}
+
+.chat-msg-planner .chat-msg-content .code-block > pre {
+  margin: 0;
+  padding-right: 4px;
+  border: 0;
+  background: none;
+}
+
+/* A code block's copy and wrap tools (chat/codeTools.ts), in the chat and the desktop Markdown preview.
+   They have a gutter of their own at the block's right, so they never cover the code. */
+.code-block {
+  --code-tool-size: 22px;
+  position: relative;
+  box-sizing: border-box;
+  padding-right: calc(var(--code-tool-size) + 8px);
+}
+
+/* Room for the second tool under the first, where it is drawn. */
+.code-block[data-wide],
+.code-block:has(> .code-tools .code-wrap input:checked) {
+  min-height: calc(2 * var(--code-tool-size) + 8px);
+}
+
+.code-tools {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--ow-motion-fast, 120ms) ease;
+}
+
+/* Keyboard focus only: a click leaves focus in the tools, which must not pin them. */
+.code-block:hover > .code-tools,
+.code-tools:has(:focus-visible) {
+  opacity: 1;
+}
+
+.code-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--code-tool-size);
+  height: var(--code-tool-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--ow-radius-sm, var(--radius-sm, 4px));
+  background: transparent;
+  color: var(--text-secondary, var(--ow-fg-secondary));
+  cursor: pointer;
+}
+
+/* Wrapping does nothing where every line fits. */
+.code-wrap {
+  display: none;
+}
+
+.code-block[data-wide] > .code-tools .code-wrap,
+.code-wrap:has(input:checked) {
+  display: inline-flex;
+}
+
+.code-tool:hover {
+  background: var(--bg-hover, var(--ow-bg-hover));
+  color: var(--text-primary, var(--ow-fg));
+}
+
+.code-tool:focus-visible,
+.code-wrap:has(input:focus-visible) {
+  outline: var(--ow-focus-width, 2px) solid var(--ow-focus-ring, var(--accent, var(--ow-accent)));
+  outline-offset: calc(-1 * var(--ow-focus-width, 2px));
+}
+
+/* Unseen but focusable: the label takes the click, the keyboard reaches the box. */
+.code-wrap input,
+.code-tool-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.code-wrap:has(input:checked) {
+  background: color-mix(in srgb, var(--accent, var(--ow-accent)) 24%, transparent);
+  color: var(--text-primary, var(--ow-fg));
+}
+
+.code-block:has(> .code-tools .code-wrap input:checked) > pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code-copy-done,
+.code-copy[data-copied] .code-copy-idle {
+  display: none;
+}
+
+.code-copy[data-copied] .code-copy-done {
+  display: block;
+}
+
+/* Left of the tools, not below: below, a one-line block at a message's end would cut it off. */
+.code-tool[data-tip]::after {
+  content: attr(data-tip);
+  content: attr(data-tip) / '';
+  position: absolute;
+  right: calc(var(--code-tool-size) + 8px);
+  padding: 2px 6px;
+  border: 1px solid var(--border-color, var(--ow-border));
+  border-radius: var(--ow-radius-sm, var(--radius-sm, 4px));
+  background: var(--bg-primary, var(--ow-bg));
+  color: var(--text-primary, var(--ow-fg));
+  font: var(--ow-type-caption, 500 11px/16px var(--font-sans));
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--ow-motion-fast, 120ms) ease;
+}
+
+.code-tool[data-tip]:is(:hover, :focus-visible, :has(input:focus-visible))::after {
+  opacity: 1;
+  transition-delay: 400ms;
+}
+
+.code-copy[data-copied]::after,
+.code-copy[data-refused]::after {
+  content: 'Copied';
+  content: 'Copied' / '';
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+.code-copy[data-refused]::after {
+  content: 'Select it to copy';
+  content: 'Select it to copy' / '';
+}
+
+/* No pointer to hover with: always there, and large enough for a finger. */
+@media (hover: none) {
+  .code-block {
+    --code-tool-size: var(--ow-hit-icon, 28px);
+  }
+
+  .code-tools {
+    opacity: 1;
+  }
+
+  /* A tap leaves :hover behind, and its tip over the code. */
+  .code-tool[data-tip]:hover:not([data-copied], [data-refused])::after {
+    opacity: 0;
+  }
+}
+
 .chat-msg-planner .chat-msg-content blockquote {
   padding-left: 10px;
   border-left: 3px solid var(--border-color);

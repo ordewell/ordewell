@@ -108,6 +108,52 @@ describe('tables, task lists and code', () => {
     expect(colorize).toHaveBeenLastCalledWith('const a = 1;', 'typescript', { tabSize: 4 });
   });
 
+  it('gives each code block its copy and wrap tools, and copies a coloured one\'s source', async () => {
+    let copied = '';
+    // copyText copies the field it focused (ui shared/copyText.ts).
+    const exec = vi.fn(() => { copied = (document.activeElement as HTMLTextAreaElement).value; return true; });
+    Object.defineProperty(document, 'execCommand', { value: exec, configurable: true });
+    try {
+      draw('```ts\nconst a = 1;\n```\n\n    indented\n');
+      await waitFor(() => expect(doc().querySelector('[data-colorized="typescript"]')).not.toBeNull());
+      expect(doc().querySelectorAll('.code-block > pre')).toHaveLength(2);
+      expect(doc().querySelectorAll('.code-block .code-wrap input[type="checkbox"]')).toHaveLength(2);
+
+      fireEvent.click(doc().querySelector('.code-copy')!);
+      expect(copied).toBe('const a = 1;');
+    } finally {
+      // jsdom has no execCommand of its own.
+      Reflect.deleteProperty(document, 'execCommand');
+    }
+  });
+
+  it('leaves no no-break space in a coloured block, so a wrapped line breaks between words', async () => {
+    colorize.mockResolvedValueOnce('<span>const&#160;a\u00a0=</span>');
+    draw('```ts\nconst a =\n```\n');
+
+    await waitFor(() => expect(doc().querySelector('[data-colorized]') ?? doc().querySelector('.md-colorized')).not.toBeNull());
+
+    expect(doc().querySelector('.md-colorized')!.textContent).toBe('const a =');
+  });
+
+  it('watches the drawn blocks\' widths, and follows no link a copy button sits in', () => {
+    const observed: Element[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      observe(target: Element): void { observed.push(target); }
+      disconnect(): void {}
+    });
+    Object.defineProperty(document, 'execCommand', { value: () => true, configurable: true });
+    try {
+      draw('<a href="https://example.com/">\n<pre><code>x</code></pre>\n</a>\n');
+      expect(observed).toContain(doc().querySelector('.code-block > pre'));
+
+      expect(fireEvent.click(doc().querySelector('.code-copy')!)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(document, 'execCommand');
+    }
+  });
+
   it('says an empty file is empty, not an error', () => {
     const { props } = draw('\n  \n');
     expect(doc().textContent).toBe('This file is empty.');

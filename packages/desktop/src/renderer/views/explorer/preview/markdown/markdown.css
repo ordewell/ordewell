@@ -108,6 +108,15 @@
   white-space: pre;
 }
 .md-body pre code { padding: 0; background: none; font-size: 13px; }
+/* The block around a <pre> (its copy and wrap tools, ui styles.css) is drawn as the box, so the tools stand beside the code. */
+.md-body .code-block {
+  margin: 0 0 1em;
+  border: 1px solid var(--ow-border);
+  border-radius: var(--ow-radius-md);
+  background: var(--ow-bg-code);
+}
+.md-body .code-block:last-child { margin-bottom: 0; }
+.md-body .code-block > pre { margin: 0; padding-right: var(--ow-space-1); border: 0; background: none; }
 
 /* Mermaid diagrams share the block rhythm of .md-body without overflowing the column. */
 .md-body .md-mermaid-slot { max-width: 100%; margin: 0 0 1em; }
