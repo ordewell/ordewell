@@ -613,7 +613,7 @@ async function reloadScenario(page) {
   check(await page.locator('.plan-revision-chip').count() === 1, 'reload: the plan marker is restored');
   check(await page.locator('.cmd-row').count() === 1, 'reload: a tool row survives reload (R1)');
   check(await page.locator('.subagent-card').count() === 1, 'reload: a subagent (with its digest) survives reload (R1)');
-  check(await page.locator('.subagent-card-digest').innerText() === 'No parser exists yet.', 'reload: the subagent digest is shown even collapsed');
+  check(await page.locator('.subagent-card-preview').innerText() === 'No parser exists yet.', 'reload: how the subagent\'s answer begins is shown collapsed');
   check(await page.locator('.activity-think').count() === 0, 'reload: thinking is deliberately NOT reconstructed (R1)');
   check(await page.locator('.usage-line').count() === 1, 'reload: the token line survives reload (R1)');
   check(await page.locator('.plan-dock .task-card').count() === 1, 'reload: the plan dock repopulates from the reload');

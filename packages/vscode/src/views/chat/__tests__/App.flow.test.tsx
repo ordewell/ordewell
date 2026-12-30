@@ -106,7 +106,7 @@ describe('chat plan flow', () => {
       { type: 'subagent_started', turnId: TURN, subagentId: 'sub-1', brief: 'explore auth' },
       call('read_file', { path: 'src/auth.ts' }, 'c-read', 'sub-1'),
     );
-    expect(document.querySelector('.subagent-card-status')!.textContent).toBe('running…');
+    expect(document.querySelector('.subagent-card-status')!.textContent).toBe('running · 1 step');
     expect(activityRows()).toEqual(['subagent-card']);
     expect(document.querySelector('.activity-group-toggle')!.textContent).toBe('Delegating to an agent');
 
@@ -116,7 +116,7 @@ describe('chat plan flow', () => {
     );
     expect(document.querySelector('.subagent-card-brief')!.textContent).toBe('explore auth');
     expect(document.querySelector('.subagent-card-status')!.textContent).toBe('done');
-    expect(document.querySelector('.subagent-card-digest')!.textContent).toBe('Digest: uses JWT.');
+    expect(document.querySelector('.subagent-card-preview')!.textContent).toBe('Digest: uses JWT.');
     expect(document.querySelector('.subagent-card-steps')).toBeNull();
   });
 

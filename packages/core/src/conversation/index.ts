@@ -22,6 +22,8 @@ export type { HeldPrompt, PromptHold, TakenPrompt } from './promptHold';
 export { NO_TURN, followTurn, stopTurn, closeTurn } from './turnGate';
 export type { TurnGate, GatedConversation } from './turnGate';
 export { hasHiddenDetail } from './detail';
+export { subagentCard } from './subagentCard';
+export type { SubagentCard } from './subagentCard';
 export { runNotice, taskStartedNotice } from './notices';
 export type { RunNoticeOptions } from './notices';
 export { wakeUpItems, hasLongReport, REPORT_PREVIEW_LINES } from './wakeUp';
