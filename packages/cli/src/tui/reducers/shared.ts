@@ -153,8 +153,8 @@ export type Effect =
   | { type: 'loadRunners'; sessionId?: string }
   /** The enabled runners and the allowlist, as they are saved now: what flags a task and ticks a picker. */
   | { type: 'loadScope'; sessionId?: string }
-  /** A read-only look at this workspace's repositories, branches and isolation, for the welcome. */
-  | { type: 'loadIsolationPreview' }
+  /** A read-only look at this workspace's repositories, branches and isolation, for the welcome. `quiet`: the last answer stays on screen until this one. */
+  | { type: 'loadIsolationPreview'; quiet?: true }
   /** The session changed last in this workspace, for the start screen. */
   | { type: 'loadLastGoal' }
   /** Opens a child plan's own socket, then reads it (ADR-0055 D20). A child that has one keeps it. */
@@ -317,6 +317,8 @@ export type Action =
   /** A key was saved and its vendor now plans with no model: `/planner`'s model step for it. */
   | { type: 'pickPlannerModel'; provider: string }
   /** The welcome's repositories and branches: `read` is the request this answers, so an older one cannot land on a newer. */
+  /** The terminal's window came to the front. */
+  | { type: 'windowFocused' }
   | { type: 'isolationPreviewLoading'; read: number }
   | { type: 'isolationPreviewLoaded'; preview: IsolationPreview; read: number }
   | { type: 'isolationPreviewFailed'; message: string; read: number }

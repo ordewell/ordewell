@@ -225,6 +225,33 @@ describe('openTerminal', () => {
     }
   });
 
+  it('is told when its window comes to the front, which is no key, and hands the reports back with the tty', () => {
+    const input = new FakeInput();
+    const output = new FakeOutput();
+    const onKey = vi.fn();
+    const onFocus = vi.fn();
+    const terminal = openTerminal({
+      input: input as unknown as NodeJS.ReadStream,
+      output: output as unknown as NodeJS.WriteStream,
+      onKey,
+      onFocus,
+      onResize: vi.fn(),
+    });
+    expect(output.writes.join('')).toContain('\x1b[?1004h');
+
+    input.emit('data', '\x1b[O');
+    expect(onFocus).not.toHaveBeenCalled();
+    input.emit('data', '\x1b[Ia');
+    expect(onFocus).toHaveBeenCalledTimes(1);
+    expect(onKey.mock.calls).toEqual([[{ name: 'char', char: 'a' }]]);
+
+    for (const [act, mode] of [['suspend', '\x1b[?1004l'], ['resume', '\x1b[?1004h'], ['close', '\x1b[?1004l']] as const) {
+      output.writes.length = 0;
+      terminal[act]();
+      expect(output.writes.join(''), act).toContain(mode);
+    }
+  });
+
   it('reset() leaves the mouse to the terminal when that is what the user chose', () => {
     const input = new FakeInput();
     const output = new FakeOutput();

@@ -3473,6 +3473,16 @@ describe('the welcome repositories and branches', () => {
     expect(types(h.actions)).toContain('daemonReconnected');
   });
 
+  it('says nothing of a quiet read until it answers, and starts no server for one', async () => {
+    const h = harness({ getIsolationPreview: vi.fn().mockResolvedValueOnce({ preview: ready }).mockRejectedValue(refused()) });
+
+    await runEffect({ type: 'loadIsolationPreview', quiet: true }, h.deps);
+    expect(h.actions).toEqual([{ type: 'isolationPreviewLoaded', preview: ready, read: 1 }]);
+
+    await runEffect({ type: 'loadIsolationPreview', quiet: true }, h.deps);
+    expect(h.actions).toHaveLength(1);
+  });
+
   it('numbers overlapping reads so the reducer can drop the older answer', async () => {
     const answers: Array<(value: { preview: IsolationPreview }) => void> = [];
     const h = harness({ getIsolationPreview: vi.fn().mockImplementation(() => new Promise((resolve) => { answers.push(resolve); })) });

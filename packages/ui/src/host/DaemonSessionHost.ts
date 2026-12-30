@@ -239,6 +239,11 @@ function isUnanswered(error: unknown): error is LostCall {
   return error instanceof LostCall && error.lost === 'unanswered';
 }
 
+/** A call that got no answer from the daemon at all, not even a refusal. */
+function isUnreached(error: unknown): boolean {
+  return error instanceof LostCall || (error instanceof DaemonRefusal && !error.status);
+}
+
 /** What a read-only view may still ask: local navigation, the catalog, and leaving for a new session. */
 const READ_ONLY_ALLOWED: ReadonlySet<WebviewToHost['type']> = new Set<WebviewToHost['type']>([
   'ready', 'refreshModels', 'lookForAgents', 'openLink', 'openTaskLog', 'openFile', 'lookAtAttachment', 'openAttachment', 'getTaskCommands', 'newSession',
@@ -513,6 +518,11 @@ export class DaemonSessionHost {
   private isolationRetry: (() => void) | null = null;
   /** Counts isolation preview reads: only the latest one shows or waits. */
   private isolationReads = 0;
+  /** Whether the latest isolation preview read is still out, and whether the checkout changed since it began. */
+  private isolationReading = false;
+  private isolationOutdated = false;
+  /** Whether the notice drawn is git's answer, not a failure. */
+  private isolationAnswered = false;
   /** Undoes the wait of the latest last session read for the daemon to be back; null before the first, so only a host that asked reads again. */
   private lastGoalRetry: (() => void) | null = null;
   private readonly agents: AgentDetection;
@@ -685,6 +695,8 @@ export class DaemonSessionHost {
     // A vendor list that failed is read again when the host comes to the front (ADR-0040).
     this.offFocus = env.onFocus(() => {
       this.agents.windowFocused();
+      // Committed, switched or edited in another window: the notice names the checkout of now.
+      this.checkoutChanged();
       // Merged in a terminal, or a run that ended meanwhile: the empty screen says it as it is now.
       if (this.fresh && this.lastGoalRetry) void this.readLastGoal();
     });
@@ -867,14 +879,18 @@ export class DaemonSessionHost {
   /**
    * The workspace's isolation as the startup view and the approval card show
    * it (W2, W4). Read per chat that mounts, as VS Code reads it per webview;
-   * a failed read is a `failed` preview, never a missing one.
+   * a failed read is a `failed` preview, never a missing one. `again`: an
+   * answer is on screen, which a daemon that cannot be reached leaves there
+   * until it is back.
    */
-  private async readIsolationPreview(): Promise<void> {
+  private async readIsolationPreview(again = false): Promise<void> {
     // Two chats read at their ready at once: only the latest read shows its
     // answer or waits, so an older one that settles late neither hides a
     // newer preview nor leaves a listener behind.
     this.isolationRetry?.();
     const read = ++this.isolationReads;
+    this.isolationReading = true;
+    this.isolationOutdated = false;
     let inFlight = true;
     let connectedMeanwhile = false;
     // The read at ready can come before the daemon is up, and nothing else
@@ -885,7 +901,7 @@ export class DaemonSessionHost {
     const stop = this.transport.onStatus((status) => {
       if (status.state !== 'connected') return;
       if (inFlight) connectedMeanwhile = true;
-      else void this.readIsolationPreview();
+      else void this.readIsolationPreview(again);
     });
     this.isolationRetry = stop;
     try {
@@ -893,13 +909,44 @@ export class DaemonSessionHost {
       if (read !== this.isolationReads) return;
       stop();
       this.isolationRetry = null;
+      this.isolationReading = false;
+      this.isolationAnswered = true;
       this.emit({ type: 'isolationPreview', preview: answer.preview });
+      if (this.isolationOutdated) void this.readIsolationPreview(true);
     } catch (error) {
       if (read !== this.isolationReads) return;
       inFlight = false;
-      this.emit({ type: 'isolationPreview', preview: { status: 'failed', repos: [], shared: [], error: messageOf(error) } });
-      if (connectedMeanwhile) void this.readIsolationPreview();
+      this.isolationReading = false;
+      if (!again || !isUnreached(error)) {
+        this.isolationAnswered = false;
+        this.emit({ type: 'isolationPreview', preview: { status: 'failed', repos: [], shared: [], error: messageOf(error) } });
+      }
+      if (connectedMeanwhile || this.isolationOutdated) void this.readIsolationPreview(again);
     }
+  }
+
+  /**
+   * The checkout moved, or may have: a commit, a switch, a stash or an edit,
+   * here or in a terminal. Where the notice is on screen it is read again, the
+   * last answer staying drawn until the next. Changes that come while a read
+   * is out bring one more after it, however many they are, so a burst in a
+   * large repository never runs two at once nor puts the answer off for good.
+   */
+  checkoutChanged(): void {
+    // Before the first chat is up there is no notice: its own read is the first.
+    if (this.isolationReads === 0 || !this.namesCheckout()) return;
+    if (this.isolationReading) this.isolationOutdated = true;
+    else void this.readIsolationPreview(this.isolationAnswered);
+  }
+
+  /** Whether the notice is drawn: on the empty screen, and on the card of a plan that waits to be run. */
+  private namesCheckout(): boolean {
+    return this.fresh || this.draftWaits();
+  }
+
+  private draftWaits(): boolean {
+    const { plan, isExecuting } = this.snapshot.state;
+    return !isExecuting && plan !== null && plan.tasks.length > 0 && (plan.status === 'draft' || plan.status === 'rejected');
   }
 
   /** The folder's last session for the empty screen. A failed read is none, asked again once the daemon is back. */
@@ -1406,8 +1453,6 @@ export class DaemonSessionHost {
   /** A blank session: nothing is created on the daemon until the first message starts the planner. */
   newSession(): void {
     this.blank();
-    // Its screen names the commit the next run starts from, which a merge in the session before it moved.
-    void this.readIsolationPreview();
   }
 
   /** `offer`: text for the composer, ahead of a kept message the session gives back: the composer takes one unsent prompt, so they go as one. */
@@ -1418,6 +1463,8 @@ export class DaemonSessionHost {
     if (offer) this.keptUnsent.set(sessionId, [{ text: offer }, ...(this.keptUnsent.get(sessionId) ?? [])]);
     this.switchTo(sessionId, true, '');
     this.emit({ type: 'setState', state: 'empty' });
+    // Its screen names the commit the next run starts from, which a merge in the session before it moved.
+    void this.readIsolationPreview();
   }
 
   /** Re-read the plan now, as after a command whose result the socket may not carry. */
@@ -2606,6 +2653,8 @@ export class DaemonSessionHost {
   private async startingRun(call: () => Promise<unknown>): Promise<void> {
     // Starting is asking to be connected: without the socket the run would not be drawn.
     this.reconnectSession();
+    // The run reads the checkout itself; the card is there again if it is refused or asks about uncommitted changes.
+    this.checkoutChanged();
     this.view.run.clearIsolation();
     try {
       await call();
@@ -2694,8 +2743,11 @@ export class DaemonSessionHost {
 
   private showPlan(plan: SurfacePlan): void {
     const status = this.dock && plan.status !== 'running' ? this.dock : plan.status;
+    const waited = this.draftWaits();
     this.emit({ type: 'planUpdated', plan: { ...plan, status } });
     this.emit({ type: 'setState', state: plan.tasks.length === 0 ? 'empty' : plan.status === 'draft' || plan.status === 'rejected' ? 'planDraft' : 'approved' });
+    // Planning took its time: the card that offers the run names the checkout of now.
+    if (!waited && this.draftWaits()) this.checkoutChanged();
   }
 
   /** `resend` is the message a failed planner turn answered, which Try Again sends again. */
@@ -2748,6 +2800,7 @@ export class DaemonSessionHost {
         return;
       case 'merged':
         this.emit({ type: 'merged' });
+        this.checkoutChanged();
         // The hint is asked for first: main hands out none while the notice is owed, so one merge never brings both.
         this.sayShareHint();
         if (cue.feedbackDue) this.feedbackDue();

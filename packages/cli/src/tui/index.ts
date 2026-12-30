@@ -360,6 +360,7 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
       used();
       app.dispatch({ type: 'key', key });
     },
+    onFocus: () => app.dispatch({ type: 'windowFocused' }),
     onResize: (rows, cols) => app.dispatch({ type: 'resize', rows, cols }),
     onRepaint: () => {
       if (terminal) app.dispatch({ type: 'resize', ...terminal.size() });

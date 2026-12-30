@@ -730,6 +730,8 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
 
     services.context.subscriptions.push(
       services.chatProvider.onMessage((msg) => routeWebviewMessage(msg, routerDeps)),
+      // Committed or switched in Source Control beside it, with the window in front all along.
+      services.chatProvider.onShown(() => { refreshIsolationPreview(); refreshLastGoal(); }),
     );
 
     restoreState(persistenceDeps());

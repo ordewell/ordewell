@@ -9,6 +9,11 @@ const SHOW_CURSOR = '\x1b[?25h';
 // them as keystrokes, so a pasted newline cannot submit the input.
 const PASTE_MODE_ON = '\x1b[?2004h';
 const PASTE_MODE_OFF = '\x1b[?2004l';
+// Focus reporting: the terminal says when its window or pane comes to the
+// front, which is when what was done in another one is worth reading again.
+// tmux passes it on with `focus-events on`; a terminal without it is silent.
+const FOCUS_REPORTS_ON = '\x1b[?1004h';
+const FOCUS_REPORTS_OFF = '\x1b[?1004l';
 // Kitty keyboard protocol "disambiguate" flag (1): without it, most terminals
 // send Shift+Enter as the same bytes as plain Enter. Supporting terminals then
 // emit the CSI-u form keys.ts decodes; others just ignore the unrecognized CSI.
@@ -101,6 +106,8 @@ export interface TerminalOptions {
   /** Capture the mouse for wheel scrolling, at the cost of drag-select. On unless refused. */
   mouse?: boolean;
   onKey(key: Key): void;
+  /** The window came to the front; only a terminal that reports focus says so. */
+  onFocus?(): void;
   onResize(rows: number, cols: number): void;
   /** The palette changed under a frame already drawn — the terminal reported its background. */
   onRepaint?(): void;
@@ -168,7 +175,7 @@ export function openTerminal(options: TerminalOptions): Terminal {
    * settles whatever a tmux reattach or a Ctrl-Z left behind.
    */
   const modes = (): string =>
-    ALT_SCREEN_ON + HIDE_CURSOR + PASTE_MODE_ON + KITTY_KEYBOARD_ON +
+    ALT_SCREEN_ON + HIDE_CURSOR + PASTE_MODE_ON + FOCUS_REPORTS_ON + KITTY_KEYBOARD_ON +
     ALT_SCROLL_SAVE + ALT_SCROLL_OFF + (mouse ? MOUSE_TRACKING_ON : '');
 
   output.write(modes() + CLEAR + (style.enabled ? BACKGROUND_QUERY : ''));
@@ -203,7 +210,10 @@ export function openTerminal(options: TerminalOptions): Terminal {
       fullRepaint = true;
       options.onRepaint?.();
     }
-    for (const key of decode(rest)) options.onKey(key);
+    for (const key of decode(rest)) {
+      if (key.name === 'focusin') options.onFocus?.();
+      else if (key.name !== 'focusout') options.onKey(key);
+    }
   };
   const onResize = () => {
     // A resize while the child owns the screen is the child's to repaint; our
@@ -293,7 +303,7 @@ export function openTerminal(options: TerminalOptions): Terminal {
       // this tty must find autowrap and the cursor as a shell leaves them, and
       // stay on the main screen so its own output is what the user sees.
       output.write(
-        MOUSE_TRACKING_OFF + ALT_SCROLL_RESTORE + KITTY_KEYBOARD_OFF + PASTE_MODE_OFF + AUTOWRAP_ON + SHOW_CURSOR + ALT_SCREEN_OFF,
+        MOUSE_TRACKING_OFF + ALT_SCROLL_RESTORE + KITTY_KEYBOARD_OFF + FOCUS_REPORTS_OFF + PASTE_MODE_OFF + AUTOWRAP_ON + SHOW_CURSOR + ALT_SCREEN_OFF,
       );
       // Paused rather than merely un-decoded: the child owns every byte typed
       // from here until it exits, and none may land in a frame behind it.
@@ -320,7 +330,7 @@ export function openTerminal(options: TerminalOptions): Terminal {
       // frame is large enough to split across OS writes. Before raw mode goes,
       // as in `suspend()`, so the mouse is handed back.
       output.write(
-        MOUSE_TRACKING_OFF + ALT_SCROLL_RESTORE + KITTY_KEYBOARD_OFF + PASTE_MODE_OFF + AUTOWRAP_ON + SHOW_CURSOR + ALT_SCREEN_OFF,
+        MOUSE_TRACKING_OFF + ALT_SCROLL_RESTORE + KITTY_KEYBOARD_OFF + FOCUS_REPORTS_OFF + PASTE_MODE_OFF + AUTOWRAP_ON + SHOW_CURSOR + ALT_SCREEN_OFF,
       );
       if (input.isTTY) input.setRawMode(false);
       input.pause();

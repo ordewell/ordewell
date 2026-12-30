@@ -55,6 +55,9 @@ const ESCAPES: Record<string, string> = {
   '\x1b[5~': 'pageup',
   '\x1b[6~': 'pagedown',
   '\x1b[Z': 'shift-tab',
+  // No keys: the window came to the front or left it (see terminal.ts).
+  '\x1b[I': 'focusin',
+  '\x1b[O': 'focusout',
   // xterm-style Alt modifier (3), used by most Linux terminals.
   '\x1b[1;3C': 'alt-right',
   '\x1b[1;3D': 'alt-left',

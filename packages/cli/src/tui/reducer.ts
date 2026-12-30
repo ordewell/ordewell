@@ -5,7 +5,7 @@ import { activeToken, argCompletions, argContext, canonicalCommandName, composer
 import { applyKey, commit } from './editor';
 import { endRunningCompactions, hear, say, sayPrompt, wiped } from './transcript';
 import { announceMerge, askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
-import { continuesTask, findTask, isTaskRunning, offeredGoal, planPaneOpen, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState, draftStarted, startExamples } from './state';
+import { continuesTask, findTask, isTaskRunning, offeredGoal, planPaneOpen, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples } from './state';
 import type { Key } from './keys';
 import { askDeleteSession, handleOverlayKey } from './reducers/overlays';
 import { syncApprovals } from './reducers/approvals';
@@ -654,6 +654,10 @@ function reduceAction(state: TuiState, action: Action): Step {
           isolationPreview: { status: 'failed', repos: [], shared: [], error: action.message },
           isolationPreviewRead: action.read,
         });
+
+    // Committed, switched or edited in another window: the welcome names the checkout of now.
+    case 'windowFocused':
+      return step(state, onStartScreen(state) ? [{ type: 'loadIsolationPreview', quiet: true }] : []);
 
     case 'lastGoalLoaded':
       return step(draftStarted(state) ? { ...state, lastGoalHeld: action.last } : { ...state, lastGoal: action.last, lastGoalHeld: undefined });

@@ -54,6 +54,7 @@ function useCheckout(api: FrameApi): { loaded: Loaded | undefined; refresh(): Pr
   const [loaded, setLoaded] = useState<Loaded>();
   const reading = useRef(false);
   const queued = useRef(false);
+  const seen = useRef('');
 
   const refresh = useCallback(async (): Promise<void> => {
     if (reading.current) { queued.current = true; return; }
@@ -62,6 +63,10 @@ function useCheckout(api: FrameApi): { loaded: Loaded | undefined; refresh(): Pr
       do {
         queued.current = false;
         const repos = await readCheckout(api.workspace);
+        // Moved in a terminal, with no focus to tell it: the first screen's notice reads its own again.
+        const now = JSON.stringify(repos);
+        if (now !== seen.current) daemonHost(api.workspace).checkoutChanged();
+        seen.current = now;
         setLoaded(repos.length === 0
           ? { repos, error: 'No git repository in this workspace, so there is nothing to commit.' }
           : { repos });
