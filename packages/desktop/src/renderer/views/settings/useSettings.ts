@@ -170,7 +170,8 @@ export function useSettings(host: DaemonHost, sessionId: string): {
   view: SettingsView;
   refresh(): Promise<void>;
   rescan(): Promise<void>;
-  update(body: Record<string, unknown>): Promise<void>;
+  /** Whether it was saved. */
+  update(body: Record<string, unknown>): Promise<boolean>;
   updateRun(change: Partial<GlobalRunSettings>): Promise<void>;
   setRunner(id: string, enabled: boolean): Promise<void>;
   addAccount(runner: string, label: string, home?: string): AccountChange;
@@ -352,7 +353,7 @@ export function useSettings(host: DaemonHost, sessionId: string): {
     setView((current) => (current.prefs ? { ...current, prefs: { ...current.prefs, theme } } : current));
   }), []);
 
-  const update = useCallback(async (body: Record<string, unknown>): Promise<void> => {
+  const update = useCallback(async (body: Record<string, unknown>): Promise<boolean> => {
     setView((current) => ({ ...current, busy: true, error: undefined }));
     try {
       const next = await host.saveSettings({ ...body, ...sessionParam() });
@@ -360,14 +361,16 @@ export function useSettings(host: DaemonHost, sessionId: string): {
       // has left since is not the one shown, whose own read draws it.
       if (next === null || shownSession.current !== sessionId) {
         setView((current) => ({ ...current, busy: false }));
-        return;
+        return next !== null;
       }
       setView((current) => ({ ...current, busy: false, settings: next }));
       // Settings is not the chat's own picker: the chat only learns the new
       // planner, model or allowlist from a detection, as the pills' picks do.
       if (touchesPlanner(body)) void host.handle({ type: 'refreshModels' });
+      return true;
     } catch (error) {
       setView((current) => ({ ...current, busy: false, error: messageOf(error) }));
+      return false;
     }
   }, [host, host.workspace, sessionId, sessionParam]);
 

@@ -80,7 +80,7 @@ function Toggle({ label, checked, hint, disabled, onChange }: { label: string; c
 }
 
 /** Restore for the Run section: it asks inline first, so a stray click never overwrites six settings. */
-function RestoreRunDefaults({ disabled, onRestore }: { disabled: boolean; onRestore(): Promise<void> }): JSX.Element {
+function RestoreRunDefaults({ disabled, onRestore }: { disabled: boolean; onRestore(): Promise<unknown> }): JSX.Element {
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return <Button size="sm" disabled={disabled} onClick={() => setAsking(true)}>Restore defaults</Button>;
@@ -105,7 +105,8 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
   modelsPending: boolean;
   busy: boolean;
   onPlanner(provider: string): void;
-  onModel(model: string): void;
+  /** Whether it was saved. */
+  onModel(model: string): Promise<boolean>;
   onEffort(effort: string): void;
 }): JSX.Element {
   const listed = models ?? [];
@@ -131,9 +132,12 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
   const useTyped = (): void => {
     const id = typedPlannerModelId(settings.aiProvider, typed);
     if (!id || busy) return;
-    onModel(id);
-    setTyped('');
-    setTyping(false);
+    // The box holds the id until it is saved, so one that did not get through is still there to use again.
+    void onModel(id).then((saved) => {
+      if (!saved) return;
+      setTyped('');
+      setTyping(false);
+    });
   };
   const modelFieldId = useId();
   const effortId = useId();
@@ -165,7 +169,7 @@ function Planner({ settings, backends, runner, models, noModel, modelsPending, b
       </label>
       <label className="settings-field" htmlFor={modelFieldId}>
         <span className="settings-label">Planner model</span>
-        <select className="ow-select" id={modelFieldId} aria-label="Planner model" value={settings.orchestratorModel} disabled={busy || modelsPending || choices.length === 0} onChange={(event) => onModel(event.target.value)}>
+        <select className="ow-select" id={modelFieldId} aria-label="Planner model" value={settings.orchestratorModel} disabled={busy || modelsPending || choices.length === 0} onChange={(event) => { void onModel(event.target.value); }}>
           {choices.length === 0 && <option value={settings.orchestratorModel}>{settings.orchestratorModel || unassigned || 'No model listed'}</option>}
           {choices.map((candidate) => <option key={candidate.modelId} value={candidate.modelId}>{candidate.modelLabel || candidate.modelId || unassigned}</option>)}
         </select>
@@ -324,7 +328,7 @@ function SettingsTab({ host, platform, machine }: { host: DaemonHost; platform: 
           modelsPending={!models && (modelsLoading || modelsError !== undefined)}
           onPlanner={(provider) => { void update({ env: { AI_PROVIDER: provider } }); }}
           // The planner the list was drawn for goes with the pick, so a model is never saved for another planner (ADR-0009).
-          onModel={(model) => { void update({ env: { AI_PROVIDER: settings.aiProvider }, orchestratorModel: model }); }}
+          onModel={(model) => update({ env: { AI_PROVIDER: settings.aiProvider }, orchestratorModel: model })}
           onEffort={(effort) => { void update({ plannerThinkingEffort: effort }); }}
         />
         {modelsLoading && <LoadingState inline label={models ? 'Refreshing models…' : 'Loading models…'} />}

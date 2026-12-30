@@ -5,6 +5,8 @@ import type { KeptSends, SentWords } from './sending';
 /** Where words are written in a session: the main planner's chat, a new session's goal, the notes on Needs you and the answers to subplanners' questions, a subplanner's chat, or a task's. */
 export const CHAT = 'chat';
 export const GOAL = 'goal';
+/** The id a goal was last sent under, while it may stand: a later screen has an id of its own, and could start it twice. */
+export const GOAL_SENT = 'goal/sent';
 export const NEEDS = 'needs';
 export const ANSWERS = 'answers';
 export const childChat = (childId: string): string => `child/${childId}`;

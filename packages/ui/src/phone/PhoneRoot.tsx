@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PhoneBridge, PhoneSessionStart } from './bridge';
-import { GOAL, PhoneDrafts } from './drafts';
+import { GOAL, GOAL_SENT, PhoneDrafts } from './drafts';
 import { PhoneFiles } from './files';
 import { PhoneApp } from './PhoneApp';
 import { PhoneSessionHost } from './phoneSessionHost';
@@ -31,16 +31,26 @@ export function PhoneRoot({ start, bridge, transport, navigation, onSettings, on
   useEffect(() => files.keepDrafted(), [files]);
   const [goalFiles] = useState(() => files.of(GOAL));
   const [goal, setGoal] = useState(() => drafts.of(GOAL).read());
-  const writeGoal = (text: string): void => { setGoal(text); drafts.of(GOAL).write(text); };
+  const writeGoal = (text: string): void => {
+    setGoal(text);
+    drafts.of(GOAL).write(text);
+    if (text === '') drafts.of(GOAL_SENT).write('');
+  };
+  const [doubt] = useState(() => !['', start.sessionId].includes(drafts.of(GOAL_SENT).read()));
   useSession(host);
   const { started } = host;
   const told = useRef(start.start === undefined);
   useEffect(() => {
     if (started && !told.current) {
       told.current = true;
+      // The goal and its files stay until now, so a page ended while the start was out leaves them to the next one.
+      // Let go before the app is told: from then on it keeps what the page writes with the session.
+      drafts.of(GOAL).write('');
+      drafts.of(GOAL_SENT).write('');
+      drafts.writeFiles(GOAL, []);
       host.tellStarted();
     }
-  }, [host, started]);
+  }, [host, started, drafts]);
   useEffect(() => { onHost?.(host); void host.show(); }, [host, onHost]);
 
   const moving = useRef(false);
@@ -64,8 +74,7 @@ export function PhoneRoot({ start, bridge, transport, navigation, onSettings, on
 
   if (start.start && !started) {
     return <StartScreen host={host} transport={transport} navigation={navigation} projects={start.start.projects} onProject={choose} goal={goal} onGoal={writeGoal} files={goalFiles}
-      // A goal on its way is not offered again to someone who leaves meanwhile; one that did not start is.
-      onSent={(gone) => drafts.of(GOAL).write(gone ? '' : goal)} />;
+      doubt={doubt} onSent={(out) => drafts.of(GOAL_SENT).write(out ? start.sessionId : '')} />;
   }
   return <PhoneApp host={host} transport={transport} navigation={navigation} onSettings={onSettings} onWaiting={onWaiting} kept={start.place} drafts={drafts} files={files} />;
 }

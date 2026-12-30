@@ -3,6 +3,7 @@ import TaskCard from './TaskCard';
 import PlanHeader from './PlanHeader';
 import { planLookOf, usePlanFilter } from '../planFilter';
 import { useTouch } from '../touch';
+import { useBoxWords, useWordsCameBack } from '../boxWords';
 import GroupedRows from './GroupedRows';
 import { BranchProvider } from './PlanBranch';
 import NewTaskCard from './NewTaskCard';
@@ -225,6 +226,8 @@ export default function PlanCardGroup({
   // On a phone it is with the rest of the usage (UsageLine), and the plan keeps the room.
   const totalUsage = useTouch() ? null : tasksTotalText(tasks);
   const stages = useMemo(() => (rows ? stagesOf(tasks) : null), [rows, tasks]);
+  // A task that was not added is shown in its form, even where none can be added now.
+  const unadded = useWordsCameBack(useBoxWords(), 'newTask');
   // Rows are grouped under one heading per stage: a task ordered after a later stage's still sits in its own.
   const sorted = stages ? [...tasks].sort((a, b) => stages.get(a.id)! - stages.get(b.id)!) : tasks;
 
@@ -374,7 +377,7 @@ export default function PlanCardGroup({
       <BranchProvider tree={tree} onOpen={openBelow}>
         <GroupedRows list={list} rows={rows} stages={byStage} open={expandedTaskId} onLeaveOpen={() => setExpandedTaskId(null)} onKeyDown={keys} draw={draw} />
       </BranchProvider>
-      {!isExecuting && onAddTask && !(list.started && filter) && (
+      {onAddTask && (unadded || (!isExecuting && !(list.started && filter))) && (
         <NewTaskCard tasks={sorted} runners={runners} models={models}
           modelsByRunner={modelsByRunner} modesByRunner={modesByRunner}
           onAdd={onAddTask} />

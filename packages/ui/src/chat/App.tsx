@@ -29,6 +29,7 @@ import PendingMessages, { type PendingMessage } from './components/PendingMessag
 import { PlanRevisionContext } from './planRevision';
 import HandoffCard from './components/HandoffCard';
 import { RowAnswersContext, type RowAnswers } from './components/RowAnswer';
+import { BoxWords, BoxWordsContext } from './boxWords';
 import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
@@ -149,6 +150,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
   const [childNotice, setChildNotice] = useState<ChildNotice>(NO_CHILD_NOTICE);
   const childComposer = useChildDrafts(bridge, setChildNotice);
   const childAnswers = useChildAnswers(bridge, setChildNotice);
+  const [boxWords] = useState(() => new BoxWords());
+  useEffect(() => bridge.subscribe(boxWords.receive), [bridge, boxWords]);
   // A childView on its way when the person left, of any child, is one the host
   // has since closed, so none is drawn until they open one again.
   const childLeft = useRef(false);
@@ -1217,6 +1220,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
           {runnerNotice.line}: <a href={runnerNotice.docs}>how to fix it</a>
         </div>
       )}
+      <BoxWordsContext.Provider value={boxWords}>
       <RowAnswersContext.Provider value={rowAnswers}>
       <OpenNeedsYouContext.Provider value={hostOpensNeedsYou ?? (layout === 'chat' && inboxView.enabled ? openInbox : null)}>
       <PlanCardGroup
@@ -1275,6 +1279,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
       />
       </OpenNeedsYouContext.Provider>
       </RowAnswersContext.Provider>
+      </BoxWordsContext.Provider>
       {run.handoff && !isExecuting && !run.runMerge?.waitingAtGate && (
         <HandoffCard
           repos={run.handoff.repos}
