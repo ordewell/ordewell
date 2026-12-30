@@ -3,7 +3,9 @@
 #
 #   build-and-test   what needs proving once on Linux: sandbox, verify scripts,
 #                    guards, planner loop, binary, bench, VS Code integration,
-#                    the desktop app's e2e
+#                    the desktop app's terminal and crypto checks
+#   desktop-e2e (n/2)
+#                    the desktop app's e2e, its spec files split between two shards
 #   desktop-tour (n/2)
 #                    the desktop app's visual tour, each leg walking every
 #                    state and shooting its share of the (theme, size) pairs
@@ -170,8 +172,9 @@ jobs:
 
   # What only needs proving once, on Linux: the bubblewrap sandbox, the verify
   # scripts and guards, the planner loop, the standalone binary, the bench
-  # harnesses, the VS Code integration test and the desktop app's e2e. The
-  # suites themselves run in `coverage`, and again on Windows below.
+  # harnesses, the VS Code integration test and the desktop app's terminal and
+  # crypto checks. The suites themselves run in `coverage`, and again on Windows
+  # below; the app's e2e runs in `desktop-e2e`.
   #
   # The lockfile records the rollup and esbuild binaries of every platform npm
   # publishes (npm ci demands them all, not only the ones it installs), so
@@ -187,7 +190,7 @@ jobs:
     needs: scope
     if: ${{ !cancelled() && needs.scope.outputs.proof == '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 15
     outputs:
       confirmed: ${{ steps.confirm.outputs.confirmed }}
 
@@ -341,8 +344,9 @@ jobs:
         run: npm run test:bench
 
       # Desktop last: its renderer is built from ui's dist, and the app forks web's.
-      # Only the integration test and the desktop e2e below read these builds,
-      # and only the e2e launches Electron.
+      # The integration test below reads these builds, and the Noise vectors run
+      # in Electron's own binary. `npm run ci` takes this step for every job's
+      # builds, the desktop e2e's among them.
       - name: Build (ui, vscode, cli, web & desktop)
         id: build-rest
         if: needs.scope.outputs.integration != 'false' || needs.scope.outputs.desktop != 'false'
@@ -436,19 +440,94 @@ jobs:
           mkdir -p "$ORDEWELL_TEST_WORKSPACE"
           xvfb-run -a npm run test:integration -w ordewell
 
-      # The built Electron app, walked from its welcome window to a merge on the
-      # checkout's branch: the planner is bench/live's mock provider and the
-      # runner bench/pipeline's fake-claude, so it needs no key and no network.
+      - name: Confirm every step this change owed ran
+        id: confirm
+        env:
+          JOB: ${{ github.job }}
+          SCOPE: ${{ needs.scope.outputs.scope }}
+          STEPS: ${{ toJSON(steps) }}
+        run: node scripts/ci-scope.mjs confirm
+
+  # The built Electron app, walked from its welcome window to a merge on the
+  # checkout's branch: the planner is bench/live's mock provider and the runner
+  # bench/pipeline's fake-claude, so it needs no key and no network. Playwright
+  # splits the spec files between the shards, so together they run each once.
+  # A job of its own because it was most of build-and-test's time, and the
+  # merge queue waits for the slowest job. The scope's `desktop` gates both
+  # shards, and `Required checks` reads them as one job.
+  desktop-e2e:
+    name: desktop-e2e (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.desktop != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    outputs:
+      confirmed: ${{ steps.confirm.outputs.confirmed }}
+
+    env:
+      ORDEWELL_NO_VERSION_CHECK: '1'
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install dependencies and build every package
+        id: setup
+        uses: ./.github/actions/setup
+        with:
+          build: all
+          electron: true
+
+      # The specs type into the user's shells, zsh among them, and the app's
+      # planner finds ripgrep and bubblewrap in /usr/bin.
+      - name: Install bubblewrap, zsh and ripgrep if the image lacks them
+        run: |
+          missing=()
+          command -v bwrap >/dev/null 2>&1 || missing+=(bubblewrap)
+          command -v zsh >/dev/null 2>&1 || missing+=(zsh)
+          command -v rg >/dev/null 2>&1 || missing+=(ripgrep)
+          [ ${#missing[@]} = 0 ] && exit 0
+          for attempt in 1 2 3 4; do
+            if sudo apt-get update && sudo apt-get install -y "${missing[@]}"; then exit 0; fi
+            if [ "$attempt" = 4 ]; then exit 1; fi
+            echo "::warning::apt-get failed (try $attempt of 4); trying again in $((attempt * 15))s."
+            sleep $((attempt * 15))
+          done
+
+      # The host build-and-test's sandbox step leaves: the app's planner runs
+      # sandboxed wherever the change could reach the sandbox.
+      - name: Let bubblewrap start, as the sandbox step does
+        if: needs.scope.outputs.sandbox != 'false'
+        env:
+          ORDEWELL_SANDBOX_SETUP: only
+        run: bash scripts/linux-sandbox-e2e.sh
+
+      - name: Install xvfb if the image lacks it
+        run: |
+          command -v xvfb-run >/dev/null 2>&1 && exit 0
+          # A mirror that misses a fetch, or an apt lock the image's own updater
+          # holds, is no verdict on the change.
+          for attempt in 1 2 3 4; do
+            if sudo apt-get update && sudo apt-get install -y xvfb; then exit 0; fi
+            if [ "$attempt" = 4 ]; then exit 1; fi
+            echo "::warning::apt-get failed (try $attempt of 4); trying again in $((attempt * 15))s."
+            sleep $((attempt * 15))
+          done
+
       - name: Desktop app — offline e2e (mock planner, fake runner)
         id: desktop-e2e
-        if: needs.scope.outputs.desktop != 'false'
-        run: xvfb-run -a npm run test:desktop-e2e
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: xvfb-run -a npm run test:desktop-e2e -w packages/desktop -- "--shard=$SHARD"
 
       - name: Upload the desktop e2e report
-        if: ${{ failure() && needs.scope.outputs.desktop != 'false' }}
+        if: ${{ failure() }}
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-e2e-report
+          name: desktop-e2e-report-${{ matrix.shard }}-of-${{ strategy.job-total }}
           path: |
             packages/desktop/test-results
             packages/desktop/playwright-report
@@ -1263,7 +1342,7 @@ jobs:
   required-checks:
     name: Required checks
     if: ${{ !cancelled() || github.event_name != 'pull_request' }}
-    needs: [scope, build-and-test, desktop-tour, typecheck, coverage, coverage-merge, lint, package, relay, ios, real-engine, windows, windows-harness, seed-caches, seed-caches-windows]
+    needs: [scope, build-and-test, desktop-e2e, desktop-tour, typecheck, coverage, coverage-merge, lint, package, relay, ios, real-engine, windows, windows-harness, seed-caches, seed-caches-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 

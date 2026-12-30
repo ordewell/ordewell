@@ -250,6 +250,7 @@ export const STEPS = {
   'Noise vectors under Electron': () => sh('node', ['scripts/noise-vectors.mjs', '--electron']),
   'Desktop terminal tests — real zsh': (step) => runNpm(['run', 'test:shells', '-w', 'packages/desktop'], toolsEnv(step)),
   'VS Code integration test (synthetic runner — no API key)': integrationTest,
+  // ci.yml splits it into shards only to finish sooner; here it runs whole.
   'Desktop app — offline e2e (mock planner, fake runner)': () => withDisplay('the desktop e2e', ['run', 'test:desktop-e2e']),
   // ci.yml splits the tour into legs by TOUR_LEG; with none set, this one walk shoots every leg's share.
   'Desktop app — visual tour and layout checks': () => withDisplay('the visual tour', ['run', 'desktop:tour'], { TOUR_STRICT: '1' }),
@@ -280,6 +281,8 @@ const CI_ONLY = {
   'Install dependencies': 'the first step checks node_modules against the lockfile: run `npm ci` yourself when it does not match',
   'Install bubblewrap, zsh, ripgrep and pytest if the image lacks them': 'the sandbox step installs the first three itself where sudo does not prompt; pytest is named as unverified where it is missing',
   'Install dependencies and build every package': 'the first job’s two build steps build the same packages',
+  'Install bubblewrap, zsh and ripgrep if the image lacks them': 'the desktop e2e job’s setup; the sandbox step installs the same three where sudo does not prompt',
+  'Let bubblewrap start, as the sandbox step does': 'the sandbox step above does the same setup where sudo does not prompt',
   'Build the Windows suite dependencies': 'the first job’s builds already supply core, ui, cli and web; Windows tests remain unsharded here',
   'Build the Windows harness dependencies': 'the first job’s builds already supply core, ui and the VS Code extension bundle',
   // The seed jobs run only on a push to main the merge queue proved, to save its caches.

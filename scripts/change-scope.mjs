@@ -48,9 +48,11 @@ export const STEPS_BY_JOB = {
     // install, which the relay job does without.
     relay: ['phone-e2e'],
     integration: ['vscode-integration'],
-    desktop: ['electron-noise', 'desktop-shells', 'desktop-e2e'],
+    desktop: ['electron-noise', 'desktop-shells'],
     binary: ['build-binary', 'drive-binary'],
   },
+  // The app's acceptance e2e, a matrix of shards that split its spec files; each confirms this.
+  'desktop-e2e': { desktop: ['desktop-e2e'] },
   // The visual tour is one long walk, so it has a job of its own, a matrix of
   // legs that each walk every state and shoot a share of it; each leg confirms this.
   'desktop-tour': { tour: ['desktop-tour'] },
