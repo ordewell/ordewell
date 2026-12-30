@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { LineTail, headLines } from '../lineTail';
+import { LineTail, headLines, failedStreams } from '../lineTail';
 
 const same = (text: string) => text;
 const lines = (from: number, count: number) => Array.from({ length: count }, (_, i) => `line ${String(from + i).padStart(3, '0')}`).join('\n');
@@ -120,5 +120,23 @@ describe('headLines', () => {
 
   it('says so when even the first line is longer than the limit', () => {
     expect(headLines('x'.repeat(40) + '\nnext', 10)).toBe('[a line of 40 chars, too long to show]');
+  });
+});
+
+describe('failedStreams', () => {
+  it('shows stderr, then stdout under its mark, and one stream alone unmarked', () => {
+    expect(failedStreams('out', 'err', 100)).toEqual({ text: 'err\n[stdout]\nout', truncated: false });
+    expect(failedStreams('out', '', 100)).toEqual({ text: 'out', truncated: false });
+    expect(failedStreams('', 'err', 100)).toEqual({ text: 'err', truncated: false });
+    expect(failedStreams('', '', 100)).toEqual({ text: '', truncated: false });
+  });
+
+  it('says what it cut, and a long stderr does not push stdout out', () => {
+    const long = lines(0, 100);
+    expect(failedStreams(long, long, 80)).toEqual({
+      text: `${lines(0, 9)}\n[... stderr truncated, ${long.length} chars in all]\n[stdout]\n${lines(0, 2)}\n[... stdout truncated, ${long.length} chars in all]`,
+      truncated: true,
+    });
+    expect(failedStreams(long, '', 20).text).toBe(`${lines(0, 2)}\n[... output truncated, ${long.length} chars in all]`);
   });
 });

@@ -398,7 +398,7 @@ describe('PoolFileSystem', () => {
         const result = await new Exposed(tmpDir).exec('cat long-stderr.txt >&2; exit 1');
         expect(result.success).toBe(false);
         expect(result.output, `cut ${into} chars in`).not.toContain(line.slice(into, into + 8));
-        expect(result.output.split('\n').at(-1), `cut ${into} chars in`).toBe(filler);
+        expect(result.output.split('\n').slice(-2), `cut ${into} chars in`).toEqual([filler, expect.stringMatching(/truncated/)]);
       }
     });
 

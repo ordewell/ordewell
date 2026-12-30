@@ -11,7 +11,7 @@ import {
   applyHeadLimit,
   printedRows,
   searchOutcome,
-  headLines,
+  failedStreams,
   researchToolsPath,
   withPath,
   SEARCH_EXCLUSIONS,
@@ -248,13 +248,12 @@ export class PoolFileSystem extends BaseFileSystem {
     if (signal?.aborted) return { success: false, output: STOPPED_TOOL_RESULT, truncated: false };
 
     if (result.code !== 0) {
-      // `cargo test` names the failing test on stdout, and says on stderr only that one failed.
-      const detail = err && out ? `${err}\n[stdout]\n${out}` : err || out || `exited with code ${result.code}`;
       // A failing command is still research: the model asked to diagnose, and
       // the failure output is usually the answer. Report it, do not swallow it.
       // Whole lines only: executeTool redacts what this returns, and a cut inside
       // a line can leave a credential's value with no name to recognise it by.
-      return { success: false, output: `Command exited ${result.code}:\n${headLines(detail, 20_000)}`, truncated: detail.length > 20_000, ...(result.timedOut ? { timedOut: true } : {}), ...(result.signal ? { signal: result.signal } : {}) };
+      const detail = failedStreams(out, err, 20_000);
+      return { success: false, output: `Command exited ${result.code}:\n${detail.text || `exited with code ${result.code}`}`, truncated: detail.truncated, ...(result.timedOut ? { timedOut: true } : {}), ...(result.signal ? { signal: result.signal } : {}) };
     }
 
     const combined = err ? `${out}\n[stderr]\n${err}` : out;
