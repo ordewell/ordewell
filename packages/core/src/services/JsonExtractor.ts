@@ -50,6 +50,10 @@ function rewriteOutsideStrings(text: string, rewrite: (gap: string) => string): 
   return out + rewrite(text.slice(gapStart));
 }
 
+function withoutThinking(raw: string): string {
+  return raw.replace(/<think>[\s\S]*?<\/think>/gi, '');
+}
+
 /**
  * Strip the noise reasoning models wrap around their answer: markdown code
  * fences and `<think>…</think>` chain-of-thought blocks (which routinely contain
@@ -58,8 +62,7 @@ function rewriteOutsideStrings(text: string, rewrite: (gap: string) => string): 
  * thinking in the content channel still must not corrupt parsing.
  */
 export function stripModelNoise(raw: string): string {
-  const thoughtless = raw.replace(/<think>[\s\S]*?<\/think>/gi, '');
-  return rewriteOutsideStrings(thoughtless, (gap) => gap.replace(/```(?:json)?\s*/gi, '')).trim();
+  return rewriteOutsideStrings(withoutThinking(raw), (gap) => gap.replace(/```(?:json)?\s*/gi, '')).trim();
 }
 
 const THINK_OPEN = '<think>';
@@ -125,6 +128,14 @@ function balancedObjectAt(text: string, start: number): { json: string; balanced
   return { json: text.slice(start), balanced: false };
 }
 
+interface KeyedObjects {
+  matches: string[];
+  fallback: { json: string; balanced: boolean };
+  sawBrace: boolean;
+  /** An object ran to EOF unclosed — the classic signature of truncated output. */
+  sawUnbalanced: boolean;
+}
+
 /**
  * Scan an LLM response for every balanced `{…}` object carrying a `"<key>":`
  * entry. Strips fences and `<think>` blocks first. A matching object is
@@ -134,14 +145,18 @@ function balancedObjectAt(text: string, start: number): { json: string; balanced
  * behavior for callers with no keyed match: the first balanced object, else
  * the stripped text so a JSON.parse error still surfaces.
  */
-export function extractObjectsWithKey(raw: string, key: string): {
-  matches: string[];
-  fallback: { json: string; balanced: boolean };
-  sawBrace: boolean;
-  /** An object ran to EOF unclosed — the classic signature of truncated output. */
-  sawUnbalanced: boolean;
-} {
-  const stripped = stripModelNoise(raw);
+export function extractObjectsWithKey(raw: string, key: string): KeyedObjects {
+  const found = keyedObjectsIn(stripModelNoise(raw), key);
+  if (found.matches.length > 0) return found;
+  // A quote the prose never closes (`5" wide`, „so") makes text of the start of the object: read from its first key on.
+  const text = withoutThinking(raw);
+  const start = text.search(/\{\s*"[^"\n]*"\s*:/);
+  if (start <= 0) return found;
+  const again = keyedObjectsIn(stripModelNoise(text.slice(start)), key);
+  return again.matches.length > 0 || again.sawUnbalanced ? again : found;
+}
+
+function keyedObjectsIn(stripped: string, key: string): KeyedObjects {
   const keyRe = new RegExp(`"${key}"\\s*:`);
 
   const matches: string[] = [];

@@ -94,6 +94,19 @@ describe('classifyPlannerReply', () => {
     if (reply.kind === 'plan') expect(reply.tasks).toHaveLength(1);
   });
 
+  it.each(['The panel is now 5" wide.', 'Der Bereich „Einstellungen" kommt zuerst.', 'Each value ends with a `"`.'])('reads the object after a quote the prose never closes: %s', (prose) => {
+    const fence = '```';
+    const prompt = `Run this:\n${fence}sh\nnpm test\n${fence}`;
+    const plan = PLAN_JSON.replace('"Create src/widget.ts"', JSON.stringify(prompt));
+    const reply = classifyPlannerReply(`${prose}\n\n${fence}json\n${plan}\n${fence}`, opts);
+    expect(reply.kind === 'plan' && reply.tasks.map((t) => t.prompt)).toEqual([prompt]);
+
+    expect(classifyPlannerReply(`${prose} {"taskOps":[{"op":"remove","taskId":"#2"}]}`, opts).kind).toBe('task_ops');
+
+    const cut = classifyPlannerReply(`${prose}\n${plan.slice(0, -20)}`, opts);
+    expect(cut.kind === 'broken_plan' && cut.error.truncated).toBe(true);
+  });
+
   it('classifies a valid taskOps object, checked before the plan key', () => {
     const reply = classifyPlannerReply('{"taskOps":[{"op":"remove","taskId":"#2"}]}', opts);
     expect(reply.kind).toBe('task_ops');
@@ -131,6 +144,7 @@ describe('classifyPlannerReply', () => {
   it('treats prose that merely mentions the envelope keys as prose', () => {
     expect(classifyPlannerReply('The plan will list its "tasks" once you confirm.', opts).kind).toBe('prose');
     expect(classifyPlannerReply('I can edit tasks via "taskOps" whenever you like.', opts).kind).toBe('prose');
+    expect(classifyPlannerReply('Write the "{" yourself, 5" wide: then I list the "tasks".', opts).kind).toBe('prose');
   });
 
   it('treats plain conversation as prose', () => {
