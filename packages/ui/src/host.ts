@@ -13,6 +13,7 @@ export { MergeAll, type MergeAnswer, type MergeCall, type MergePort, type MergeY
 export { TaskActions, TaskControls, type TaskActionPort, type TaskControlPort } from './host/TaskControls';
 export { SessionView, type SessionCue, type SessionSnapshot } from './host/SessionView';
 export { ChildView } from './host/ChildView';
+export { questionForBox } from './host/taskMessages';
 export { childTaskSilence, childTaskStoppable, RESUMES_ITSELF, taskRefBelow } from './host/childTask';
 export { FollowedChild, type FollowedChildPorts, type FollowedChildState } from './host/FollowedChild';
 export { DaemonChildHost, type DaemonChildPorts } from './host/DaemonChildHost';

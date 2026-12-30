@@ -40,6 +40,8 @@ export interface TaskLogStatus {
   script?: boolean;
   /** A child runner's tab: the child it speaks to, its name where nothing around the log says it, and why it takes no message now, if so. */
   child?: { id: string; plan?: string; note?: string };
+  /** What its checkpoint asks, which the box's words answer. */
+  asks?: string;
   /** The state, resume time, continuation, usage and runner commands, worded once in core (ADR-0018, V1). */
   header: TaskLogHeaderView;
   /** The plan task's status: the activity line shows only for a running task, whatever its log's turn says. */
@@ -91,8 +93,8 @@ export type TaskLogToHost =
   | { type: 'ready' }
   | { type: 'loadEarlier' }
   | { type: 'invokeTaskCommand'; name: string; args: string }
-  /** `attachments`: files the session keeps already. */
-  | { type: 'sendTaskMessage'; text: string; attachments?: Attachment[] }
+  /** `attachments`: files the session keeps already. `question`: the checkpoint the view showed, which the words answer. */
+  | { type: 'sendTaskMessage'; text: string; attachments?: Attachment[]; question?: string }
   /** Delete every file of the session, once asked: answered with `attachmentsRemoved` if they went. */
   | { type: 'removeAttachments' }
   /** `filled`: what Esc put in a box whose words outlive the view, which may be gone when a refusal comes. */

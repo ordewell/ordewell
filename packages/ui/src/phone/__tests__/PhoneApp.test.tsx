@@ -253,7 +253,7 @@ describe('the session screen on a phone', () => {
   it('gives the app a note half written on a card, and finds it on the next page and after another card\'s', async () => {
     const reply = (id: string, title: string): Escalation => ({ id: `input:${id}:1`, kind: 'input', task: { id, ref: `#${id}`, title }, attempt: 1, reason: 'Waiting for your input.', options: [{ id: 'reply', label: 'Reply', note: 'required' }] });
     const asking = () => { const phone = computer(); phone.held.run = runView([reply('1', 'Name the store'), reply('2', 'Pick a colour')]); return phone; };
-    const note = () => screen.getByRole('textbox', { name: /Note/ }) as HTMLTextAreaElement;
+    const note = () => screen.getByRole('textbox', { name: 'Your answer' }) as HTMLTextAreaElement;
     const keep = vi.fn();
     await show(asking(), new PhoneDrafts(keep));
     fireEvent.click(await screen.findByRole('button', { name: 'Reply: #1 Name the store' }));

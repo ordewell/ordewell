@@ -206,7 +206,8 @@ A runner-facing tool joins the task side on the same mechanism.
   `task_output`, under its existing read budget.
 - **`checkpoint` waits for the answer (V5).** The call stays open until the
   checkpoint is answered through the existing checkpoint path, and the answer
-  is its result. The task is `awaiting_user` with reason `checkpoint` while it
+  is its result: a yes, a no with its reason, or a person's own words, which
+  approve nothing they do not say (ADR-0053). The task is `awaiting_user` with reason `checkpoint` while it
   waits, with the idle timer paused as for any other wait (ADR-0018, W1). A
   waiting call sends MCP progress notifications, so a runner that aborts a
   silent call (Claude Code, 300s by default) does not end a checkpoint that

@@ -47,6 +47,14 @@ const CASES: { [K in EscalationOptionId]?: [Partial<Escalation>, string | undefi
 };
 
 describe('answerEscalation', () => {
+  it('sends a reply to a checkpoint as the person\'s own words, not as a message or a yes', async () => {
+    const { commands, run } = setup([live({ kind: 'checkpoint', options: [{ id: 'reply', label: 'Reply', note: 'required' }] })]);
+
+    await commands.answerEscalation('e1', 'reply', 'Maria Rossi');
+
+    expect(run.mock.calls).toEqual([[{ command: 'answer_checkpoint', task: 't1', answer: 'reject', reply: true, reason: 'Maria Rossi' }, { kind: 'user' }]]);
+  });
+
   it.each(Object.entries(CASES))('%s reaches its command as the user', async (option, [over, note, command]) => {
     const { commands, run } = setup([live({ ...over, options: [{ id: option as EscalationOptionId, label: option }] })]);
 

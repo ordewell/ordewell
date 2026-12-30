@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState } from 'react';
-import type { RunTask, Task } from '@ordewell/core';
+import type { CheckpointAnswerKind, RunTask, Task } from '@ordewell/core';
 import type { AnswerDraft, ChildAnswers } from '../childDrafts';
 import CheckpointPanel from './CheckpointPanel';
 import type { EscalationGuide } from './EscalationGuideParts';
@@ -39,7 +39,7 @@ interface AnswerableProps {
   draft: AnswerDraft;
   onDraft: (draft: AnswerDraft) => void;
   guide?: EscalationGuide;
-  onAnswer: (answer: 'approve' | 'reject', words?: string, raiseTokens?: number) => void;
+  onAnswer: (answer: CheckpointAnswerKind, words?: string, raiseTokens?: number) => void;
 }
 
 /** A task's question with its answers, on its own row. Disabled rather than replaced while the answer is out: a refusal has to find the person's words where they left them. */
@@ -47,7 +47,7 @@ export function AnswerableQuestion({ taskId, title, question, delegated, atLimit
   return <fieldset className="child-question" disabled={answering} aria-label={`Question on ${title}`} onClick={(event) => event.stopPropagation()}>
     {refusal && <p className="child-question-refusal" role="alert">Not answered: {refusal}</p>}
     <CheckpointPanel taskId={taskId} summary={question} delegated={delegated} atLimit={atLimit} raisable={raisable} draft={draft} onDraft={onDraft} guide={guide}
-      onApprove={(words, raiseTokens) => onAnswer('approve', words, raiseTokens)} onReject={(reason) => onAnswer('reject', reason)} />
+      onApprove={(words, raiseTokens) => onAnswer('approve', words, raiseTokens)} onReply={(words) => onAnswer('reply', words)} onReject={(reason) => onAnswer('reject', reason)} />
   </fieldset>;
 }
 

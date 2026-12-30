@@ -2,7 +2,7 @@ import { ambiguousPath, childPath, isWithin, ROOT_NODE, parentPath, type NodePat
 import { endNews, planCounts, planNews, refFromRoot, taskRows, TREE_LIMITS, treeWords, type TreeOverview, type TreeOverviewRefused, type TreePlanRow } from '../models/TreeOverview';
 import { flattenTasks, type LegacyPlanState, type Task } from '../models/Task';
 import { createHash } from 'crypto';
-import type { Escalation } from './escalations';
+import { REPLY, type Escalation } from './escalations';
 import type { TaskLogLocation } from '../utils/taskLogStore';
 import type { TreeLedger, TreeNode } from './TreeLedger';
 import { CHILD_PLAN_ENDED } from './childPlanText';
@@ -191,8 +191,7 @@ export class ChildDirectory {
           task: { id: taskId, ref, title: task.title },
           plan: { sessionId: seat.sessionId, node: nodeText(node), titles: this.titlesTo(node) },
           reason: `${delegated ? `The child plan of ${ref} asks` : 'Checkpoint'}: ${question} Its subplanner has not answered it.`,
-          // What a subplanner asked wants words, where a runner's yes takes none.
-          options: [{ id: 'approve', label: 'Approve', ...(delegated ? { note: 'optional' as const } : {}) }, { id: 'reject', label: 'Reject', note: 'required' }],
+          options: [{ id: 'approve', label: 'Approve' }, REPLY, { id: 'reject', label: 'Reject', note: 'required' }],
         }];
       });
     });
@@ -205,7 +204,7 @@ export class ChildDirectory {
    * since the person read it, and they may still come first.
    */
   async answerWait(id: string, answer: string, reason?: string): Promise<{ ok: boolean; message: string }> {
-    if (answer !== 'approve' && answer !== 'reject') return { ok: false, message: `"${answer}" is not an answer to this: use "approve" or "reject". Nothing was changed.` };
+    if (answer !== 'approve' && answer !== 'reject' && answer !== 'reply') return { ok: false, message: `"${answer}" is not an answer to this: use "approve", "reply" or "reject". Nothing was changed.` };
     for (const seat of this.seats.values()) {
       for (const taskId of seat.checkpoints()) {
         const task = flattenTasks([...seat.tasks()]).find((one) => one.id === taskId);

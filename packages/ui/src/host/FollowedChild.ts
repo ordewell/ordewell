@@ -3,6 +3,7 @@ import { walkPlan, type DaemonFrame } from '@ordewell/core/plan-utils';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, type PatchedView } from '../shared/conversationPatch';
 import type { ChildCheckpointAnswer } from '../shared/protocol';
 import { childTaskSilence } from './childTask';
+import { questionForBox } from './taskMessages';
 import { asSaid, DaemonChildHost, type DaemonChildPorts } from './DaemonChildHost';
 import { TaskLogViewHost } from './TaskLogViewHost';
 
@@ -118,13 +119,16 @@ export class FollowedChild {
       log = new TaskLogViewHost(taskId, {
         subject: () => {
           const placed = this.placed(taskId);
-          return { ...(placed ? { task: placed.task, label: placed.label } : {}), idleSince: placed?.task.idleSince ?? null, continuable: false, approvals: 0 };
+          return { ...(placed ? { task: placed.task, label: placed.label } : {}), idleSince: placed?.task.idleSince ?? null, continuable: false, approvals: 0, asks: questionForBox(placed?.task) };
         },
         accountLimits: () => this.ports.accountLimits(),
         attempts: () => this.ports.call('children.taskLog', params()),
         readAttempt: (attempt, page) => this.ports.call('children.taskLogAttempt', { ...params(), attempt: String(attempt), ...page }),
         ...(this.ports.inPages ? { inPages: true } : {}),
         execute: async (command) => {
+          if (command.command === 'answer_checkpoint' && command.reply && command.question !== undefined) {
+            return this.answer({ answerId: '', childId: this.childId, taskId, question: command.question, answer: 'reply', ...(command.reason ? { reason: command.reason } : {}) });
+          }
           if (command.command !== 'message_task' || command.force) throw new Error('A child runner takes only a message.');
           try {
             await this.ports.call('children.taskMessage', params(), { message: command.text });
@@ -136,7 +140,7 @@ export class FollowedChild {
         openFile: (path) => this.ports.openFile(path),
         child: () => {
           const { view } = this.state;
-          const note = view && childTaskSilence(view.child, this.placed(taskId)?.task);
+          const note = view && childTaskSilence(view.child, this.placed(taskId)?.task, questionForBox(this.placed(taskId)?.task));
           return { id: this.childId, ...(note ? { note } : {}) };
         },
       });

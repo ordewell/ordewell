@@ -790,6 +790,11 @@ export class TaskOrchestrator {
     this.attempts.rejectCheckpoint(taskId, reason, by);
   }
 
+  /** Only a person replies in words of their own. */
+  replyToCheckpoint(taskId: string, words: string): void {
+    this.attempts.replyToCheckpoint(taskId, words);
+  }
+
   /** The run was just delegated to Act: a checkpoint already waiting is held to Act's deadline from now. */
   delegationChanged(): void {
     this.attempts.delegationChanged();

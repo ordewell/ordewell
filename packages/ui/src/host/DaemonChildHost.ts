@@ -273,7 +273,7 @@ export class DaemonChildHost implements ChildPlanPort {
       await this.ports.call(
         answer === 'approve' ? 'children.checkpointApprove' : 'children.checkpointReject',
         { id: this.ports.rootId(), childId, taskId },
-        { question, ...(reason ? { reason } : {}) },
+        { question, ...(reason ? { reason } : {}), ...(answer === 'reply' ? { reply: true } : {}) },
       );
     } catch (error) {
       throw asSaid(error);

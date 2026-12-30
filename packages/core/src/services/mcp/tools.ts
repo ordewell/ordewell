@@ -334,11 +334,13 @@ export interface McpToolReply {
  * How a checkpoint call ended. `withdrawn` is the attempt going away under it
  * (verdict, cancel, retry, stop) or the call being refused, not a verdict on
  * the question. `by` is who answered, the user when it is absent: the
- * supervisor at Act answers for them (ADR-0029). `unanswered` is a rejection
+ * supervisor at Act answers for them (ADR-0029). `answered` is a person's own
+ * words, neither a yes nor a no. `unanswered` is a rejection
  * nobody gave: the question's time ran out.
  */
 export type CheckpointAnswer =
   | { kind: 'continue'; note?: string; by?: TurnAuthority }
+  | { kind: 'answered'; words: string }
   | { kind: 'rejected'; reason: string; by?: TurnAuthority; unanswered?: true }
   | { kind: 'withdrawn'; why: string };
 
@@ -353,9 +355,11 @@ export function commandReply(outcome: ToolOutcome): McpToolReply {
  * a person said yes when the supervisor did.
  */
 export function checkpointReply(answer: CheckpointAnswer): McpToolReply {
-  const who = answer.kind !== 'withdrawn' && answer.by === 'supervisor' ? ['the supervisor said', ' for the user'] : ['the user said', ''];
+  const who = 'by' in answer && answer.by === 'supervisor' ? ['the supervisor said', ' for the user'] : ['the user said', ''];
   switch (answer.kind) {
-    case 'continue': return { text: `approved: ${who[0]} yes${who[1]} — continue` };
+    case 'continue': return { text: `approved: ${who[0]} yes${who[1]} — continue${answer.note ? `. They added: ${answer.note}` : ''}` };
+    // An agent that asked to delete something must not read a name, or a question back, as leave to.
+    case 'answered': return { text: `answered: the user said — ${answer.words}\nThese words are their whole answer: go on with them. They approve nothing they do not say.` };
     case 'rejected': return { text: `rejected: ${who[0]} no${who[1]} — ${answer.reason}` };
     case 'withdrawn': return { text: `The checkpoint was withdrawn: ${answer.why}`, isError: true };
   }

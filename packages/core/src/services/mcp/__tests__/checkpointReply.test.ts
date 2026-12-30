@@ -7,6 +7,14 @@ import { TASK_TOOLS, checkpointReply, toolListing } from '../tools';
  * "continue" as no answer to it and asked again.
  */
 describe('checkpointReply', () => {
+  it('gives a person\'s own words as an answer that approves nothing they do not say', () => {
+    expect(checkpointReply({ kind: 'answered', words: 'Maria Rossi' })).toEqual({ text: 'answered: the user said — Maria Rossi\nThese words are their whole answer: go on with them. They approve nothing they do not say.' });
+  });
+
+  it('adds what a person wrote with their yes', () => {
+    expect(checkpointReply({ kind: 'continue', note: 'Keep a backup.' })).toEqual({ text: 'approved: the user said yes — continue. They added: Keep a backup.' });
+  });
+
   it('says an approved checkpoint was approved, not only that the task may go on', () => {
     expect(checkpointReply({ kind: 'continue' })).toEqual({ text: 'approved: the user said yes — continue' });
   });

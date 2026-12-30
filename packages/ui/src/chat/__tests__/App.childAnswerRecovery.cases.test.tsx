@@ -20,7 +20,7 @@ function asking(question: string | null, child = entry()): ChildPlanView {
 }
 const refused = (error = 'The budget is spent.', answerId = lastAnswerId()) => post({ type: 'checkpointResult', answerId, error });
 const typeAnswer = (w: string) => fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: w } });
-const approveWith = (w: string) => { typeAnswer(w); fireEvent.click(screen.getByRole('button', { name: /Approve/ })); };
+const approveWith = (w: string) => { typeAnswer(w); fireEvent.click(screen.getByRole('button', { name: /Approve|Send answer/ })); };
 const region = () => screen.queryByRole('region', { name: 'Answers not delivered' });
 const body = () => document.body.textContent ?? '';
 
@@ -107,7 +107,7 @@ describe('child answers that were refused or never sent', () => {
     fireEvent.change(screen.getByPlaceholderText(/Why are you rejecting/), { target: { value: 'Changed my mind about this.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     approveWith('Floor.');
-    expect(api.post).toHaveBeenLastCalledWith(expect.objectContaining({ answer: 'approve', reason: 'Floor.' }));
+    expect(api.post).toHaveBeenLastCalledWith(expect.objectContaining({ answer: 'reply', reason: 'Floor.' }));
     refused();
     post({ type: 'childView', view: asking('Which currency?') });
     expect(within(region()!).getByText('Your answer:')).toBeTruthy();
@@ -121,7 +121,7 @@ describe('child answers that were refused or never sent', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
     fireEvent.change(screen.getByPlaceholderText(/Why are you rejecting/), { target: { value: 'Never sent.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Approve|Send answer/ }));
     refused();
     post({ type: 'childView', view: asking('Which currency?') });
     expect(region()).toBeNull();
@@ -196,9 +196,9 @@ describe('child answers that were refused or never sent', () => {
     post({ type: 'childView', view: asking('Q1?') });
     approveWith('Floor.');
     post({ type: 'childView', view: asking('Q2?') });
-    expect(screen.getByRole('button', { name: /Approve/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Approve|Send answer/ })).toBeDisabled();
     refused();
-    expect(screen.getByRole('button', { name: /Approve/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Approve|Send answer/ })).toBeEnabled();
     expect(within(region()!).getByText('Floor.')).toBeTruthy();
   });
   it('two tasks and two children keep their answers apart', () => {
@@ -256,9 +256,9 @@ describe('child answers that were refused or never sent', () => {
     approveWith('Floor.');
     post({ type: 'childView', view: asking('Q2?') });
     expect(region()).toBeNull();
-    expect(screen.getByRole('button', { name: /Approve/ }).matches(':disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /Approve|Send answer/ }).matches(':disabled')).toBe(true);
     refused();
-    expect(screen.getByRole('button', { name: /Approve/ }).matches(':disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: /Approve|Send answer/ }).matches(':disabled')).toBe(false);
     expect(words()).toHaveValue('');
     expect(within(region()!).getByText('Floor.')).toBeTruthy();
     approveWith('Euro.');
@@ -340,9 +340,9 @@ describe('child answers that were refused or never sent', () => {
     approveWith('Euro.');
     post({ type: 'childView', view: asking('Q1?') });
     expect(words()).toHaveValue('Floor.');
-    expect(screen.getByRole('button', { name: /Approve/ }).matches(':disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /Approve|Send answer/ }).matches(':disabled')).toBe(true);
     refused();
-    expect(screen.getByRole('button', { name: /Approve/ }).matches(':disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: /Approve|Send answer/ }).matches(':disabled')).toBe(false);
     expect(words()).toHaveValue('Floor.');
     expect(within(region()!).getByText('Euro.')).toBeTruthy();
     expect(within(region()!).queryByText('Floor.')).toBeNull();
@@ -407,7 +407,7 @@ describe('child answers that were refused or never sent', () => {
     render(<App />);
     post({ type: 'childView', view: asking('Q1?') });
     approveWith('Floor.');
-    expect(screen.getByRole('button', { name: /Approve/ }).matches(':disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /Approve|Send answer/ }).matches(':disabled')).toBe(true);
     expect(screen.getByRole('button', { name: 'Reject' }).matches(':disabled')).toBe(true);
     expect(words().matches(':disabled')).toBe(true);
     expect(api.post.mock.calls.filter(([m]) => m.type === 'answerChildCheckpoint')).toHaveLength(1);
@@ -429,6 +429,6 @@ describe('child answers that were refused or never sent', () => {
 
   function typeAndGive(title: string, w: string) {
     fireEvent.change(words(title), { target: { value: w } });
-    fireEvent.click(form(title).getByRole('button', { name: /Approve/ }));
+    fireEvent.click(form(title).getByRole('button', { name: /Approve|Send answer/ }));
   }
 });

@@ -1320,7 +1320,7 @@ describe('the command seam\'s extension points', () => {
     const controls: RunControls = {
       forceStartTask: vi.fn(), markTaskComplete: vi.fn(), markTaskIncomplete: vi.fn(), revertTask: vi.fn(), interruptTask: vi.fn(), cancelTask: vi.fn(), skipTask: vi.fn(),
       landKeptWork: vi.fn(), resumeNow: vi.fn(), retryTask: vi.fn(), continueTask: vi.fn(), cancelScheduledResume: vi.fn(), approveReview: vi.fn(),
-      approveCheckpoint: vi.fn(), rejectCheckpoint: vi.fn(), sendTaskMessage: vi.fn(), forceSendTaskMessage: vi.fn(), forceSendQueuedTaskMessage: vi.fn(), removeQueuedTaskMessage: vi.fn(),
+      approveCheckpoint: vi.fn(), rejectCheckpoint: vi.fn(), replyToCheckpoint: vi.fn(), sendTaskMessage: vi.fn(), forceSendTaskMessage: vi.fn(), forceSendQueuedTaskMessage: vi.fn(), removeQueuedTaskMessage: vi.fn(),
       ...over.controls,
     };
     const approvals: ApprovalReads = { planApproved: true, isApproved: () => true, waitsForApproval: () => false, approve: vi.fn(), approvePlan: vi.fn(), ...over.approvals };

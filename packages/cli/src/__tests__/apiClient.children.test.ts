@@ -134,11 +134,13 @@ describe('ApiClient: the plans below a root', () => {
     await srv.client.answerChildCheckpoint('root', 'c1', 'a', { answer: 'approve', question: 'Ship it?' });
     await srv.client.answerChildCheckpoint('root', 'c1', 'a', { answer: 'approve', question: 'Ship it?', reason: 'yes, today' });
     await srv.client.answerChildCheckpoint('root', 'c1', 'a', { answer: 'reject', question: 'Ship it?', reason: 'not yet' });
+    await srv.client.answerChildCheckpoint('root', 'c1', 'a', { answer: 'reply', question: 'Who?', reason: 'Maria' });
 
     expect(srv.hits).toEqual([
       { line: 'POST /api/sessions/root/children/c1/tasks/a/checkpoint/approve?workspace=%2Fw', body: { question: 'Ship it?' } },
       { line: 'POST /api/sessions/root/children/c1/tasks/a/checkpoint/approve?workspace=%2Fw', body: { question: 'Ship it?', reason: 'yes, today' } },
       { line: 'POST /api/sessions/root/children/c1/tasks/a/checkpoint/reject?workspace=%2Fw', body: { question: 'Ship it?', reason: 'not yet' } },
+      { line: 'POST /api/sessions/root/children/c1/tasks/a/checkpoint/reject?workspace=%2Fw', body: { question: 'Who?', reason: 'Maria', reply: true } },
     ]);
   });
 

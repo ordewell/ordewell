@@ -4,6 +4,7 @@ import { onOneLine } from '../models/lineBreaks';
 import type { ExecutionActor, SupervisorLevel } from '../models/Execution';
 import type { NodePath } from '../models/TreeEvent';
 import { textHead } from '../utils/textCut';
+import { checkpointCommand } from './checkpointAnswer';
 import { CHILD_ENDED, type ChildDirectory } from './ChildDirectory';
 import type { ChildNode, NodeEnd, NodeState, SubplannerLink, TakenReport } from './ChildPlanRunner';
 import type { CommandOutcome, ExecutionCommand } from './ExecutionCommands';
@@ -122,6 +123,8 @@ export interface ChildSeatHost {
   destroy(): Promise<void>;
   leaveAsItStands(): void;
 }
+
+const ANSWERED = { approve: 'approved', reject: 'rejected', reply: 'answered' } as const;
 
 /** What a planner whose turn the person's limit cut is told as it goes on. */
 const GO_ON = 'Ordewell paused this plan in the middle of your turn, and it goes on now. Your tasks go on where they stopped. Carry on from where you were.';
@@ -319,12 +322,12 @@ export class ChildSeat implements NodeSeat {
     const outcome = await host.execute(
       control.kind === 'message'
         ? { command: 'message_task', task: taskId, text: control.text }
-        : { command: 'answer_checkpoint', task: taskId, answer: control.answer, ...(control.reason ? { reason: control.reason } : {}) },
+        : checkpointCommand(taskId, control.answer, { reason: control.reason }),
       { kind: 'subplanner', depth: host.depth, person: true },
     );
     if (!outcome.ok) return { ok: false, code: 'refused', message: outcome.message };
     const said = control.kind === 'message' ? control.text : control.reason;
-    const did = control.kind === 'message' ? `wrote to its task ${this.named(task)}` : `${control.answer === 'approve' ? 'approved' : 'rejected'} what its task ${this.named(task)} asked`;
+    const did = control.kind === 'message' ? `wrote to its task ${this.named(task)}` : `${ANSWERED[control.answer]} what its task ${this.named(task)} asked`;
     this.tellAbove(`a person ${did}${said ? `: ${quotedWords(said)}` : ''}${THEIRS_TO_ACT_ON}`);
     void host.turns().enqueue({ source: 'supervisor', text: `A person acted on your plan: ${outcome.message}${said ? ` They said: ${said}` : ''}`, rides: true }).catch(() => undefined);
     return { ok: true, message: outcome.message, ...(outcome.payload?.kind === 'message' ? { id: outcome.payload.id } : {}) };

@@ -42,4 +42,18 @@ describe('messaging a running task from its plan card', () => {
     act(() => { fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true }); });
     expect(api.post).toHaveBeenCalledWith({ type: 'sendTaskMessageNow', taskId: 't1', text: 'stop now' });
   });
+
+  it('gives way to the answer field while the task asks a question, which sends the words as they are', () => {
+    send({ type: 'runView', view: { tasks: [{ id: 't1', title: 'Running task', type: 'ai', status: 'awaiting_user', awaitingReason: 'checkpoint', checkpoint: 'Which author name?', subtasks: [] }], runMerge: null, handoff: null, mergeResult: null } });
+    expect(input()).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Maria Rossi' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send answer' }));
+    expect(api.post).toHaveBeenCalledWith(expect.objectContaining({ type: 'answerCheckpoint', taskId: 't1', question: 'Which author name?', approved: false, reply: true, reason: 'Maria Rossi' }));
+
+    // The question went meanwhile: the words come back to it.
+    const { answerId } = api.post.mock.calls.map(([m]) => m as { type: string; answerId: string }).find((m) => m.type === 'answerCheckpoint')!;
+    send({ type: 'checkpointResult', answerId, error: 'It is not waiting at a checkpoint.' });
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Your answer').value).toBe('Maria Rossi');
+  });
 });

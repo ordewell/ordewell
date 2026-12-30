@@ -1,5 +1,5 @@
 import { observeTaskServedModel } from '../accountLimits';
-import { EMPTY_TASK_LOG_FOLLOW, followTaskLog, parseCount, resumeLabel, runnerToolSubject, taskRowView, truncateCheckpointSummary, type ApprovalDecision, type QueuedTaskMessage, type RunTask } from '@ordewell/core';
+import { EMPTY_TASK_LOG_FOLLOW, followTaskLog, parseCount, resumeLabel, runnerToolSubject, taskRowView, truncateCheckpointSummary, type ApprovalDecision, type CheckpointAnswerKind, type QueuedTaskMessage, type RunTask } from '@ordewell/core';
 import { visibleQuestion, visibleRequest } from '../ansi';
 import { commit } from '../editor';
 import type { Key } from '../keys';
@@ -172,11 +172,11 @@ export function rawQuestion(tasks: readonly RunTask[], taskId: string): string |
 }
 
 /**
- * Answer the checkpoint a task waits at. Only a rejection carries a reason, so
- * an approval has nowhere to put a note. The daemon says if the task is no
+ * Answer the checkpoint a task waits at. A bare yes takes no words from here:
+ * what a person types is a reply, or a rejection's reason. The daemon says if the task is no
  * longer waiting, so a checkpoint settled elsewhere is not pre-judged here.
  */
-export function answerCheckpoint(state: TuiState, sessionId: string, taskId: string, answer: 'approve' | 'reject', reason = '', raiseTokens?: number): Step {
+export function answerCheckpoint(state: TuiState, sessionId: string, taskId: string, answer: CheckpointAnswerKind, reason = '', raiseTokens?: number): Step {
   const task = findTask(state.tasks, taskId);
   const shown = waitingCheckpoint(task);
   if (!shown) return step(say(state, 'system', `Task ${task?.order ?? taskId} is not waiting at a checkpoint.`));
@@ -184,8 +184,8 @@ export function answerCheckpoint(state: TuiState, sessionId: string, taskId: str
   const question = rawQuestion(state.run.tasks, taskId) ?? shown;
   // Two answers and nothing more: what is typed stays in the composer.
   if (task?.atLimit) return step(state, [{ type: 'answerTaskCheckpoint', sessionId, taskId, answer, question }]);
-  // A delegated task's approval reaches its subplanner, and only there does one carry words (ADR-0056 M8).
-  const note = answer === 'reject' || task?.type === 'delegated' ? reason.trim() : '';
+  // Only a delegated task's approval carries words, those given with `/checkpoint approve` (ADR-0056 M8).
+  const note = answer !== 'approve' || task?.type === 'delegated' ? reason.trim() : '';
   return step(state, [{ type: 'answerTaskCheckpoint', sessionId, taskId, answer, question, ...(note ? { reason: note } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}) }]);
 }
 

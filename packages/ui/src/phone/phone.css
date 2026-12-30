@@ -192,8 +192,8 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 .phone-task-actions { display: flex; flex-wrap: wrap; gap: var(--ow-space-2); margin-top: var(--ow-space-2); }
 .phone .phone-task-line .ow-button.phone-task-answer { flex: none; min-height: calc(36px / var(--phone-scale)); padding: 0 calc(14px / var(--phone-scale)); font-size: var(--phone-bar-type); position: relative; }
 .phone-task-answer::after { content: ''; position: absolute; inset: -4px 0; }
-/* The row above has the answer already. */
-.phone-task-head:has(.phone-task-answer) + .phone-view .task-log-checkpoint { display: none; }
+/* The row above has the answer already; the question stays, since the box below answers it. */
+.phone-task-head:has(.phone-task-answer) + .phone-view :is(.task-log-checkpoint:not(.asks), .task-log-checkpoint-action) { display: none; }
 
 .phone-files { margin: var(--ow-space-1) var(--phone-side) var(--ow-space-4); padding: 0; overflow: hidden; border-radius: var(--phone-card); background: var(--ow-surface-card); list-style: none; }
 .phone-files > li + li { border-top: 1px solid var(--ow-border); }

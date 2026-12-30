@@ -1,11 +1,11 @@
 import type { ChildPlanEntry, TaskRowView } from '@ordewell/core';
 import { CHILD_PLAN_ENDED } from '@ordewell/core/plan-utils';
 
-/** Why the runner of a child plan's task takes no message now, so its log says so before anyone types one. */
-export function childTaskSilence(child: Pick<ChildPlanEntry, 'state' | 'refused'>, task: { status: string; awaitingReason?: string } | undefined): string | undefined {
+/** Why the runner of a child plan's task takes no words now, so its log says so before anyone types any. `asks` is a question they would answer. */
+export function childTaskSilence(child: Pick<ChildPlanEntry, 'state' | 'refused'>, task: { status: string; awaitingReason?: string } | undefined, asks?: string): string | undefined {
   if (child.state === 'ended') return CHILD_PLAN_ENDED;
   if (child.refused) return child.refused;
-  if (task?.status === 'awaiting_user' && task.awaitingReason === 'checkpoint') return 'This task is waiting at a checkpoint: answer it in the chat, on this subplanner.';
+  if (task?.status === 'awaiting_user' && task.awaitingReason === 'checkpoint' && asks === undefined) return 'This task is waiting at a checkpoint: answer it in the chat, on this subplanner.';
   return task?.status === 'in_progress' || task?.status === 'awaiting_user' ? undefined : 'This task is not running, so it takes no message.';
 }
 

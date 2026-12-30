@@ -59,6 +59,15 @@ describe('a delegated task\'s question (ADR-0056 M5, M8)', () => {
     expect(approved).toEqual([['Round half up.', 700_000]]);
   });
 
+  it('takes words alone as an answer, never as a yes', () => {
+    const given: unknown[][] = [];
+    render(<CheckpointPanel {...delegated} summary="Drop the old table?" onApprove={(...args) => given.push(['approve', ...args])} onReply={(...args) => given.push(['reply', ...args])} />);
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'No, keep it.' } });
+    expect(screen.queryByText('Approve & Continue')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send answer' }));
+    expect(given).toEqual([['reply', 'No, keep it.']]);
+  });
+
   it('approves as is with nothing typed', () => {
     const approved: Array<[string | undefined, number | undefined]> = [];
     render(<CheckpointPanel {...delegated} onApprove={(words, raise) => approved.push([words, raise])} />);
@@ -75,9 +84,8 @@ describe('a delegated task\'s question (ADR-0056 M5, M8)', () => {
     expect(approved).toEqual([]);
   });
 
-  it('offers a plain task\'s question neither', () => {
-    render(<CheckpointPanel {...props} summary="ready for review" />);
-    expect(screen.queryByLabelText('Your answer')).toBeNull();
+  it('offers a plain task\'s question no raise', () => {
+    render(<CheckpointPanel {...props} summary="ready for review" onReply={() => {}} />);
     expect(screen.queryByLabelText('Raise its budget by (tokens)')).toBeNull();
   });
 
@@ -88,6 +96,40 @@ describe('a delegated task\'s question (ADR-0056 M5, M8)', () => {
     fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Floor.' } });
     fireEvent.click(screen.getByText('Approve & Continue'));
     expect(approved).toEqual([['Floor.', undefined]]);
+  });
+});
+
+describe('a task\'s own question', () => {
+  const asked = (on: Partial<React.ComponentProps<typeof CheckpointPanel>> = {}) => {
+    const given: unknown[][] = [];
+    render(<CheckpointPanel {...props} summary="Which author name?" onApprove={(...args) => given.push(['approve', ...args])} onReply={(...args) => given.push(['reply', ...args])} {...on} />);
+    return given;
+  };
+  const field = () => screen.getByLabelText<HTMLTextAreaElement>('Your answer');
+
+  it('is approved in one click with nothing typed', () => {
+    const given = asked();
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Approve & Continue', 'Reject']);
+    fireEvent.click(screen.getByText('Approve & Continue'));
+    expect(given).toEqual([['approve']]);
+  });
+
+  it('takes an answer in words, which is then what the button sends instead of a yes', () => {
+    const given = asked();
+    fireEvent.change(field(), { target: { value: ' Maria Rossi ' } });
+    expect(screen.queryByText('Approve & Continue')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send answer' }));
+    expect(given).toEqual([['reply', 'Maria Rossi']]);
+  });
+
+  it('sends the words on Enter, and nothing where there are none or a line is added', () => {
+    const given = asked();
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    fireEvent.change(field(), { target: { value: 'Maria' } });
+    fireEvent.keyDown(field(), { key: 'Enter', shiftKey: true });
+    expect(given).toEqual([]);
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(given).toEqual([['reply', 'Maria']]);
   });
 });
 

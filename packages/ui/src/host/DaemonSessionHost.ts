@@ -1,3 +1,4 @@
+import { questionForBox } from './taskMessages';
 import { attachedNames, DISCONNECTED_CLOSE_CODE, EMPTY_RUN, type DaemonRouteId, type RouteBody, type RouteResponse } from '@ordewell/core/plan-utils';
 import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import type {
@@ -1101,6 +1102,7 @@ export class DaemonSessionHost {
             idleSince: task?.idleSince ?? null,
             continuable: task?.continuable === true,
             approvals: task?.awaitingApproval ?? 0,
+            asks: questionForBox(task),
             ...(this.snapshot.behind ? { behind: true } : {}),
             ...(task?.isolation?.state === 'conflict' && task.isolation.repairWaits ? { repairWaits: task.isolation.repairWaits } : {}),
           };

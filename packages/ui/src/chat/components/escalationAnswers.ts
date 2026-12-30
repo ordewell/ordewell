@@ -23,6 +23,9 @@ const RUN_TITLES: Partial<Record<Escalation['kind'], string>> = {
   planner: 'The planner is waiting on you',
 };
 
+/** What a form asks for: an answer to a question, or a note that goes with a button. */
+export const noteLabel = (option: EscalationOption): string => (option.id === 'reply' ? 'Your answer' : option.note === 'required' ? 'Note (required)' : 'Note (optional)');
+
 export const taskLabel = (e: Escalation): string => (e.task ? `${e.task.ref} ${e.task.title}` : RUN_TITLES[e.kind] ?? 'This run');
 
 /** Where a wait below the root is, `In plan 1/2: Reports › CSV writer`; none for the root's own. */

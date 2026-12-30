@@ -59,7 +59,7 @@ describe('a planner refused one of the user\'s own controls', () => {
 
   it('tells a supervisor at Watch how the user answers a checkpoint', () => {
     expect(refusal(seam('desktop'), { kind: 'supervisor', level: 'watch' }, 'answer_checkpoint'))
-      .toContain('The user answers it themselves (the Approve & Continue or Reject button on the task\'s checkpoint panel)');
+      .toContain('The user answers it themselves (the answer field, or the Approve & Continue or Reject button, on the task\'s checkpoint panel)');
   });
 
   it('tells a planner how the user skips a task', () => {
