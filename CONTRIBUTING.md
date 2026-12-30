@@ -209,7 +209,8 @@ behind a cache, with retries.
 
 | Job | What it proves |
 | --- | --- |
-| `build-and-test` | What needs proving once, on Linux: the bubblewrap sandbox, the verify scripts and repository-wide guards, the offline planner loop, a phone through the real relay, the standalone binary, the bench harnesses, the VS Code integration test and the desktop app's e2e |
+| `build-and-test` | What needs proving once, on Linux: the bubblewrap sandbox, the verify scripts and repository-wide guards, the offline planner loop, a phone through the real relay, the standalone binary, the bench harnesses, the VS Code integration test and the desktop app's terminal and crypto checks |
+| `desktop-e2e (n/2)` | The desktop app's offline e2e, its spec files split between two shards that together run each once |
 | `desktop-tour (n/2)` | The desktop app's visual tour and layout checks, in two legs: each walks every state and shoots and judges its share of the (theme, size) pairs, and together they are one walk |
 | `coverage (<workspace>)` | Each workspace's suite with coverage, one leg per workspace, under that workspace's own floors; a `<workspace>-quick` leg runs `test:quick` and judges no floor. Core's full suite is split into three shard legs, each judging no floor |
 | `coverage merge (<workspace>)` | After the coverage legs: each sharded workspace's blobs merged with `vitest --merge-reports`, which fails on a shard's failed test and judges the workspace's per-file floors over the whole |
@@ -247,8 +248,8 @@ the run in progress:
   `packages/ui`, or to a harness it drives: the fake Claude Code under
   `bench/pipeline/fake-claude/` and the mock planner's
   `bench/live/mock-provider.mjs` and `scenarios.mjs`. Its two legs run side by
-  side. The desktop e2e still runs for
-  a change to anything it builds on, core included.
+  side. The desktop e2e, two shards too,
+  still runs for a change to anything it builds on, core included.
 
 So a change to core's internals runs core in full, three shards and their
 merge, and the other five quick, with no tour; one to `packages/ui` runs ui in

@@ -1009,11 +1009,9 @@ describe('the steps a run owes', () => {
     for (const job of Object.keys(STEPS_BY_JOB)) assert.deepEqual(missedSteps(scope, ran(scope, job), job), [], job);
   });
 
-  it('owes the app\'s drive in build-and-test and its visual tour in a job of its own, for a desktop change', () => {
+  it('owes the app\'s drive and its visual tour each in a job of its own, for a desktop change', () => {
     const scope = selected('packages/desktop/src/renderer/views/task/TaskTab.tsx');
-    const steps = ran(scope);
-    delete steps['desktop-e2e'];
-    assert.deepEqual(missedSteps(scope, steps), ['desktop-e2e: did not run']);
+    assert.deepEqual(missedSteps(scope, {}, 'desktop-e2e'), ['desktop-e2e: did not run']);
     assert.deepEqual(missedSteps(scope, {}, 'desktop-tour'), ['desktop-tour: did not run']);
     assert.ok(!STEPS_BY_JOB['build-and-test'].tour, 'build-and-test owes no tour');
   });
@@ -1079,7 +1077,7 @@ describe('the required status', () => {
   const unseeded = Object.fromEntries(SEED_JOBS.map((job) => [job, skipped]));
   // Every job that confirms its steps, each confirmed; `over` replaces some.
   const linux = (over = {}) => ({ ...Object.fromEntries(Object.keys(STEPS_BY_JOB).map((job) => [job, confirmed])), ...unseeded, ...over });
-  const docsJobs = linux({ 'desktop-tour': skipped, typecheck: skipped, coverage: skipped, 'coverage-merge': skipped, lint: skipped, package: skipped });
+  const docsJobs = linux({ 'desktop-e2e': skipped, 'desktop-tour': skipped, typecheck: skipped, coverage: skipped, 'coverage-merge': skipped, lint: skipped, package: skipped });
   const without = (needs, job) => Object.fromEntries(Object.entries(needs).filter(([name]) => name !== job));
 
   it('passes a push whose every job ran', () => {
@@ -1208,6 +1206,12 @@ describe('the required status', () => {
     ['build-and-test was skipped for docs alone', 'pull_request', { scope: scoped(docsOnly), ...docsJobs, 'build-and-test': skipped, 'real-engine': skipped, ...onWindows(skipped) }],
     ['build-and-test was cancelled', 'pull_request', { scope: scoped(webOnly), ...linux({ 'build-and-test': { result: 'cancelled', outputs: {} } }), 'real-engine': skipped, ...onWindows(passed) }],
     ['build-and-test never confirmed its steps', 'push', { scope: scoped(full), ...linux({ 'build-and-test': passed }), 'real-engine': passed, ...onWindows(passed) }],
+    ['a desktop e2e shard failed', 'pull_request', { scope: scoped(coreChange), ...linux({ 'desktop-e2e': failed }), 'real-engine': passed, ...onWindows(passed) }],
+    ['the desktop e2e was skipped for a core change', 'pull_request', { scope: scoped(coreChange), ...linux({ 'desktop-e2e': skipped }), 'real-engine': passed, ...onWindows(passed) }],
+    ['the desktop e2e was skipped on a push', 'push', { scope: scoped(full), ...linux({ 'desktop-e2e': skipped }), 'real-engine': passed, ...onWindows(passed) }],
+    ['the desktop e2e was cancelled in the queue', 'merge_group', { scope: scoped(full), ...linux({ 'desktop-e2e': { result: 'cancelled', outputs: {} } }), 'real-engine': passed, ...onWindows(passed) }],
+    ['the desktop e2e never confirmed its step', 'push', { scope: scoped(full), ...linux({ 'desktop-e2e': passed }), 'real-engine': passed, ...onWindows(passed) }],
+    ['the desktop e2e job is missing altogether', 'push', without({ scope: scoped(full), ...linux(), 'real-engine': passed, ...onWindows(passed) }, 'desktop-e2e')],
     ['the tour failed', 'pull_request', { scope: scoped(selected('packages/ui/src/chat/App.tsx')), ...linux({ 'desktop-tour': failed }), 'real-engine': skipped, ...onWindows(passed) }],
     ['the tour was skipped for a desktop change', 'pull_request', { scope: scoped(selected('packages/desktop/src/main/index.ts')), ...linux({ 'desktop-tour': skipped }), 'real-engine': skipped, ...onWindows(passed) }],
     ['the tour was skipped on a push', 'push', { scope: scoped(full), ...linux({ 'desktop-tour': skipped }), 'real-engine': passed, ...onWindows(passed) }],
@@ -1922,7 +1926,7 @@ describe('ci.yml', () => {
     assert.match(install, /uses: \.\/\.github\/actions\/setup\n/);
     assert.doesNotMatch(install, /build:/);
     assert.doesNotMatch(jobBlock('lint'), /id: build-/);
-    for (const job of ['typecheck', 'package', 'coverage', 'desktop-tour']) {
+    for (const job of ['typecheck', 'package', 'coverage', 'desktop-e2e', 'desktop-tour']) {
       const block = jobBlock(job);
       const owed = Object.values(STEPS_BY_JOB[job]).flat()[0];
       assert.match(stepIn(job, 'setup'), /uses: \.\/\.github\/actions\/setup\n\s+with:\n\s+build: all\n/, job);
@@ -1936,13 +1940,26 @@ describe('ci.yml', () => {
     const rest = stepIn('build-and-test', 'build-rest');
     assert.match(rest, /uses: \.\/\.github\/actions\/setup\n/);
     assert.match(rest, /build: ui vscode cli web desktop\n/);
-    // Only the desktop e2e launches Electron, so only it fetches the binary.
+    // The Noise vectors run in Electron's binary, so a desktop change fetches it.
     assert.ok(rest.includes("electron: ${{ needs.scope.outputs.desktop != 'false' }}"));
     assert.ok(block.indexOf('id: build-core') < block.indexOf('id: build-rest'));
     for (const id of Object.values(STEPS_BY_JOB['build-and-test']).flat().filter((id) => !id.startsWith('build-'))) {
       assert.ok(block.indexOf('id: build-core') < block.indexOf(`id: ${id}`), id);
     }
-    for (const id of ['vscode-integration', 'desktop-e2e']) assert.ok(block.indexOf('id: build-rest') < block.indexOf(`id: ${id}`), id);
+    assert.ok(block.indexOf('id: build-rest') < block.indexOf('id: vscode-integration'));
+  });
+
+  it('splits the desktop e2e into shards numbered from one, each running its own share, every one to the end, each report apart', () => {
+    const job = jobBlock('desktop-e2e');
+    assert.match(job, jobGate('desktop'));
+    const shards = JSON.parse(job.match(/^\s+shard: (\[[\d, ]+\])$/m)[1]);
+    assert.deepEqual(shards, shards.map((_, i) => i + 1));
+    assert.ok(job.includes('name: desktop-e2e (${{ matrix.shard }}/${{ strategy.job-total }})'));
+    assert.match(job, /fail-fast: false/);
+    const test = stepIn('desktop-e2e', 'desktop-e2e');
+    assert.ok(test.includes('SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}'), 'a shard does not know which it is');
+    assert.ok(test.includes('xvfb-run -a npm run test:desktop-e2e -w packages/desktop -- "--shard=$SHARD"'), 'a shard does not run its share alone');
+    assert.ok(stepNamed('desktop-e2e', 'Upload the desktop e2e report').includes('name: desktop-e2e-report-${{ matrix.shard }}-of-${{ strategy.job-total }}'), 'shards would upload over one another');
   });
 
   it('answers the merge queue, which no pull request\'s push can cancel', () => {

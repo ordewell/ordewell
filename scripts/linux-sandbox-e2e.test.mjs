@@ -38,6 +38,13 @@ describe('the sandbox script test:changed runs (#71 F4)', { skip: process.platfo
     assert.deepEqual(calls('npm'), ['run', 'test:sandbox', '-w', 'packages/core', '--', '--maxWorkers=2']);
   });
 
+  it('asked for its setup alone, checks bubblewrap starts and runs no suite', () => {
+    const { result, calls } = run({ ORDEWELL_SANDBOX_SETUP: 'only' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(calls('bwrap'), ['--ro-bind', '/', '/', 'true']);
+    assert.equal(calls('npm'), undefined, 'the suite ran');
+  });
+
   it('with its setup off, fails before the suite when bubblewrap cannot start', () => {
     const { result, calls } = run({ ORDEWELL_SANDBOX_SETUP: 'none' }, { bwrapStatus: 1 });
     assert.notEqual(result.status, 0);
