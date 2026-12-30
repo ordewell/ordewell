@@ -247,7 +247,7 @@ describe('the command seam: run_task', () => {
     env.session.loadPlan(plan([task('t1', 1), task('t2', 2)]), 'goal', testWorkspace, { persist: false });
     await env.run({ command: 'run_task', task: 't1' });
 
-    expect((await env.run({ command: 'run_task', task: 't2' })).message).toBe('1 tasks are already running, the most this session runs at once. Wait for one to finish, or stop one first.');
+    expect((await env.run({ command: 'run_task', task: 't2' })).message).toBe('1 task is already running, the most this session runs at once. Wait for one to finish, or stop one first.');
   });
 
   it('starts a script that only waits outside the checkout past the parallel limit, and one running holds no task back', async () => {

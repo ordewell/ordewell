@@ -3510,6 +3510,18 @@ describe('the session the runner list effects name (ADR-0086)', () => {
     expect(h.api.getRunners).toHaveBeenCalledWith(undefined, { sessionId: 's1' });
   });
 
+  // An agent with no login command of its own, Qwen Code or Pi, refuses /login.
+  it('says how to sign the account in by hand where Ordewell has no login to run', async () => {
+    const account = { runnerId: 'qwen-code:work', name: 'Qwen Code (Work)', home: '/h', byHand: 'With QWEN_HOME set to /h, run qwen and sign in.' };
+    const h = harness({ addAccount: vi.fn().mockResolvedValue({ account, accounts: [], agents: [] }) });
+
+    await runEffect({ type: 'addAccount', request: { runner: 'qwen-code', label: 'Work' } }, h.deps);
+
+    const said = JSON.stringify(h.actions);
+    expect(said).toContain('Sign it in by hand: With QWEN_HOME set to /h, run qwen and sign in.');
+    expect(said).not.toContain('/login');
+  });
+
   it('says so when a session it opened cannot read its list', async () => {
     const h = harness({
       getRunners: vi.fn().mockRejectedValue(new Error('boom')),

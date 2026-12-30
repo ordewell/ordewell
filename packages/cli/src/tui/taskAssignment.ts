@@ -87,8 +87,12 @@ const NO_EXECUTOR = {
   skills: ['they take no skills.', 'it takes no skills.'],
 } as const;
 
+/** The daemon keeps a subplanner's runner against a hand edit: moving it is the planner's. */
+export const SUBPLANNER_RUNNER = 'A subplanner\'s runner is not set by hand: ask the planner to move this task.';
+
 /** Why a task that is not an AI task has no such field to edit; asked before a list is offered, so apart from the edits below. */
 export function executorRefusal(task: Pick<TaskView, 'type'>, field: keyof typeof NO_EXECUTOR): string | null {
+  if (task.type === 'delegated' && field === 'runner') return SUBPLANNER_RUNNER;
   const [manual, script] = NO_EXECUTOR[field];
   return task.type === 'ai' ? null : noExecutorRefusal(task.type, manual, script);
 }
@@ -129,6 +133,7 @@ export function skillsEdit(ref: string, skills: string[]): TaskEdit {
 }
 
 export const SCRIPT_IS_OPS = 'A script task is an ops task already: it runs in your checkout.';
+export const DELEGATED_IS_NOT_OPS = 'A delegated task is neither a change nor an ops task: the tasks its subplanner plans are.';
 
 /** What a task is, change or ops, and where that has it run (ADR-0020). */
 export const opsState = (ops: boolean | undefined): string => ops
@@ -141,6 +146,7 @@ export const opsState = (ops: boolean | undefined): string => ops
  */
 export function opsEdit(ref: string, task: Pick<TaskView, 'type'>, subtask: boolean, to: boolean): TaskEdit | { refusal: string } {
   if (task.type === 'script') return { refusal: SCRIPT_IS_OPS };
+  if (task.type === 'delegated') return { refusal: DELEGATED_IS_NOT_OPS };
   if (task.type !== 'ai') return { refusal: 'Only an AI task can be an ops task: a manual task already runs outside any worktree.' };
   if (subtask) return { refusal: 'A subtask runs with its parent; make the parent an ops task instead.' };
   return { changes: { ops: to }, message: `Task ${ref} ${opsState(to)}` };

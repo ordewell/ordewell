@@ -18,6 +18,11 @@ describe('a run idle behind a landing', () => {
     expect(line).toContain('Ordewell stopped before');
   });
 
+  it('says so too of the one task, in the line that names it standing', () => {
+    const { block } = standingBlock(waiting({ ...PASSED, landingCutShort: true }), new Map(), 't1')!;
+    expect(standingWords(block)).toBe('waiting on a landing Ordewell stopped before, its work kept');
+  });
+
   it('still says git refused a landing it refused', () => {
     expect(detail(PASSED)).toContain('waiting on a landing git refused');
   });

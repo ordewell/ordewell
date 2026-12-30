@@ -139,10 +139,12 @@ export async function bootstrap(repo: IsolationRepo, cwd: string, opts: Bootstra
   const copied: string[] = [];
   const link = (name: string): void => {
     const target = path.join(cwd, name);
+    const source = path.join(repo.root, name);
     // Present already means it is tracked: the checkout is the truth, not a link to the main tree's copy.
-    if (lexists(target)) return;
+    // A link of the user's that leads nowhere has nothing to share.
+    if (lexists(target) || !fs.existsSync(source)) return;
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    if (linkPath(path.join(repo.root, name), target, opts.platform) === 'copy') copied.push(name);
+    if (linkPath(source, target, opts.platform) === 'copy') copied.push(name);
     linked.push(name);
   };
 
@@ -152,8 +154,8 @@ export async function bootstrap(repo: IsolationRepo, cwd: string, opts: Bootstra
   // is changing. Mirroring entry by entry lets those links land in the worktree.
   const mirror = (name: string): void => {
     const target = path.join(cwd, name);
-    if (lexists(target) || !fs.existsSync(path.dirname(target))) return;
     const source = path.join(repo.root, name);
+    if (lexists(target) || !fs.existsSync(path.dirname(target)) || !fs.existsSync(source)) return;
     // Followed: an install the user keeps elsewhere behind a link is as much theirs, and a whole link would let a manager into it.
     if (!fs.statSync(source).isDirectory()) return link(name);
     const mirrored = mirrorDir(source, target, { platform: opts.platform, from: repo.root, to: cwd });

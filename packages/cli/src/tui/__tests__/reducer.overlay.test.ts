@@ -188,13 +188,13 @@ describe('picker selection', () => {
       expect(pickerOf(state).chosen).toEqual(['claude-code', 'opencode']);
     });
 
-    it('enter applies only the runners whose state changed, then closes', () => {
+    it('enter applies only the runners whose state changed, switch-ons first so a swap never leaves none on, then closes', () => {
       const { state, effects } = press(runnerPicker({ chosen: ['opencode'] }), 'enter');
       expect(effects).toEqual([{
         type: 'setRunners',
         changes: [
-          { runner: 'claude-code', enabled: false },
           { runner: 'opencode', enabled: true },
+          { runner: 'claude-code', enabled: false },
         ],
         message: 'Runners enabled: OpenCode.',
       }]);

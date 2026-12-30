@@ -893,8 +893,9 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     case 'addAccount': {
       // Named, so the new runner is switched on in this session's list as well as the default's (ADR-0086).
       const change = await api.addAccount(effect.sessionId ? { ...effect.request, sessionId: effect.sessionId } : effect.request);
-      const { name, runnerId, home, auth } = change.account;
-      await accountsChanged(deps, effect.sessionId, change, `Added ${name} (${runnerId}), signing in under ${home}. ${auth?.state === 'signed-in' ? 'It is already signed in.' : `Sign it in with /login ${runnerId}.`}`);
+      const { name, runnerId, home, auth, byHand } = change.account;
+      const signIn = byHand ? `Sign it in by hand: ${byHand}` : `Sign it in with /login ${runnerId}.`;
+      await accountsChanged(deps, effect.sessionId, change, `Added ${name} (${runnerId}), signing in under ${home}. ${auth?.state === 'signed-in' ? 'It is already signed in.' : signIn}`);
       return;
     }
 

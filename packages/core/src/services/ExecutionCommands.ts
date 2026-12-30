@@ -22,7 +22,7 @@ import type { ApprovalRecord } from './ApprovalRecord';
 import type { RunControls } from './SessionSaves';
 import { runOrigin } from './RunSupervision';
 import { onlyAtGate, waitOf, type StartWait } from './readiness';
-import { waitsRefusal } from './SlotPool';
+import { slotsFullRefusal, waitsRefusal } from './SlotPool';
 import { heldDependencies } from './blocking';
 import { escalationAct, type Escalation } from './escalations';
 import type { BlockedRunAnswer, IsolationRefused } from './IsolationRunController';
@@ -882,7 +882,7 @@ export class ExecutionCommands {
     if (worksOutsideCheckout(task)) return waitsRefusal(running.filter((r) => worksOutsideCheckout(r.task)).length);
     if (this.orchestrator.startsChildPlan(task)) return null;
     const live = running.filter((r) => r.holdsSlot).length;
-    return live >= this.host.maxParallel() ? `${live} tasks are already running, the most this session runs at once. Wait for one to finish, or stop one first.` : null;
+    return live >= this.host.maxParallel() ? slotsFullRefusal(live, 'session') : null;
   }
 
   /**
@@ -1364,7 +1364,7 @@ export class ExecutionCommands {
     if (how === 'run' && settled) {
       const next = task.status === 'awaiting_user' && task.awaitingReason === 'input'
         ? voice.answerOrRetry
-        : located.paused ? voice.resume : located.landsKept ? voice.landKept : voice.retry;
+        : located.paused ? voice.resume : located.landsKept ? landKeptOf(task, voice.landKept) : voice.retry;
       return { refusal: `${capitalize(label)} ${statusWords(task)}. ${next}` };
     }
     const waits = this.orchestrator.startWaits(task);
@@ -2525,6 +2525,13 @@ function lastLandingStop(task: Readonly<Task>): LandingStop | undefined {
   return stop?.cause === 'cut-short' ? stop.later ?? stop : stop;
 }
 
+/** `landKept` for `task`, which waits on git only where git refused its landing (ADR-0081). */
+function landKeptOf(task: Readonly<Task>, landKept: string): string {
+  return lastLandingStop(task)?.cause === 'cut-short' ? capitalize(withoutGitLead(landKept)) : landKept;
+}
+
+const withoutGitLead = (landKept: string): string => landKept.replace(/^Once git can commit, /, '');
+
 /**
  * Why a landing of kept work left it waiting when git did not refuse it: it
  * wrote repos it did not declare, or a read-only snapshot it read was written,
@@ -2536,7 +2543,7 @@ function notLandedWhy(now: Readonly<Task> | undefined, landKept: string): { reas
   const stop = now && lastLandingStop(now);
   if (!stop) return null;
   switch (stop.cause) {
-    case 'undeclared': return { reason: `${undeclaredWritesWords(stop.repos)}. Once its repos include ${stop.repos.join(', ')}, ${landKept.replace(/^Once git can commit, /, '')}` };
+    case 'undeclared': return { reason: `${undeclaredWritesWords(stop.repos)}. Once its repos include ${stop.repos.join(', ')}, ${withoutGitLead(landKept)}` };
     case 'lost-write': return { reason: `${snapshotWrittenWords(stop.repos)}. That write is gone, and landing again brings none of it back: retry it fresh.`, retryOnly: true };
     case 'cut-short':
     case 'git-refused': return null;

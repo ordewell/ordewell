@@ -459,6 +459,19 @@ describe.skipIf(!hasGit)('WorktreeIsolation bootstrap', () => {
     expect(tree).not.toContain('.envrc');
   });
 
+  // An install moved or deleted from under its link: there is nothing to share, and no reason to stop the task.
+  it('starts a task where an install is a link that leads nowhere', async () => {
+    const root = repo({ '.gitignore': 'node_modules\n.venv\n', 'package.json': '{"workspaces":["packages/*"]}', 'packages/a/package.json': '{"name":"a"}\n' });
+    const links = ['node_modules', '.venv', join('packages', 'a', 'node_modules')];
+    for (const name of links) symlinkSync(join(root, 'moved-away'), join(root, name), 'junction');
+    const iso = create({ config: fakeConfig({ worktreeIsolation: true }) });
+    const run = await iso.startRun(root);
+    const { cwd } = await iso.prepare(task(1, 'Start'), run);
+
+    for (const name of links) expect(lexists(join(cwd, name)), name).toBe(false);
+    expect(existsSync(join(cwd, 'packages', 'a', 'package.json'))).toBe(true);
+  });
+
   it('runs the configured setup command instead of linking', async () => {
     const root = repoWithLocalState();
     const iso = create({ config: fakeConfig({ worktreeSetupCommand: 'echo ready > setup-ran.txt' }) });
