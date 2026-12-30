@@ -1,4 +1,4 @@
-import type { AgentEvent, AgentProcessDeps, AgentStartOptions, TaskModeAgentAdapter } from './AgentAdapter';
+import type { AgentEvent, AgentProcessDeps, AgentStartOptions, FirstUseNotice, TaskModeAgentAdapter } from './AgentAdapter';
 import type { ApprovalDecision } from '../../interfaces/IApproval';
 import { findRunnerCommand, type RunnerCommand, type RunnerModelRef } from '../../models/RunnerCommand';
 import { StdioAgentAdapter, type SpawnSpec } from './StdioAgentAdapter';
@@ -9,6 +9,7 @@ import {
   ACP_PROTOCOL_VERSION,
   initializeResponseSchema,
   isAuthRequired,
+  listSessionsResponseSchema,
   newSessionResponseSchema,
   parseAcp,
   parseSessionUpdate,
@@ -25,6 +26,7 @@ import {
   type AcpToolCall,
 } from './acpSchema';
 import { compactionBetween, endTurn, newTurn, outlivesItsCall, parentCall, reduceUpdate, subagentStillWorking, type AcpContextReading, type AcpTurn } from './acpEvents';
+import { samePlace } from '../stateRoot';
 import { taskCompactAtOf } from '../taskCompactWindow';
 import { commandLineValue } from '../runnerArgValue';
 import { acpOrdewellBinding } from './acpOrdewell';
@@ -49,7 +51,7 @@ import { declaredLimit, limitInReply } from './limitMessages';
 import { UsageRecordBuilder } from './usageBuilder';
 import type { RunnerSessionCost } from '../../models/Usage';
 import { fileBase64, placeFiles, type TurnFile } from './turnFiles';
-import { failedRestrictionCheck, isUntestedBuild } from './acpRestrictionCheck';
+import { failedRestrictionCheck, identifyBuild } from './acpRestrictionCheck';
 
 /** `env` less every variable any of `keys` sets. */
 const except = (env: Record<string, string>, keys: Record<string, string>[]): Record<string, string> =>
@@ -110,6 +112,9 @@ interface PlanSetting {
  * agent streams can end it, and no timer does. There is no steer (ADR-0023; ADR-0060, R8):
  * a message for a running task waits for the turn's end.
  */
+/** How many pages of an agent's session list are read for the one session a resume names. */
+const MAX_SESSION_PAGES = 50;
+
 export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapter {
   readonly holdsRules = true as const;
   readonly agentId: string;
@@ -152,6 +157,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   private startDir: string | null = null;
   /** This process's key route moved the home its sessions are kept in, so none from an earlier process is there (`AcpKeyRoute.homeHoldsSessions`). */
   private sessionsElsewhere = false;
+  /** What the agent's answer to `initialize` calls to be said once (`AcpProfile.firstUse`). */
+  private terms: FirstUseNotice | null = null;
   /** The mode a restricted session settled in, which it may not leave; watched once the settings are applied. */
   private settledMode: { id: string | undefined } | null = null;
   /** Why this process may take no further turn: it left the mode its restricted start held, or a subagent outlived its call. */
@@ -415,15 +422,19 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   }
 
   /**
-   * Refuses a restricted start whose command is a build its controls were never
-   * checked on (ADR-0060, R3), asked where the agent would start and with none
-   * of the key's variables.
+   * Refuses a restricted start whose command is a build its controls are not
+   * shown to hold on, or cannot be told from one (ADR-0060, R3), asked where
+   * the agent would start and with none of the key's variables.
    */
   private async refuseUntestedBuild(build: AcpUntestedBuild, started: Started, env: Record<string, string>, ...keys: Record<string, string>[]): Promise<void> {
     const run = { cwd: started.cwd, startIn: this.startDir ?? started.cwd, command: spawnedCommand(this.profile.manifest), env: except(env, keys) };
-    if (!(await isUntestedBuild(this.deps, build, run))) return;
+    const found = await identifyBuild(this.deps, build, run);
+    if (found !== 'tested') throw this.untestedBuildError(build, started, found);
+  }
+
+  private untestedBuildError(build: AcpUntestedBuild, started: Started, found: 'untested' | 'unclear'): Error {
     const work = started.kind === 'planner' ? 'plan' : 'run a read-only task';
-    throw new Error(`${this.name} cannot ${work}: ${build.refusal(this.deps.platform ?? process.platform)}`);
+    return new Error(`${this.name} cannot ${work}: ${build.refusal(this.deps.platform ?? process.platform, found)}`);
   }
 
   /**
@@ -628,10 +639,9 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
   }
 
   /**
-   * Put the agent back in front of the session that did the work. A task's
-   * failed resume is an error, never a fresh session in its place: Continue
-   * (K1) offers the session that did the work, and a new one would pretend
-   * it was resumed.
+   * Put the agent back in front of the session that did the work. A refused
+   * resume is an error, never a fresh session in its place, which needs the
+   * task's own prompt: its caller starts it with that (K1).
    */
   private async resumeSession(started: Started, id: string): Promise<void> {
     const { sessionCapabilities, loadSession } = this.capabilities;
@@ -640,6 +650,7 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     if (this.sessionsElsewhere) {
       throw new SessionNotResumable(`${this.name} could not resume session ${id}: on the key Ordewell hands it, it keeps its sessions in a home of each process's own, gone with the process that made it.`);
     }
+    if (this.profile.sessionKeepsFolder && sessionCapabilities?.list) await this.holdFolder(id, this.sessionCwd(started));
     this.sessionId = id;
     // With no count kept, the session's first figure only sets the baseline: it holds turns counted before.
     this.countedUsd = started.resumeCost?.sessionId === id ? started.resumeCost.usd : undefined;
@@ -654,7 +665,25 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     });
     if (!resumed.ok) {
       this.sessionRefused = true;
-      throw isAuthRequired(resumed) ? this.signedOutError() : new Error(`${this.name} could not resume session ${id}: ${this.reason(resumed)}`);
+      throw isAuthRequired(resumed) ? this.signedOutError() : new SessionNotResumable(`${this.name} could not resume session ${id}: ${this.reason(resumed)}`);
+    }
+  }
+
+  /** Refuse a session its agent says is another folder's; one it does not list, or gives no folder, is not doubted. */
+  private async holdFolder(id: string, cwd: string): Promise<void> {
+    let cursor: string | undefined;
+    // A bound, for an agent whose pages never end: past it the session counts as one it does not list.
+    for (let page = 0; page < MAX_SESSION_PAGES; page++) {
+      let next: string | undefined;
+      await this.setupCall('session/list', { ...(cursor !== undefined ? { cursor } : {}) }, (result) => {
+        const listed = parseAcp(listSessionsResponseSchema, result);
+        if (!listed.ok) return;
+        const found = listed.value.sessions.find((s) => s.sessionId === id);
+        if (!found) next = listed.value.nextCursor || undefined;
+        else if (found.cwd && !samePlace(found.cwd, cwd)) throw new SessionNotResumable(`${this.name} could not resume session ${id}: it belongs to another folder.`);
+      });
+      if (next === undefined || next === cursor) return;
+      cursor = next;
     }
   }
 
@@ -681,6 +710,10 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
       if (version === undefined) throw new Error(`${this.name} did not say its version; Ordewell needs ${minVersion} or later.`);
       if (compareVersions(version, minVersion) < 0) throw new Error(`${this.name} ${version} is older than Ordewell needs (${minVersion} or later).`);
     }
+    // The command may have been updated or switched since it was asked, or lead elsewhere with other arguments.
+    const untested = this.restricted ? this.profile.restricted?.untestedBuild : undefined;
+    if (untested && !untested.testedAnswer(parsed.value._meta)) throw this.untestedBuildError(untested, this.requireStarted(), 'untested');
+    this.terms = this.profile.firstUse?.(parsed.value._meta) ?? null;
     // Without HTTP the agent could reach Ordewell only through a local bridge
     // process carrying the token, which Ordewell does not run, unless it reads
     // the server from a settings file of its own (ADR-0060, R4).
@@ -1137,6 +1170,8 @@ export class AcpAdapter extends StdioAgentAdapter implements TaskModeAgentAdapte
     const [, name] = /^\/(\S+)/.exec(message) ?? [];
     this.modelCommandSent = name !== undefined && (findRunnerCommand(this.commandList, name)?.name ?? name) === MODEL_COMMAND;
   }
+
+  firstUse(): FirstUseNotice | null { return this.terms; }
 
   commands(): RunnerCommand[] { return this.commandList.map((command) => ({ ...command })); }
 

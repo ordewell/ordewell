@@ -42,16 +42,20 @@ function BannerView({ banner }: { banner: Banner }): JSX.Element {
   );
 }
 
-/**
- * The banners above the editor. They are not alerts: the store says each
- * banner's title once through the window's polite live region instead.
- */
-export function Banners(): JSX.Element | null {
-  const { banners } = useFrameState();
+export function BannerList({ banners }: { banners: readonly Banner[] }): JSX.Element | null {
   if (banners.length === 0) return null;
   return (
     <div className="frame-banners">
       {banners.map((banner) => <BannerView key={banner.id} banner={banner} />)}
     </div>
   );
+}
+
+/**
+ * The banners above the editor. They are not alerts: the store says each
+ * banner's title once through the window's polite live region instead.
+ */
+export function Banners(): JSX.Element | null {
+  const { banners } = useFrameState();
+  return <BannerList banners={banners} />;
 }

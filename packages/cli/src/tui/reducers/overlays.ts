@@ -6,7 +6,7 @@ import type { Key } from '../keys';
 import { handleApprovalKey, scrollApproval } from './approvals';
 import { endpointKeyPrompt, keyPrompt, newSession, pickRewindTarget, remoteGuide, saveCustom, updateRefusal, withIdlePlanner } from './commands';
 import { chooseBlocked, confirmedHandoff, handleHandoffKey, type BlockedChoice } from '../handoff';
-import { CONNECT_STEPS_ROW, DEFAULT_EFFORT, pickerItemsFor, SESSION_PICKERS } from './pickers';
+import { CONNECT_STEPS_ROW, DEFAULT_EFFORT, installSteps, pickerItemsFor, SESSION_PICKERS } from './pickers';
 import { WHEEL_NOTCH, isWheel, pageNotch, scrollPointed } from './pointer';
 import { taskActionEffect } from './planPane';
 import { assignTaskEffort, assignTaskSkills, assignTaskMode, assignTaskModel, assignTaskRunner } from './taskEdits';
@@ -258,9 +258,11 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
   // Multi-select pickers commit `chosen` on enter, so they resolve before the
   // "nothing highlighted" guard: clearing every dependency is a real edit.
   if (picker.action.kind === 'set-runners') {
+    // Switch-ons first: the daemon keeps the last runner on, so a swap has to add before it takes away.
     const changes = state.runners
       .filter((runner) => runner.enabled !== picker.chosen.includes(runner.id))
-      .map((runner) => ({ runner: runner.id, enabled: !runner.enabled }));
+      .map((runner) => ({ runner: runner.id, enabled: !runner.enabled }))
+      .sort((a, b) => Number(b.enabled) - Number(a.enabled));
     if (changes.length === 0) return step(closed);
     const names = state.runners.filter((r) => picker.chosen.includes(r.id)).map((r) => r.name);
     return step(closed, [{
@@ -309,6 +311,8 @@ function choose(state: TuiState, picker: PickerState, item: PickerItem | undefin
       return pickRewindTarget(state, Number(item.id));
     case 'delete-session':
       return askDeleteSession(state, item.id, item.label);
+    case 'install-agent':
+      return step(say(closed, 'system', installSteps(state, item.id)));
     case 'connected':
       if (item.id === CONNECT_STEPS_ROW) return remoteGuide(closed, undefined);
       if (!state.sessionId) return step(closed);

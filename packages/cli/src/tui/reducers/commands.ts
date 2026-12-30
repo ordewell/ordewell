@@ -11,7 +11,7 @@ import { plannerSwitchOverrideNotice, taskOnlyRunnerRefusal } from '../../planne
 import { canonicalCommandName, findCommand, renamedNotice, type ParsedCommand } from '../slash';
 import { findTask, plannerInFlight, type PickerItem, type TuiState } from '../state';
 import { say } from '../transcript';
-import { picker, pickerItemsFor } from './pickers';
+import { installItems, picker, pickerItemsFor, plannerItems } from './pickers';
 import { runnerPickRefusal } from '../runnerChoice';
 import { plannerStepper } from './plannerStepper';
 import { askStopDelegated } from './children';
@@ -309,7 +309,10 @@ function setPlanner(state: TuiState, args: string[]): Step {
     const overrideNotice = plannerSwitchOverrideNotice(id, state.plannerEnvOverride);
     return step(state, [{ type: 'setPlanner', provider: id, ...(overrideNotice ? { overrideNotice } : {}) }]);
   }
-  const opened = openStepper(state, plannerStepper);
+  const known = state.runnersKnown && state.providersKnown;
+  const opened = known && !plannerItems(state).some((item) => !item.disabled)
+    ? step({ ...state, overlay: { kind: 'picker', picker: picker('Choose a coding agent', installItems(state), { kind: 'install-agent' }, { hint: 'Enter shows how to install it.' }) } })
+    : openStepper(state, plannerStepper);
   // The model step lists the chosen backend's catalog, so fetch it fresh; the
   // runner list re-probes the installed agents, so one installed while the TUI
   // runs is offered without /refresh. The open stepper refills as each lands.

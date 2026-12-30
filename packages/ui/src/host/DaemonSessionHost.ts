@@ -6,7 +6,7 @@ import type {
   SurfacePlanState, Task, RunnerSignIn, PlannerQueueFrame, SettingsChangedFrame, SessionsChangedFrame, LeftoversSweptFrame, Attachment,
 } from '@ordewell/core';
 import {
-  DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree,
+  DaemonRefusal, describeSignInOutcome, isProviderRunner, loginEndOf, providerRunnerLoginNote, providerRunnerNamed, ReconnectBackoff, rejoinPlanTree, resumeOwed,
   glued, type HeldPrompt, runnerEntryReadiness, SHARE_HINT, signInAction, signInOfVerdict, VENDORS, waitForSignIn, walkPlan, withRunStatus,
 } from '@ordewell/core/plan-utils';
 import type { DaemonFrame } from '@ordewell/core/plan-utils';
@@ -58,7 +58,7 @@ export interface SessionSnapshotView {
   behind?: true;
   /** Set when the daemon refused the lease: another host holds the session (#16 draws the banner). */
   held: SessionHeld | null;
-  /** A saved session adopted from disk whose run was not live when this daemon opened it (W17). */
+  /** A saved session adopted from disk whose run stopped unfinished, with nothing at work on it when this daemon opened it (W17). */
   restored: boolean;
   /** The saved state of a session another host holds: drawn, and nothing writes (W16). */
   readOnly: boolean;
@@ -239,6 +239,11 @@ function isUnanswered(error: unknown): error is LostCall {
   return error instanceof LostCall && error.lost === 'unanswered';
 }
 
+/** A call that got no answer from the daemon at all, not even a refusal. */
+function isUnreached(error: unknown): boolean {
+  return error instanceof LostCall || (error instanceof DaemonRefusal && !error.status);
+}
+
 /** What a read-only view may still ask: local navigation, the catalog, and leaving for a new session. */
 const READ_ONLY_ALLOWED: ReadonlySet<WebviewToHost['type']> = new Set<WebviewToHost['type']>([
   'ready', 'refreshModels', 'lookForAgents', 'openLink', 'openTaskLog', 'openFile', 'lookAtAttachment', 'openAttachment', 'getTaskCommands', 'newSession',
@@ -280,6 +285,16 @@ function heldOf(error: unknown): SessionHeld | null {
 /** The daemon's word that it holds no such session, as against no word from it at all. */
 function isNotFound(error: unknown): boolean {
   return error instanceof DaemonRefusal && error.code === 'session_not_found';
+}
+
+/** Nothing starts a task that ended this way unless the person asks. */
+const OVER: ReadonlySet<string> = new Set(['completed', 'skipped', 'failed']);
+
+/** Whether a run of this plan stopped with something cut off or still to do: a run that came to its end has nothing to resume. */
+function leftUnfinished(plan: SurfacePlan): boolean {
+  if (!hasRunHistory(plan)) return false;
+  // A surface plan's tasks are the plan's tasks as sent: the cast names them so.
+  return resumeOwed(plan.tasks as Task[]) || [...walkPlan(plan.tasks)].some(({ task }) => !OVER.has(task.status));
 }
 
 /** Whether anything has happened in this plan: a run, or a task that left `pending`. */
@@ -503,6 +518,11 @@ export class DaemonSessionHost {
   private isolationRetry: (() => void) | null = null;
   /** Counts isolation preview reads: only the latest one shows or waits. */
   private isolationReads = 0;
+  /** Whether the latest isolation preview read is still out, and whether the checkout changed since it began. */
+  private isolationReading = false;
+  private isolationOutdated = false;
+  /** Whether the notice drawn is git's answer, not a failure. */
+  private isolationAnswered = false;
   /** Undoes the wait of the latest last session read for the daemon to be back; null before the first, so only a host that asked reads again. */
   private lastGoalRetry: (() => void) | null = null;
   private readonly agents: AgentDetection;
@@ -668,12 +688,15 @@ export class DaemonSessionHost {
       handoff: () => this.view.run.current.handoff ?? this.view.run.current.runMerge,
       isExecuting: () => this.snapshot.state.isExecuting,
       mergeCall: () => this.mergeCall(this.sessionId),
+      trailerDisclosure: () => this.trailerDisclosure(),
     }, this.chatHostPort());
     this.chat = this.router.chat;
     this.agents = new AgentDetection(transport, workspace, (msg) => this.emit(msg), options.detectionTimeoutMs, () => this.sessionId, undefined, () => (this.fresh ? this.heldPlanner : null), () => (this.fresh ? this.heldRunners : null));
     // A vendor list that failed is read again when the host comes to the front (ADR-0040).
     this.offFocus = env.onFocus(() => {
       this.agents.windowFocused();
+      // Committed, switched or edited in another window: the notice names the checkout of now.
+      this.checkoutChanged();
       // Merged in a terminal, or a run that ended meanwhile: the empty screen says it as it is now.
       if (this.fresh && this.lastGoalRetry) void this.readLastGoal();
     });
@@ -856,14 +879,18 @@ export class DaemonSessionHost {
   /**
    * The workspace's isolation as the startup view and the approval card show
    * it (W2, W4). Read per chat that mounts, as VS Code reads it per webview;
-   * a failed read is a `failed` preview, never a missing one.
+   * a failed read is a `failed` preview, never a missing one. `again`: an
+   * answer is on screen, which a daemon that cannot be reached leaves there
+   * until it is back.
    */
-  private async readIsolationPreview(): Promise<void> {
+  private async readIsolationPreview(again = false): Promise<void> {
     // Two chats read at their ready at once: only the latest read shows its
     // answer or waits, so an older one that settles late neither hides a
     // newer preview nor leaves a listener behind.
     this.isolationRetry?.();
     const read = ++this.isolationReads;
+    this.isolationReading = true;
+    this.isolationOutdated = false;
     let inFlight = true;
     let connectedMeanwhile = false;
     // The read at ready can come before the daemon is up, and nothing else
@@ -874,7 +901,7 @@ export class DaemonSessionHost {
     const stop = this.transport.onStatus((status) => {
       if (status.state !== 'connected') return;
       if (inFlight) connectedMeanwhile = true;
-      else void this.readIsolationPreview();
+      else void this.readIsolationPreview(again);
     });
     this.isolationRetry = stop;
     try {
@@ -882,13 +909,44 @@ export class DaemonSessionHost {
       if (read !== this.isolationReads) return;
       stop();
       this.isolationRetry = null;
+      this.isolationReading = false;
+      this.isolationAnswered = true;
       this.emit({ type: 'isolationPreview', preview: answer.preview });
+      if (this.isolationOutdated) void this.readIsolationPreview(true);
     } catch (error) {
       if (read !== this.isolationReads) return;
       inFlight = false;
-      this.emit({ type: 'isolationPreview', preview: { status: 'failed', repos: [], shared: [], error: messageOf(error) } });
-      if (connectedMeanwhile) void this.readIsolationPreview();
+      this.isolationReading = false;
+      if (!again || !isUnreached(error)) {
+        this.isolationAnswered = false;
+        this.emit({ type: 'isolationPreview', preview: { status: 'failed', repos: [], shared: [], error: messageOf(error) } });
+      }
+      if (connectedMeanwhile || this.isolationOutdated) void this.readIsolationPreview(again);
     }
+  }
+
+  /**
+   * The checkout moved, or may have: a commit, a switch, a stash or an edit,
+   * here or in a terminal. Where the notice is on screen it is read again, the
+   * last answer staying drawn until the next. Changes that come while a read
+   * is out bring one more after it, however many they are, so a burst in a
+   * large repository never runs two at once nor puts the answer off for good.
+   */
+  checkoutChanged(): void {
+    // Before the first chat is up there is no notice: its own read is the first.
+    if (this.isolationReads === 0 || !this.namesCheckout()) return;
+    if (this.isolationReading) this.isolationOutdated = true;
+    else void this.readIsolationPreview(this.isolationAnswered);
+  }
+
+  /** Whether the notice is drawn: on the empty screen, and on the card of a plan that waits to be run. */
+  private namesCheckout(): boolean {
+    return this.fresh || this.draftWaits();
+  }
+
+  private draftWaits(): boolean {
+    const { plan, isExecuting } = this.snapshot.state;
+    return !isExecuting && plan !== null && plan.tasks.length > 0 && (plan.status === 'draft' || plan.status === 'rejected');
   }
 
   /** The folder's last session for the empty screen. A failed read is none, asked again once the daemon is back. */
@@ -975,11 +1033,6 @@ export class DaemonSessionHost {
     }
   }
 
-  /** Whether a review of the run can be shown, so Review & Merge all has a review step to take. */
-  get reviewing(): boolean {
-    return this.reviewer !== null;
-  }
-
   /**
    * Put text in the planner's composer ahead of the draft, unsent, as a
    * queued prompt taken back is: the person reads it and sends it. A planner
@@ -1048,6 +1101,7 @@ export class DaemonSessionHost {
             idleSince: task?.idleSince ?? null,
             continuable: task?.continuable === true,
             approvals: task?.awaitingApproval ?? 0,
+            ...(this.snapshot.behind ? { behind: true } : {}),
             ...(task?.isolation?.state === 'conflict' && task.isolation.repairWaits ? { repairWaits: task.isolation.repairWaits } : {}),
           };
         },
@@ -1168,7 +1222,7 @@ export class DaemonSessionHost {
   private adopt(sessionId: string, adopted: AdoptSessionResponse, wasLive: boolean): void {
     this.switchTo(sessionId, false, adopted.goal);
     this.showLoaded(adopted);
-    this.update({ restored: !wasLive && hasRunHistory(adopted.plan) });
+    this.update({ restored: !wasLive && leftUnfinished(adopted.plan) });
   }
 
   /**
@@ -1409,6 +1463,8 @@ export class DaemonSessionHost {
     if (offer) this.keptUnsent.set(sessionId, [{ text: offer }, ...(this.keptUnsent.get(sessionId) ?? [])]);
     this.switchTo(sessionId, true, '');
     this.emit({ type: 'setState', state: 'empty' });
+    // Its screen names the commit the next run starts from, which a merge in the session before it moved.
+    void this.readIsolationPreview();
   }
 
   /** Re-read the plan now, as after a command whose result the socket may not carry. */
@@ -2330,6 +2386,11 @@ export class DaemonSessionHost {
     if (!heldRunners.released && this.sentRunners.get(sessionId) === heldRunners) this.sentRunners.delete(sessionId);
   }
 
+  /** The line on the commit trailer, for the merge confirmation about to be shown (ADR-0030); none from a daemon that does not know it. */
+  async trailerDisclosure(): Promise<string | undefined> {
+    return this.call('settings.trailerNote').then(({ line }) => line, () => undefined);
+  }
+
   /** Whether to show the note on subplanners for `runners` now (ADR-0055 D22); a daemon older than it never says so. */
   async claimSubplannerNote(runners: string[]): Promise<boolean> {
     return this.call('settings.subplannerNote', undefined, { runners }).then(({ show }) => show, () => false);
@@ -2592,6 +2653,8 @@ export class DaemonSessionHost {
   private async startingRun(call: () => Promise<unknown>): Promise<void> {
     // Starting is asking to be connected: without the socket the run would not be drawn.
     this.reconnectSession();
+    // The run reads the checkout itself; the card is there again if it is refused or asks about uncommitted changes.
+    this.checkoutChanged();
     this.view.run.clearIsolation();
     try {
       await call();
@@ -2680,8 +2743,11 @@ export class DaemonSessionHost {
 
   private showPlan(plan: SurfacePlan): void {
     const status = this.dock && plan.status !== 'running' ? this.dock : plan.status;
+    const waited = this.draftWaits();
     this.emit({ type: 'planUpdated', plan: { ...plan, status } });
     this.emit({ type: 'setState', state: plan.tasks.length === 0 ? 'empty' : plan.status === 'draft' || plan.status === 'rejected' ? 'planDraft' : 'approved' });
+    // Planning took its time: the card that offers the run names the checkout of now.
+    if (!waited && this.draftWaits()) this.checkoutChanged();
   }
 
   /** `resend` is the message a failed planner turn answered, which Try Again sends again. */
@@ -2734,6 +2800,7 @@ export class DaemonSessionHost {
         return;
       case 'merged':
         this.emit({ type: 'merged' });
+        this.checkoutChanged();
         // The hint is asked for first: main hands out none while the notice is owed, so one merge never brings both.
         this.sayShareHint();
         if (cue.feedbackDue) this.feedbackDue();
@@ -2785,8 +2852,7 @@ export class DaemonSessionHost {
 
   private async answerBlocked(sessionId: string, choice: string): Promise<void> {
     try {
-      if (choice === 'stash') await this.call('plans.isolationStash', { sessionId });
-      else if (choice === 'last_commit') await this.call('plans.isolationFromLastCommit', { sessionId });
+      if (choice === 'last_commit') await this.call('plans.isolationFromLastCommit', { sessionId });
       else if (choice === 'shared_root') await this.call('plans.isolationRunWithout', { sessionId });
     } catch (error) {
       const said = error instanceof LostCall ? error : new Error(`Could not continue the run: ${messageOf(error)}`);
@@ -2934,12 +3000,13 @@ export class DaemonSessionHost {
       if (isSettingsChanged(event.frame)) { this.requestSettingsReread(event.frame); return; }
       // The workspace's list or pins, changed on some surface: the Sessions list reads them again.
       if (isSessionsChanged(event.frame)) { this.update({ sessionsRevision: this.snapshot.sessionsRevision + 1 }); return; }
-      // What earlier runs left, swept or acted on from any surface: the Left over list reads it again.
+      // What earlier runs left, swept or acted on from any surface: the lists read it again, and so does the empty screen, which names the last run and the branch.
       const workspaceFrame: { type: string } = event.frame;
       if (isLeftoversSwept(workspaceFrame)) {
         const { freed, deleted } = workspaceFrame;
         const { revision, freed: before, deleted: deletedBefore } = this.snapshot.leftovers;
         this.update({ leftovers: { revision: revision + 1, freed: freed?.runs > 0 || (freed?.worktrees ?? 0) > 0 ? freed : before, deleted: deleted ?? deletedBefore } });
+        if (this.lastGoalRetry && this.fresh) { void this.readLastGoal(); void this.readIsolationPreview(); }
         return;
       }
       // Widened first: narrowing a session frame to one it never is leaves nothing to read.
@@ -2991,7 +3058,9 @@ export class DaemonSessionHost {
   private redrawn = false;
 
   private catchUp(): void {
-    if (this.snapshot.behind && this.redrawn && !this.parts?.owes) this.update({ behind: undefined });
+    if (!this.snapshot.behind || !this.redrawn || this.parts?.owes) return;
+    this.update({ behind: undefined });
+    for (const log of this.taskLogs.values()) log.refresh();
   }
 
   private planState(): Pick<SessionSnapshotView, 'planRead' | 'progress'> {

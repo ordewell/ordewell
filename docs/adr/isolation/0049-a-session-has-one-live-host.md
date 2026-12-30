@@ -171,8 +171,10 @@ M7), still holding its sessions' leases.
   `~/.ordewell/server-<port>.tui`, since the lease keeps naming the TUI that
   started the daemon.
 - On Windows the daemon shares the TUI's console and goes with it. Detached
-  there it would have no console, and each runner it started would open a window
-  of its own.
+  there it has no console, and each runner it started opened a window of its
+  own. Runners start hidden now, but a run without its TUI is untried there. As
+  a host exits on Windows it ends its runners' trees with `taskkill`, since a
+  hidden runner no longer goes with the terminal.
 
 ## The lease file
 

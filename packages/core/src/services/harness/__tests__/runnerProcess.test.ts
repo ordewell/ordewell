@@ -263,6 +263,16 @@ describe('the environment a runner starts under', () => {
     adapter.dispose();
   });
 
+  // `ordewell plan` and `run` start a daemon with no console on Windows, where each agent then opened a window of its own.
+  it.each(adapters)('%s starts its runner with no console window', async (_label, start) => {
+    const spawned = fakeSpawn([]);
+    const hidden: unknown[] = [];
+    const processDeps = deps(spawned);
+    const adapter = await start(spawned, { ...processDeps, spawn: (command, args, options) => { hidden.push(options.windowsHide); return processDeps.spawn(command, args, options); } });
+    expect(hidden).toEqual([true]);
+    adapter.dispose();
+  });
+
   it.each(adapters)('%s still passes one the workspace sets on purpose (ADR-0016)', async (_label, start) => {
     hostLaunchedFromClaudeCode();
     const spawned = fakeSpawn([]);

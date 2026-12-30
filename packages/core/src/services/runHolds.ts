@@ -133,6 +133,7 @@ export function standingKey({ taskId, block }: StandingBlock): string {
 export function standingWords(block: StandingBlock['block']): string {
   if (block.kind === 'failed') return 'failed';
   if (block.kind === 'on-hold') return `on hold${block.reason ? ` (${block.reason})` : ''}`;
+  if (block.cutShort) return CUT_SHORT_WORDS;
   if (block.undeclared) return undeclaredWaitWords(block.undeclared);
   if (block.snapshotWritten) return snapshotWaitWords(block.snapshotWritten);
   return WAITING_WORDS[block.reason ?? 'input'];
@@ -244,7 +245,7 @@ export function runHeldDetail(holds: readonly RunHold[], describe: (taskId: stri
     const back = holdsBack === 0 ? 'holds back no other task' : `holds back ${holdsBack} ${holdsBack === 1 ? 'task' : 'tasks'}`;
     const what = hold.kind === 'on-hold'
       ? `is on hold${hold.reason ? ` (${hold.reason})` : ''}, put there by ${by(taskId)},`
-      : `is ${hold.cutShort ? CUT_SHORT_WORDS : hold.undeclared ? undeclaredWaitWords(hold.undeclared) : hold.snapshotWritten ? snapshotWaitWords(hold.snapshotWritten) : WAITING_WORDS[hold.reason ?? 'input']},`;
+      : `is ${standingWords(hold)},`;
     return `Task ${describe(taskId)} ${what} and ${back}.`;
   });
   const onHold = holds.filter((h) => h.hold.kind === 'on-hold');

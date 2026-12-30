@@ -14,6 +14,7 @@ import { GITHUB_API_ORIGIN, withoutApiLinks } from './gitHubJson';
 import { WebResponseCache } from './WebResponseCache';
 import type { DecideOptions, DecisionRecord, WebRead, WebReadDecision, WebReadPolicy } from './webReadPolicy';
 import { decodeEntities } from '../utils/htmlEntities';
+import { withoutTextTags } from '../utils/inlineTags';
 import { textHead } from '../utils/textCut';
 
 /**
@@ -108,6 +109,46 @@ function withoutElements(html: string, name: string): string {
   return aroundElements(html, name).filter((_, i) => i % 2 === 0).join(' ');
 }
 
+/** A start tag, read past the `>` and `<!--` its quoted values may hold. */
+const START_TAG = /<[a-z](?:[^<>=]|=\s*"[^"]*"|=\s*'[^']*'|=(?!\s*["']))*>/iy;
+
+/**
+ * A comment is not on the page, whatever markup it holds, and stands for no
+ * space: a page React rendered writes `v<!-- -->1.2`. As in a browser,
+ * whichever opens first holds the other, so a `<!--` in a script or a quoted
+ * value opens none, and `--!>` closes one too. One that never closes is left,
+ * though a browser would hide the rest of the page with it.
+ */
+function withoutComments(html: string): string {
+  const opener = /<!--|<(?:(script|style|noscript|textarea|title)\b|[a-z])/gi;
+  const shown: string[] = [];
+  let kept = 0;
+  // An end not found once is nowhere further on, and each search would scan the rest of the page.
+  const absent = new Set<string>();
+  const endOf = (pattern: RegExp, from: number) => {
+    if (absent.has(pattern.source)) return undefined;
+    pattern.lastIndex = from;
+    if (pattern.test(html)) return pattern.lastIndex;
+    absent.add(pattern.source);
+    return undefined;
+  };
+  for (let at = opener.exec(html); at; at = opener.exec(html)) {
+    if (at[0] === '<!--') {
+      // From the opening's own dashes: `<!-->` and `<!--->` are whole comments.
+      const end = endOf(/-->|(?<!<!)--!>/g, at.index + 2);
+      if (end === undefined) continue;
+      shown.push(html.slice(kept, at.index));
+      kept = opener.lastIndex = end;
+    } else if (at[1]) {
+      opener.lastIndex = endOf(new RegExp(`</${at[1].toLowerCase()}>`, 'gi'), opener.lastIndex) ?? opener.lastIndex;
+    } else {
+      START_TAG.lastIndex = at.index;
+      if (START_TAG.test(html)) opener.lastIndex = START_TAG.lastIndex;
+    }
+  }
+  return [...shown, html.slice(kept)].join('');
+}
+
 function replaceTags(html: string, by: '' | ' '): string {
   // A `<` after the last `>` opens no tag, and the tag regex would scan the rest of the page from each one.
   const lastTag = html.lastIndexOf('>') + 1;
@@ -115,7 +156,7 @@ function replaceTags(html: string, by: '' | ' '): string {
 }
 
 function proseText(html: string): string {
-  const lines = html
+  const lines = withoutTextTags(html)
     .replace(/<\/(p|div|li|h[1-6]|tr|section|article)>/gi, '\n')
     .replace(/<br\s*\/?>/gi, '\n');
   return decodeEntities(replaceTags(lines, ' '))
@@ -142,7 +183,8 @@ function preText(html: string): string {
 }
 
 function htmlToText(html: string): string {
-  const shown = ['script', 'style', 'noscript'].reduce(withoutElements, html);
+  // Comments go first: one may hold a `<script>` that opens none.
+  const shown = ['script', 'style', 'noscript'].reduce(withoutElements, withoutComments(html));
   return aroundElements(shown, 'pre')
     .map((part, i) => (i % 2 === 0 ? proseText(part) : preText(part)))
     .filter(Boolean)

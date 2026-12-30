@@ -37,7 +37,7 @@ export type OrdewellApi = Pick<ApiClient,
   | 'getSessionPins' | 'pinSession' | 'unpinSession'
   | 'getIsolationPreview' | 'getLastGoal' | 'revertPreview'
   | 'forkConversation' | 'rewindTargets' | 'rewindConversation' | 'compactConversation'
-  | 'reviewRunDiff' | 'mergeRun' | 'discardRun' | 'cleanupRun' | 'continueWithStash' | 'continueFromLastCommit' | 'continueWithoutIsolation' | 'resolveConflictAsTask'
+  | 'reviewRunDiff' | 'mergeRun' | 'discardRun' | 'cleanupRun' | 'continueFromLastCommit' | 'continueWithoutIsolation' | 'resolveConflictAsTask'
   | 'getSettings' | 'updateSettings' | 'updateRunSettings'
   | 'getRunners' | 'setRunnerEnabled' | 'getModels'
   | 'listAccounts' | 'addAccount' | 'renameAccount' | 'removeAccount' | 'accountLogin'
@@ -893,8 +893,9 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     case 'addAccount': {
       // Named, so the new runner is switched on in this session's list as well as the default's (ADR-0086).
       const change = await api.addAccount(effect.sessionId ? { ...effect.request, sessionId: effect.sessionId } : effect.request);
-      const { name, runnerId, home, auth } = change.account;
-      await accountsChanged(deps, effect.sessionId, change, `Added ${name} (${runnerId}), signing in under ${home}. ${auth?.state === 'signed-in' ? 'It is already signed in.' : `Sign it in with /login ${runnerId}.`}`);
+      const { name, runnerId, home, auth, byHand } = change.account;
+      const signIn = byHand ? `Sign it in by hand: ${byHand}` : `Sign it in with /login ${runnerId}.`;
+      await accountsChanged(deps, effect.sessionId, change, `Added ${name} (${runnerId}), signing in under ${home}. ${auth?.state === 'signed-in' ? 'It is already signed in.' : signIn}`);
       return;
     }
 
@@ -1161,7 +1162,6 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       const { sessionId } = effect;
       await withRun(deps, sessionId, () => {
         switch (effect.mode) {
-          case 'stash': return api.continueWithStash(sessionId);
           case 'last-commit': return api.continueFromLastCommit(sessionId);
           case 'shared': return api.continueWithoutIsolation(sessionId);
         }
@@ -1233,7 +1233,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
       return;
 
     case 'loadIsolationPreview':
-      await loadIsolationPreview(deps);
+      await loadIsolationPreview(deps, effect.quiet);
       return;
 
     case 'loadLastGoal':
@@ -1833,6 +1833,7 @@ async function loadRunners(deps: EffectDeps, sessionId?: string, options?: { rec
     // The daemon's own rows, auth included: re-typing the bag here is how the
     // login verdict used to get dropped before any surface could flag it.
     runners: state.runners ?? [],
+    ...(state.platform ? { platform: state.platform } : {}),
     orchestratorModel: state.orchestratorModel,
   });
   return state;
@@ -1910,16 +1911,21 @@ async function reloadSettings(deps: EffectDeps, sessionId?: string): Promise<voi
  * reducer compares, so a slower older answer cannot replace a newer one.
  * A refused connection is left to the caller's revive-and-retry; any other
  * failure is a `failed` preview, never a claim that there is no repository.
+ * A `quiet` read is one nobody asked for: it blanks nothing meanwhile and
+ * starts no server.
  */
-async function loadIsolationPreview(deps: EffectDeps): Promise<void> {
+async function loadIsolationPreview(deps: EffectDeps, quiet = false): Promise<void> {
   const read = (previewReads.get(deps.api) ?? 0) + 1;
   previewReads.set(deps.api, read);
-  deps.dispatch({ type: 'isolationPreviewLoading', read });
+  if (!quiet) deps.dispatch({ type: 'isolationPreviewLoading', read });
   try {
     const { preview } = await deps.api.getIsolationPreview(deps.workspace);
     deps.dispatch({ type: 'isolationPreviewLoaded', preview, read });
   } catch (err) {
-    if (isConnectionRefused(err)) throw err;
+    if (isConnectionRefused(err)) {
+      if (quiet) return;
+      throw err;
+    }
     deps.dispatch({ type: 'isolationPreviewFailed', message: explain(err), read });
   }
 }

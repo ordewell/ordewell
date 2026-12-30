@@ -79,9 +79,9 @@ import { SkillsService } from './SkillsService';
 import { resolveSkillInvocation, type SkillInvocation } from './skillInvocation';
 import { plannedSkillLookup, type SkillCatalogLookup } from './taskSkills';
 import { claimTrailerDisclosure, TRAILER_DISCLOSURE } from './TrailerDisclosure';
-import { executionSummary, surfacePlan, type QueuedPlannerMessage, type RunActivity, type RunMergeView, type RunView, type SessionBroadcaster, type PlannerTurnReplay, type SessionMessage, type SessionNotice } from './SessionMessage';
+import { executionSummary, runLimitOf, surfacePlan, type LimitReset, type QueuedPlannerMessage, type RunActivity, type RunLimit, type RunMergeView, type RunView, type SessionBroadcaster, type PlannerTurnReplay, type SessionMessage, type SessionNotice } from './SessionMessage';
 import { feedbackDue } from './FirstRunFeedback';
-import { nextGoal } from './nextGoal';
+import { asksWhatNext, nextGoal } from './nextGoal';
 import { OpenTurnRecord } from './OpenTurnRecord';
 import { EMPTY_RUN, reduceRun } from './runView';
 import { SessionEventRelay } from './SessionEventRelay';
@@ -653,6 +653,8 @@ export function createSession(deps: SessionDeps): Session {
     escalations: (): Escalation[] => session.escalations(),
     escalationsSent: (list) => escalationNotifier.changed(list),
     nextGoal: () => session.nextGoal(),
+    whatNext: () => session.whatNext(),
+    limited: () => session.limited,
   });
 
   const approvalPolicy = new ApprovalPolicy({
@@ -1331,8 +1333,8 @@ export class Session {
       // An end that stands only because the planner cannot go on is not the moment: it may be waiting for the person.
       runConcluded: (held) => {
         this.events.runConcluded(held === undefined && this.feedbackDue(), held);
-        // The end standing moves no task, and is what the next goal waited for.
-        if (this.nextGoal() !== undefined) this.events.waitsMayHaveChanged(this.plan);
+        // The end standing moves no task, and is what going on waited for.
+        if (this.whatNext()) this.events.waitsMayHaveChanged(this.plan);
       },
       landedPaths: (taskId) => this.runs.changedPaths(taskId),
       nodes: () => this.funds.tree?.openingsOf(this.funds.path) ?? [this.funds.path],
@@ -1500,12 +1502,25 @@ export class Session {
    * could still take it up. A child's plan answers its parent, not a person.
    */
   nextGoal(): string | undefined {
+    const plan = this.mergedAndQuiet();
+    if (!plan || this.runs.mergedRun === this.takenOutRun) return undefined;
+    return nextGoal(this.store.planTasks, plan.conversationHistory ?? []);
+  }
+
+  /** Whether the merge is the last thing that happened here, so the composer asks what is next; see {@link nextGoal} for when. */
+  whatNext(): boolean {
+    const plan = this.mergedAndQuiet();
+    return plan !== undefined && asksWhatNext(this.store.planTasks, plan.conversationHistory ?? []);
+  }
+
+  /** The plan, once its run is over and merged and nothing is under way or waiting. */
+  private mergedAndQuiet(): LegacyPlanState | undefined {
     const plan = this.plan;
-    if (!plan || this.position.answersToParent || !this.runs.mergedRun || this.runs.mergedRun === this.takenOutRun) return undefined;
+    if (!plan || this.position.answersToParent || !this.runs.mergedRun) return undefined;
     const { scheduled, resumable } = this.orchestrator.activity;
     if (scheduled || resumable || this.plannerAtWork || this.supervision.endUnsettled || this.supervision.standing().running) return undefined;
     if ((plan.pendingTurns?.length ?? 0) > 0 || plan.plannerResend || plan.plannerContextPause || this.approvals.outstanding().length > 0) return undefined;
-    return nextGoal(this.store.planTasks, plan.conversationHistory ?? []);
+    return plan;
   }
 
   /** What holds a merge nobody asked for here, as a list or a refusal names it (ADR-0055 D9). */
@@ -1655,7 +1670,6 @@ export class Session {
       resolveConflict: async (taskId) => (await this.resolveConflictAsTask(taskId)) !== null,
       continueRun: (how) => {
         switch (how) {
-          case 'stash': return this.continueWithStash();
           case 'last-commit': return this.continueFromLastCommit();
           case 'shared': return this.continueWithoutIsolation();
         }
@@ -2083,8 +2097,8 @@ export class Session {
       this.conversation.recordExecution(record, text);
       return true;
     }, () => this.broadcast({ type: 'execution_action', record, text }), 'after');
-    // A merge's own status went out before this line of it was written, which the next goal is read from.
-    if (answers || (record.command === 'merge_all' && this.nextGoal() !== undefined)) this.events.waitsMayHaveChanged(this.plan);
+    // A merge's own status went out before this line of it was written, which going on is read from.
+    if (answers || (record.command === 'merge_all' && this.whatNext())) this.events.waitsMayHaveChanged(this.plan);
   }
 
   /** Whether the user approved this task to run; see {@link ApprovalRecord.isApproved}. */
@@ -2305,6 +2319,7 @@ export class Session {
         working: () => this.isPlannerBusy || this.turns.turnRunning,
         turnUnderWay: () => this.conversation.isTurnInFlight || this.turns.turnRunning,
         limitWaits: () => this.plan?.plannerResend?.at !== undefined,
+        limitsStoodOn: () => this.limitsStoodOn(),
         opened: () => this.plan !== null || this.opening !== null,
         stopperAbove: (taskId) => this.supervision.stopperAbove(taskId),
         continuedFromAbove: () => this.supervision.continuedFromAbove(),
@@ -2568,8 +2583,7 @@ export class Session {
           return true;
         });
         this.broadcast({ type: 'isolation_merge', result, trigger, ...this.mergeFeedback(result, endFollows) });
-        // No confirmation was asked of an automatic merge, so the trailer is disclosed beside it (ADR-0030).
-        if (result.outcome === 'merged' && !result.nothing && claimTrailerDisclosure({ trailerOn: this.plannedWithTrailer() })) this.notice('info', TRAILER_DISCLOSURE);
+        this.discloseTrailer(result);
         this.announceClosed();
         // One the user's checkout alone stopped is looked at again by itself: nothing for the supervisor to do.
         if (result.outcome !== 'merged' && !waitedOut) this.supervision.observe({ kind: 'auto_merge_stopped', ...(taskId === undefined ? {} : { taskId }), detail: mergeStopped(result) });
@@ -2877,6 +2891,26 @@ export class Session {
     if (this.plannerGoesOn || this.runOpening !== null || this.orchestrator.startsAdmitted || this.orchestrator.isMerging) return false;
     const asking = this.escalations().flatMap(({ task, plan }) => (task && !plan ? [task.id] : []));
     return this.orchestrator.standsBut(new Set(asking));
+  }
+
+  /** The usage limits this run stands still on, those of the plans below it too; see {@link RunLimit}. */
+  get limited(): RunLimit | undefined { return this.plan ? runLimitOf(this.limitsStoodOn() ?? []) : undefined; }
+
+  /**
+   * As {@link limited}, one by one, and null while something is at work here or
+   * below. The planner's own limit counts where the run is its to carry: at the
+   * root's Act and in a child plan. Below Act nothing waits on what it answers.
+   */
+  private limitsStoodOn(): readonly LimitReset[] | null {
+    if (this.isPlannerBusy || this.turns.turnRunning || this.runOpening !== null) return null;
+    const planner = this.supervisorActs || this.position.answersToParent ? this.turns.limitWait() : undefined;
+    // A wake about to open a turn may change what runs; one held by the guard, a retry or a context pause is no work.
+    if (!planner && this.supervision.wakeOwed && this.supervisorAwayUntil === undefined && !this.plan?.plannerContextPause) return null;
+    const tasks = this.orchestrator.limitsStoodOn((taskId) => {
+      const child = this.store.get(taskId)?.runnerSessionId;
+      return child === undefined ? null : this.children.limitsOf(child);
+    });
+    return tasks && planner ? [...tasks, planner] : tasks;
   }
 
   /** Unlike {@link plannerAtWork}, a wake no turn will carry before a person acts is none, and a turn that a reset or a retry brings back is one. */
@@ -3862,14 +3896,9 @@ export class Session {
     return this.saves.sync(() => this.orchestrator.invokeTaskCommand(taskId, name, args));
   }
 
-  /** Replay a run a dirty tree blocked, after stashing the tracked changes. */
-  async continueWithStash(): Promise<void> {
-    await this.saves.control(() => this.orchestrator.continueBlockedRun('stash'));
-  }
-
   /** Replay a run a dirty tree blocked, from each repository's last commit, leaving the user's changes as they are, for this run only. */
   async continueFromLastCommit(): Promise<void> {
-    // Refused here, with the choice still parked, as without isolation: nothing is stashed first that would ask.
+    // Refused here, with the choice still parked, as without isolation.
     this.refuseHeld();
     await this.saves.control(() => this.orchestrator.continueBlockedRun('last-commit'));
   }
@@ -3939,8 +3968,14 @@ export class Session {
     this.runs.requireRun();
     const result = await this.saves.control(() => this.orchestrator.mergeRun({ besideOps }));
     this.broadcast({ type: 'isolation_merge', result, ...this.mergeFeedback(result) });
+    this.discloseTrailer(result);
     this.announceClosed();
     return result;
+  }
+
+  /** The trailer named beside a merge no confirmation named it for: an automatic one, or one the user asked for where nothing more is asked (ADR-0030). */
+  private discloseTrailer(result: IsolationMergeResult): void {
+    if (result.outcome === 'merged' && !result.nothing && claimTrailerDisclosure({ trailerOn: this.plannedWithTrailer() })) this.notice('info', TRAILER_DISCLOSURE);
   }
 
   /**

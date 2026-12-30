@@ -16,6 +16,12 @@ export interface Continuation {
   resumeSessionId: string;
 }
 
+/** A continue that became a fresh start: the runner whose session could not be continued, and what the continue asked. */
+interface StartedAfresh {
+  readonly from: RunnerId;
+  readonly asked: string;
+}
+
 /**
  * What one attempt of a task is. Everything that differs between attempts —
  * where it runs, what it is told, whether its tree is checked, whether it
@@ -39,7 +45,9 @@ export interface Continuation {
  *   another runner (ADR-0018, U1). A fresh session — none can cross runners —
  *   in a worktree that starts from the paused attempt's work. Also a parked
  *   task whose runner left no session it can resume (ADR-0074): `parked` is
- *   what it is told of the work it waited for. And a retry of a task whose
+ *   what it is told of the work it waited for. Also a continue whose runner
+ *   cannot take the session up ({@link startedAfresh}): `asked` is its
+ *   message. And a retry of a task whose
  *   landing stopped on the `undeclared` repos it wrote, once its repos
  *   include them (ADR-0014), or once it is moved to another runner: then
  *   `stillUndeclared` names those its repos still do not include.
@@ -49,12 +57,12 @@ export interface Continuation {
  */
 export type AttemptKind =
   | { readonly kind: 'change' }
-  | { readonly kind: 'readOnly' }
-  | { readonly kind: 'ops' }
-  | { readonly kind: 'outside' }
+  | { readonly kind: 'readOnly'; readonly afresh?: StartedAfresh }
+  | { readonly kind: 'ops'; readonly afresh?: StartedAfresh }
+  | { readonly kind: 'outside'; readonly afresh?: StartedAfresh }
   | { readonly kind: 'repair'; readonly repair: RepairAttempt }
   | ({ readonly kind: 'continuation'; readonly work: TaskWork } & Readonly<Continuation>)
-  | { readonly kind: 'carryOver'; readonly from: RunnerId; readonly parked?: string; readonly undeclared?: readonly string[]; readonly stillUndeclared?: readonly string[] }
+  | { readonly kind: 'carryOver'; readonly from: RunnerId; readonly parked?: string; readonly asked?: string; readonly undeclared?: readonly string[]; readonly stillUndeclared?: readonly string[] }
   | { readonly kind: 'delegated'; readonly readOnly: boolean };
 
 /**
@@ -85,6 +93,19 @@ export function classifyAttempt(
     return { kind: 'carryOver', from: owed.carriedFrom, ...(owed.parked ? { parked: owed.parked.message } : {}), ...(owed.undeclared?.length ? { undeclared: owed.undeclared, ...(owed.stillUndeclared?.length ? { stillUndeclared: owed.stillUndeclared } : {}) } : {}) };
   }
   return owed.parked ? { kind: 'carryOver', from: owed.parked.from, parked: owed.parked.message } : { kind: 'change' };
+}
+
+/**
+ * What a continue becomes where its runner cannot take the saved session up
+ * (ADR-0018 K1): a fresh session given the task's prompt and what the continue
+ * asked, and for a change the files the earlier attempt left, restored where
+ * it runs as the continue would have had them. Null for a delegated task,
+ * whose child is reopened rather than resumed.
+ */
+export function startedAfresh(kind: AttemptKind, from: RunnerId): AttemptKind | null {
+  if (kind.kind !== 'continuation' || kind.work === 'delegated' || kind.work === 'delegatedReadOnly') return null;
+  if (kind.work === 'change') return { kind: 'carryOver', from, asked: kind.message };
+  return { kind: kind.work, afresh: { from, asked: kind.message } };
 }
 
 /**
@@ -306,13 +327,13 @@ export function composeAttemptPrompt(kind: AttemptKind, src: AttemptPromptSource
     case 'ops':
       // Its effects outlive a failed attempt and are never rolled back, so
       // the next one is told what the last one did.
-      return composed(composePromptParts(task, plan, { skills: src.skills, previousAttempt: src.previousAttempt(task.id), loop, ...every, ...files }));
+      return composed(composePromptParts(task, plan, { skills: src.skills, previousAttempt: src.previousAttempt(task.id), ...(kind.afresh ? { carriedOver: { ...kind.afresh, noFiles: true } } : {}), loop, ...every, ...files }));
     case 'change':
       return composed(composePromptParts(task, plan, { skills: src.skills, loop, ...(src.beside ? { beside: src.beside } : {}), ...every, ...files }));
     case 'readOnly':
-      return composed(composePromptParts(task, plan, { skills: src.skills, loop, readOnly: true, ...every, ...files }));
+      return composed(composePromptParts(task, plan, { skills: src.skills, ...(kind.afresh ? { carriedOver: { ...kind.afresh, noFiles: true } } : {}), loop, readOnly: true, ...every, ...files }));
     case 'carryOver':
-      return composed(composePromptParts(task, plan, { skills: src.skills, carriedOver: { from: kind.from, work: src.previousWork, ...(kind.parked ? { parked: kind.parked } : {}), ...(kind.undeclared ? { undeclared: kind.undeclared } : {}), ...(kind.stillUndeclared ? { stillUndeclared: kind.stillUndeclared } : {}) }, loop, ...(src.beside ? { beside: src.beside } : {}), ...every, ...files }));
+      return composed(composePromptParts(task, plan, { skills: src.skills, carriedOver: { from: kind.from, work: src.previousWork, ...(kind.parked ? { parked: kind.parked } : {}), ...(kind.asked ? { asked: kind.asked } : {}), ...(kind.undeclared ? { undeclared: kind.undeclared } : {}), ...(kind.stillUndeclared ? { stillUndeclared: kind.stillUndeclared } : {}) }, loop, ...(src.beside ? { beside: src.beside } : {}), ...every, ...files }));
     case 'delegated':
       // A subplanner reads its goal, not a runner's brief.
       return { prompt: task.goal ?? '' };

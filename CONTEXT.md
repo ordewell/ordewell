@@ -220,6 +220,18 @@ can run in one checkout at once, which is why a session has a **session lease**.
 A surface is not a host: the TUI and the CLI drive a daemon, which is.
 *Avoid:* "client" for the host (the TUI is the daemon's client), "instance".
 
+**Session fingerprint** (`utils/sessionFingerprint.ts`, ADR-0092) — one line
+that stands for everything a saved session would run, made the same way on any
+machine: its tasks, settings, planner and conversation, not the times it was
+saved or what planning cost. A person approves it where they read the plan.
+_Avoid_: seal (that is this machine's own mark on its files), checksum.
+
+**Take-over of a session** (`utils/sessionTakeOver.ts`, ADR-0092) — opening a
+session file from another machine as this one's own, conversation and all,
+because its fingerprint is the approved one. _Avoid_: import; restore (that puts
+back this machine's own copy); a lease's takeover, which moves a session between
+two hosts of one machine (ADR-0049).
+
 **Session lease** (`services/sessionLease.ts`, ADR-0049) — the claim a host
 holds on a session while it has it open, in `lease.json` in the session's
 directory: the holder's pid, a host id minted per process, what kind of host it
@@ -1330,7 +1342,10 @@ where not (ADR-0055 D17).
 It is verified and landed like any attempt, is not offered on conflicts, and
 leaves dependents alone, as retry does. It starts once the runner of the
 attempt it continues has wound down (ADR-0018, L1), so a session never runs in
-two processes and its count starts from what that runner last reported. It never crosses runners: a saved
+two processes and its count starts from what that runner last reported. A runner
+that cannot take the session up (it no longer has it, or ties it to another
+folder) has the task started afresh in the same attempt, on the files it had
+written, with what the continue asked, and the user is told in one line. It never crosses runners: a saved
 session records the runner that owns it (`Task.runnerSessionOwner`, else the
 runner of the last attempt, via `sessionOwner`; a session saved with neither is
 given the task's runner as the plan loads, before a move can lose it), and
@@ -1357,15 +1372,16 @@ runners.
 
 **Resume run** (`resume_run`, `plans.resumeRun`, `resumePlan`; ADR-0081) — the
 user's one act for a session a host that came back restored: each owed
-landing lands with no model turn, the rest starts as Execute starts it, and
-each task the restart cut with a saved session, or a child plan, is a
-*Continue* in it, told Ordewell restarted. A script or ops task the restart cut
+landing lands with no model turn, each task the restart cut with a saved
+session, or a child plan, is a *Continue* in it, told Ordewell restarted, and
+the rest starts after those as Execute starts it. A cut task past the limit of
+tasks at once goes on by itself as the next place frees. A script or ops task the restart cut
 is never run again here: it is listed, with its reason, for the user to retry or
 mark complete. So is a task that waited on the user, and one they had stopped.
 A quit is a restart like a crash: the host leaves each session as it stands
 (`Session.leaveAsItStands`) before it stops what runs.
-Its answer (`ResumeRunResult`) names what was landed, continued, started and
-left. Loading the session does none of it, and a run under way starts nothing
+Its answer (`ResumeRunResult`) names what was landed, continued, queued for a
+place, started and left. Loading the session does none of it, and a run under way starts nothing
 more, so asking twice does nothing twice. The terminal's words for it are
 `/resume-run` and `ordewell resume-run [session]`; `/resume` stays the alias of
 `/sessions`.
@@ -1406,7 +1422,9 @@ a message sent to it (after the reset notice), or `retry_task` from `session` �
 with every task waiting on that runner's reset. One the asked task cannot take
 (no free slot, no approval) is refused before anything changes, and a task it
 sweeps along that cannot start keeps waiting for its reset. Surfaces show "Resumes at
-8:10pm" with *Resume now* and *Don't resume*.
+8:10pm" with *Resume now* and *Don't resume*. A run in which nothing can go on before
+such a reset says so (`RunView.limited`, `RunLimit`), which `ordewell run
+--stop-on-limit` stops it on.
 A runner change, whether a direct edit or a planner edit, cancels that task's
 resume and makes it ready for the next scheduler slot on its new runner, as a
 *Carry-over*, and a run the pause held goes on.
@@ -2560,10 +2578,12 @@ read-only, current look at a workspace's repo group for a surface that shows it
 before any run: each repo's path, branch (or detached short commit, or no
 commits yet) and whether its tracked files are dirty, with a status — `ready`,
 `dirty`, `disabled`, `git-missing`, `no-commits`, `no-repo` or `failed` — that
-agrees with `isActive` for the same workspace; `failed` means git could not be
+agrees with `isActive` for the same workspace, and whether the folder is empty or
+holds code, which picks the example goals. A first screen says it only while it
+is `dirty`, in one line (`uncommittedNotice`); a plan's own card shows it always; `failed` means git could not be
 read and says nothing about whether a repository exists. It uses the same
 discovery as `startRun`, starts no run and writes nothing; `describeIsolationPreview`
-holds the words every surface shares. Only `isActive` at run start is
+holds the words every surface's plan shares. Only `isActive` at run start is
 authoritative: the base branch a run forks from is read again then.
 *Avoid:* "scan" for it — that is the discovery it shares with execution.
 
@@ -2786,8 +2806,10 @@ nothing saved: it is there only while the run is over and merged, no task or
 planner turn is under way and nothing waits on the person, and it is gone for
 good once they send another message. A session opened after its merge was taken
 back out of the branch offers none.
+Beside it, and alone after a merge that left nothing open, `whatNext` says the
+merge is the last thing that happened: the empty composer then reads "What next?".
 *Avoid:* "suggestion", "recommendation" (nobody judged it), "tip" (#137, which
-names a command).
+names a command, and only after a run was merged in the folder).
 
 **Change task** — a task whose result is a change to repository files: it runs
 in a worktree and lands on the integration branch. Every AI task is one unless
@@ -3076,12 +3098,11 @@ branch, only in the expanded detail.
 
 **Blocked run** — a run `isolation_blocked` turned away, below a supervisor at
 Act, because tracked files are
-modified (in any repo of the group, under ADR-0014, which the notice names). The daemon parks the start until it hears `continueWithStash`, `continueFromLastCommit` or
+modified (in any repo of the group, under ADR-0014, which the notice names). The daemon parks the start until it hears `continueFromLastCommit` or
 `continueWithoutIsolation`, so the run's execution stream stays open through the block, showing the ops
 tasks still running, and the choice's own stream replaces it. Cancelling is `stopExecution`, not a dismissal: a
-parked start swallows a re-run. A stash that succeeded is always said, with
-how to get the changes back, even when a Stop came while it ran. The TUI asks with a picker (Stash and
-continue / Start from my last commit / Run without isolation / Cancel); `ordewell run` takes `--stash`,
+parked start swallows a re-run. The TUI asks with a picker (Start from my last
+commit / Run without isolation / Cancel); `ordewell run` takes
 `--from-last-commit` and `--without-isolation`, and without any releases the run and says so.
 *Start from my last commit* isolates the run from committed HEAD and leaves the
 edits where they are, unseen by the agents; it is offered only where every
@@ -4091,7 +4112,9 @@ instead (**Activity group**).
 **Activity group** — VS Code's fold of one run of activity between two
 messages (thinking, calls, subagents, setup and compaction notices, answered
 approvals): one line that says what the run did, counted from the blocks' own
-facts (`Ran 4 commands, fetched 2 pages (2 failed)`), collapsed by default. A
+facts (`Ran 4 commands, fetched 2 pages (2 failed)`), collapsed by default.
+While the run works, the line leads with the first sentence of its newest
+thought (`One test still fails. · Ran 11 commands (1 more running)`). A
 call that was refused, denied or not executed is never counted as run
 (`1 command denied`), and a denial beside the call it stopped is told once,
 on the call. Opened, it draws its rows as their collapsed previews,
@@ -4514,7 +4537,7 @@ copied onto sessions or runs.
 A run's own copy is `runSettings` on the plan, which only **Run supervision**
 writes; the plan stores no other copy.
 *Avoid:* "autonomy" or "autonomy settings" for them — *autonomy* is the
-Full/Guarded level only, shown on its own Setup row; *Avoid:* "plan settings"
+Full/Guarded level only; *Avoid:* "plan settings"
 (they stopped being per plan).
 
 **Run supervision** (`RunSupervision`, `services/RunSupervision.ts`) — the deep

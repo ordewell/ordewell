@@ -29,7 +29,7 @@ import { classifyRunnerStop, classifyTurnFailure, endedOnLimit, PROVIDER_RETRY_D
 import type { ResearchTasks } from './ResearchTasks';
 import { declaredWrites } from './plannerModes';
 import {
-  composeAttemptPrompt, standingRules, attemptWorkspace, checksConfig, checksTree, classifyAttempt, handoffKept, landsNothing, mergeExcludes, outsideCheckout, repairsChild, takesSkills, writesCommit,
+  composeAttemptPrompt, standingRules, attemptWorkspace, checksConfig, checksTree, classifyAttempt, handoffKept, landsNothing, mergeExcludes, outsideCheckout, repairsChild, startedAfresh, takesSkills, writesCommit,
   type AttemptKind, type Continuation, type TaskWork,
 } from './attemptKind';
 import { checkoutGuard, delegatedGuard, installEnv, worktreeGuard, type InstallGuard } from './sharedInstall';
@@ -119,6 +119,8 @@ export interface EndedAttempt {
  * nothing can be left behind for one exit path to forget.
  */
 interface TaskAttempt extends EndedAttempt {
+  /** Changes once at most, before it runs: a continue its runner cannot take up goes on as a fresh start. */
+  kind: AttemptKind;
   readonly isolationDecision: IsolationDecision | null;
   /** 1-based count of spawns, continued from the persisted attempt ledgers. */
   readonly attempt: number;
@@ -287,6 +289,8 @@ export interface LiveAttempt {
   readonly skills: readonly TaskSkillSnapshot[];
   /** It holds a slot: every one does but a delegated task's (ADR-0055 D18). */
   readonly holdsSlot: boolean;
+  /** A continue whose saved session its runner could not take up, so it runs in a new one (ADR-0018 K1). */
+  readonly startedAfresh?: boolean;
   /** An answer to its checkpoint would reach it. */
   readonly awaitsCheckpoint: boolean;
   /** Why its last turn failed, in its runner's words; undefined when it did not. */
@@ -328,7 +332,7 @@ export interface AttemptNotice {
  */
 export type SpawnFailure =
   | { leaves: 'failed'; summary: TaskOutputSummary; keepWorktree: boolean; notice: AttemptNotice }
-  | { leaves: 'held'; hold: string; notice: AttemptNotice; settles: boolean; preserveWorktree?: boolean }
+  | { leaves: 'held'; hold: string; notice: AttemptNotice; settles: boolean; preserveWorktree?: boolean; keepWorktree?: boolean }
   | { leaves: 'conflict'; why: string };
 
 /**
@@ -437,7 +441,7 @@ export interface AttemptsDeps {
   store: PlanStore;
   output: TaskOutputSource;
   /** The run an attempt works in. */
-  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'declaredWorktreesOf' | 'undeclaredWritesOf' | 'repoRoots' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'snapshotsOf' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf'>;
+  runs: Pick<IsolationRunController, 'snapshotWorkspace' | 'filesChangedSince' | 'revertSince' | 'openWorktreesOf' | 'declaredWorktreesOf' | 'undeclaredWritesOf' | 'repoRoots' | 'skillLayout' | 'inRepoGroup' | 'taskRepos' | 'snapshotsOf' | 'workspaceOf' | 'epoch' | 'stillToLetGo' | 'inChildPlan' | 'userCheckout' | 'landedConfigOf' | 'watchGitConfig' | 'noteConfigCall' | 'settleGitConfig'>;
   /** What becomes of a workspace an attempt ended while opening, and how work kept elsewhere comes back to one. */
   leases: Pick<ExecutionBackend, 'letGo' | 'collect'>;
   /** This node's side of the tree's ledger; absent at the root, and on a flat run, which has none (ADR-0056 M5). */
@@ -679,6 +683,7 @@ export class Attempts implements AttemptReads {
       startedAt: live.startedAt,
       skills: live.skills,
       holdsSlot: live.lease.holdsSlot,
+      startedAfresh: ('asked' in live.kind && live.kind.asked !== undefined) || ('afresh' in live.kind && live.kind.afresh !== undefined),
       awaitsCheckpoint: this.awaitsCheckpoint(taskId),
       turnFailure: live.turnError?.message,
       facts: {
@@ -796,7 +801,7 @@ export class Attempts implements AttemptReads {
     store.markAttemptStarted(task.id);
     if (script) this.host.emit('onScriptClaimed');
     this.host.emit('onTaskChanged');
-    return this.run(task, attempt, continuation);
+    return this.run(task, attempt);
   }
 
   /**
@@ -857,6 +862,7 @@ export class Attempts implements AttemptReads {
       if (task) this.verifier.clear(task);
       if (attempt) this.stopRunner(attempt);
     }
+    if (attempt) this.letGoOfGitConfig(attempt);
     attempt?.lease.release(ending);
     attempt?.hold?.release();
     if (attempt) this.host.emit('onAttemptStep', { taskId, attempt: attempt.attempt, ending });
@@ -1125,7 +1131,7 @@ export class Attempts implements AttemptReads {
     return task.type === 'ai' && task.taskMode !== undefined && task.taskMode === taggedReadOnlyMode(modes) ? 'readOnly' : 'change';
   }
 
-  private async run(task: Task, attempt: TaskAttempt, continuation: Continuation | null): Promise<void> {
+  private async run(task: Task, attempt: TaskAttempt): Promise<void> {
     if (!(await this.spawn(task, attempt))) return;
 
     // Committed as running: notify observers only now, outside the fallible
@@ -1138,7 +1144,7 @@ export class Attempts implements AttemptReads {
       const { n, limit } = attempt.kind.repair;
       this.host.tell('info', `Repairing the conflict of task "${task.title}" in its own ${group ? 'worktrees' : 'worktree'} (repair ${n} of ${limit}).`);
     } else {
-      this.deps.notifications.info(`Task "${task.title}" ${continuation ? 'continued' : 'started'} (${runnerLabel(attempt.runner)})`);
+      this.deps.notifications.info(`Task "${task.title}" ${attempt.kind.kind === 'continuation' ? 'continued' : 'started'} (${runnerLabel(attempt.runner)})`);
     }
   }
 
@@ -1197,15 +1203,23 @@ export class Attempts implements AttemptReads {
         if (paths.length) await this.configDiffers(task, attempt, paths);
       }
       if (checksTree(kind)) attempt.snapshot = await runs.snapshotWorkspace();
+      // An ops or script task's effects on the checkout are what it was asked for, a child's tasks are watched themselves, and a container holds a copy.
+      if (intent.kind === 'worktree' && !attempt.script && !attempt.delegated && !attempt.opened.placement) runs.watchGitConfig(attempt, task.title);
       if (this.live.get(task.id) !== attempt) return await this.leaveEnded(task, attempt);
       this.verifier.starting(task.id);
       // A silence saved before a restart was the attempt's before this one, and no output of it will end it.
       this.host.emit('onTaskQuietOver', { taskId: task.id, untold: () => {} });
-      const session = attempt.script
-        ? await this.spawnScript(task, attempt, cwd, writable, attempt.scratch ?? cwd)
-        : attempt.delegated
-          ? await this.spawnChildPlan(task, attempt, cwd, previousWork)
-          : await this.spawnRunner(task, attempt, cwd, writable, previousWork);
+      let session: IRunnerSession;
+      if (attempt.script) session = await this.spawnScript(task, attempt, cwd, writable, attempt.scratch ?? cwd);
+      else if (attempt.delegated) session = await this.spawnChildPlan(task, attempt, cwd, previousWork);
+      else {
+        try {
+          session = await this.spawnRunner(task, attempt, cwd, writable, previousWork);
+        } catch (err) {
+          if (!this.startsAfresh(task, attempt, err)) throw err;
+          session = await this.spawnRunner(task, attempt, cwd, writable, previousWork);
+        }
+      }
 
       // Stop/load/cancel can end the attempt while the async adapter is
       // starting. Do not resurrect that execution after the surface already
@@ -1218,10 +1232,11 @@ export class Attempts implements AttemptReads {
       // A child's id is written as it is seated, and is what a crash leaves to reopen or discard it by, a repair or no (ADR-0055 D17).
       if (task.type !== 'delegated') this.noteNativeSession(task, attempt, session);
       store.clearCarriedFrom(task.id);
-      if (kind.kind === 'carryOver' && previousWork?.outcome === 'fallback') {
-        this.host.tell('warn', `Task "${task.title}" starts fresh on ${runnerLabel(attempt.runner)}: the work its ${kind.undeclared ? 'earlier' : 'paused'} attempt on ${runnerLabel(kind.from)} left conflicts with the integration tip, so it was not carried over. It is kept on branch ${quotedList([...new Set(previousWork.preserved.map((kept) => kept.branch))])}.`);
+      const ran = attempt.kind;
+      if (ran.kind === 'carryOver' && previousWork?.outcome === 'fallback') {
+        this.host.tell('warn', `Task "${task.title}" starts fresh on ${runnerLabel(attempt.runner)}: the work its ${ran.undeclared || ran.asked ? 'earlier' : 'paused'} attempt on ${runnerLabel(ran.from)} left conflicts with the integration tip, so it was not carried over. It is kept on branch ${quotedList([...new Set(previousWork.preserved.map((kept) => kept.branch))])}.`);
       }
-      if (takesSkills(kind)) store.setTaskAttemptSkills(task.id, [...attempt.skills]);
+      if (takesSkills(ran)) store.setTaskAttemptSkills(task.id, [...attempt.skills]);
       this.watch(task, attempt, session);
       return true;
     } catch (err) {
@@ -1386,11 +1401,12 @@ export class Attempts implements AttemptReads {
   /**
    * What a call of the attempt reaches and writes: the run's configuration
    * check puts back what a task wrote in the user's folder or checkout
-   * (ADR-0028), and an attempt whose tree is checked keeps each call for the
-   * ops rule (ADR-0020).
+   * (ADR-0028), an attempt whose tree is checked keeps each call for the
+   * ops rule (ADR-0020), and one that sets a git identity is what puts it back.
    */
   private noteCall(attempt: TaskAttempt, event: CallEvent): void {
     const tree = checksTree(attempt.kind);
+    if (event.type === 'tool_call') this.deps.runs.noteConfigCall(attempt, event.args);
     if (tree && event.type === 'tool_call') attempt.calls.push(JSON.stringify(event.args));
     else if (tree && event.type === 'permission_request') attempt.calls.push(event.detail);
     const writes = attempt.ledger.note(event, attempt.cwd);
@@ -1495,6 +1511,29 @@ export class Attempts implements AttemptReads {
   }
 
   /**
+   * A continue whose runner cannot take the saved session up (ADR-0018 K1):
+   * it no longer has it, keeps it for another folder, or offers no way back
+   * into one. Nothing ran, so the attempt goes on as a fresh start where it
+   * is, and the user is told. False for any other failure, a usage limit's
+   * included, whose session is still there once the limit resets. The refused
+   * session stays on the task until the fresh one takes its place: should that
+   * start fail as well, or be cut, the next Continue is what brings the task
+   * back with its files.
+   */
+  private startsAfresh(task: Task, attempt: TaskAttempt, err: unknown): boolean {
+    if (!(err instanceof SessionNotResumable || err instanceof RunnerStartupExit) || this.live.get(task.id) !== attempt) return false;
+    if (endedOnLimit(attempt.runner, withDeclaredLimit(attempt.runner, { message: err.message }))) return false;
+    const kind = startedAfresh(attempt.kind, attempt.runner);
+    if (!kind) return false;
+    attempt.kind = kind;
+    attempt.shell?.end();
+    attempt.web?.end();
+    console.error(`[Attempts] ${attempt.runner} could not resume the session of task ${task.id}: ${err.message}`);
+    this.host.tell('info', `${runnerLabel(attempt.runner)} could not continue task "${task.title}" in its saved session, so it starts afresh${kind.kind === 'carryOver' ? '; files it had written are kept' : ''}.`);
+    return true;
+  }
+
+  /**
    * How a spawn that threw leaves its task ({@link SpawnFailure}), the
    * attempt already ended; a usage limit that refused the start is a pause.
    */
@@ -1511,10 +1550,12 @@ export class Attempts implements AttemptReads {
       return { kind: 'usage-limited', taskId: task.id, attempt, said: refusal, output: '' };
     }
     const failed = (failure: SpawnFailure): AttemptEnded => ({ kind: 'spawn-failed', task, attempt, failure });
+    // It holds an earlier attempt's work, which the next Continue or carry-over restores from there and from nowhere else.
+    const restored = attempt.kind.kind === 'continuation' || attempt.kind.kind === 'carryOver';
     // A repair that cannot start stays its conflict's, as below.
     if (err instanceof ConfigRestoredError && attempt.kind.kind !== 'repair') {
       const reason = `Task "${task.title}" did not start: ${message}`;
-      return failed({ leaves: 'failed', summary: summarizeOutput(reason, ''), keepWorktree: false, notice: { level: 'warn', text: reason } });
+      return failed({ leaves: 'failed', summary: summarizeOutput(reason, ''), keepWorktree: restored, notice: { level: 'warn', text: reason } });
     }
     if (err instanceof TaskStartConfigError) {
       return failed({ leaves: 'held', hold: err.message, preserveWorktree: true, settles: false, notice: { level: 'warn', text: `Task "${task.title}" is on hold: ${err.message}` } });
@@ -1524,16 +1565,9 @@ export class Attempts implements AttemptReads {
       return failed({ leaves: 'failed', summary: summarizeOutput(message, ''), keepWorktree: true, notice: { level: 'error', text: message } });
     }
     if (attempt.kind.kind === 'continuation' && !attachTimeout) {
-      // A runner that exits while starting on a saved session has refused it.
-      const refused = err instanceof RunnerStartupExit;
-      const unresumable = err instanceof SessionNotResumable;
-      const reason = unresumedMessage(task, refused ? `${runnerLabel(attempt.runner)} could not find its saved session`
-        : unresumable ? `${runnerLabel(attempt.runner)} cannot resume a saved session`
-        : `could not start: ${message.replace(/\.$/, '')}`);
-      // Kept, either would only offer the same Continue to fail again.
-      if (refused || unresumable) this.deps.store.setTaskRunnerSessionId(task.id, undefined);
-      // A child stays until a fresh attempt gives it up: its record is what the next Continue reopens it by (ADR-0055 D17).
-      return failed({ leaves: 'failed', summary: summarizeOutput(reason, refused || unresumable ? message : ''), keepWorktree: task.type === 'delegated', notice: { level: 'error', text: reason, toastOnly: true } });
+      // One its runner refused has gone on as a fresh start ({@link startsAfresh}): this is a runner that could not start at all.
+      const reason = unresumedMessage(task, `could not start: ${message.replace(/\.$/, '')}`);
+      return failed({ leaves: 'failed', summary: summarizeOutput(reason, ''), keepWorktree: restored, notice: { level: 'error', text: reason, toastOnly: true } });
     }
     if (attempt.kind.kind === 'repair') return failed({ leaves: 'conflict', why: `could not start: ${message}` });
     if (attachTimeout) {
@@ -1542,14 +1576,14 @@ export class Attempts implements AttemptReads {
       // (ADR-0060, R5). The task is held with a reason rather than failed:
       // its dependents stay on the plan, and a later start can still run it
       // (ADR-0022, S2).
-      return failed({ leaves: 'held', hold: 'could not connect to Ordewell\'s tools; start it again', settles: true, notice: { level: 'warn', text: `Task "${task.title}" is on hold: could not connect to Ordewell's tools. Start it again.` } });
+      return failed({ leaves: 'held', hold: 'could not connect to Ordewell\'s tools; start it again', settles: true, keepWorktree: restored, notice: { level: 'warn', text: `Task "${task.title}" is on hold: could not connect to Ordewell's tools. Start it again.` } });
     }
     if (err instanceof TaskSkillsError) {
       // Running without a skill the plan attached would be a silent rewrite
       // of the plan (ADR-0001): the task fails, saying what was missing.
       // An earlier attempt's snapshot would read as what this one was given.
       this.deps.store.setTaskAttemptSkills(task.id, undefined);
-      return failed({ leaves: 'failed', summary: summarizeOutput(message, ''), keepWorktree: false, notice: { level: 'error', text: message } });
+      return failed({ leaves: 'failed', summary: summarizeOutput(message, ''), keepWorktree: restored, notice: { level: 'error', text: message } });
     }
     if (err instanceof UnsealedScriptError) {
       return failed({ leaves: 'failed', summary: summarizeOutput(message, ''), keepWorktree: false, notice: { level: 'error', text: message } });
@@ -1565,11 +1599,11 @@ export class Attempts implements AttemptReads {
       // Held as any start that threw is, and worded as the way back in: a
       // login is all this start lacks (ADR-0052).
       const said = withSignIn(signedOut, message);
-      return failed({ leaves: 'held', hold: `${said} Then start it again.`, settles: false, notice: { level: 'error', text: `Failed to start task "${task.title}": ${said}` } });
+      return failed({ leaves: 'held', hold: `${said} Then start it again.`, settles: false, keepWorktree: restored, notice: { level: 'error', text: `Failed to start task "${task.title}": ${said}` } });
     }
     // Couldn't spawn — the task was never executed, so it stays "to do".
     // Held out of auto-scheduling to avoid a spawn-throw retry loop.
-    return failed({ leaves: 'held', hold: `could not start: ${message}; start it again`, settles: false, notice: { level: 'error', text: `Failed to start task "${task.title}": ${String(err)}` } });
+    return failed({ leaves: 'held', hold: `could not start: ${message}; start it again`, settles: false, keepWorktree: restored, notice: { level: 'error', text: `Failed to start task "${task.title}": ${String(err)}` } });
   }
 
   /**
@@ -2019,6 +2053,7 @@ export class Attempts implements AttemptReads {
    */
   private async leaveEnded(task: Task, attempt: TaskAttempt, session?: IRunnerSession): Promise<false> {
     session?.kill();
+    this.letGoOfGitConfig(attempt);
     const keep = () => keptLate(attempt.kind, attempt.endKeeps);
     const made = (await this.deps.runs.stillToLetGo(task.id, attempt.isolationDecision, keep)) ?? attempt.worktree;
     if (made && !this.live.has(task.id) && !this.host.completing(task.id)) {
@@ -2283,11 +2318,15 @@ export class Attempts implements AttemptReads {
     // such an attempt ended and leaves the task as that left it.
     await Promise.resolve();
     if (this.live.get(taskId) !== attempt) return;
+    // Ahead of the landing, whose commits would carry an identity the agent made up.
+    const settling = runs.settleGitConfig(attempt);
+    const gitConfig = settling ? await settling : null;
+    if (this.live.get(taskId) !== attempt) return;
     const summary = output.finalText(taskId);
     const authored = output.handoff(taskId);
     // Whatever the verdict: a prototype is worth reading even from a task that failed (ADR-0050).
     const handoff = attempt.patch ? withPatch(authored, attempt.patch) : authored;
-    const recorded = this.recordReached(task, attempt, verdict, handoff, summarizeOutput(verdict.reason, authored ? '' : summary));
+    const recorded = this.recordReached(task, attempt, verdict, handoff, summarizeOutput(withNote(verdict.reason, gitConfig), authored ? '' : summary));
     const landing = verdict.outcome !== 'pass' ? null
       : recorded || owedAfter(attempt) !== 'landing' ? await this.land(attempt, () => this.deps.landing.landPassed(task, attempt, handoff?.commit))
         : unrecordedLanding();
@@ -2303,7 +2342,7 @@ export class Attempts implements AttemptReads {
     store.setTaskVerdict(taskId, verdict);
     const reason = unresumed ?? (signedOut ? `${signedOut}\n\n${verdict.reason}` : verdict.reason);
     // What landed is counted by Ordewell from git, beside the runner's own words of it.
-    this.handOver(taskId, summarizeOutput(reason, authored ? '' : summary), withChange(handoff, landing?.kind === 'landed' ? landing.change : undefined), attempt);
+    this.handOver(taskId, summarizeOutput(withNote(reason, gitConfig), authored ? '' : summary), withChange(handoff, landing?.kind === 'landed' ? landing.change : undefined), attempt);
     console.error(`[Attempts] Output summary:\n${summary || '(empty: no output captured)'}`);
     // The evidence the ops rule rests on: a runner cannot be kept from
     // writing, only caught.
@@ -2381,13 +2420,21 @@ export class Attempts implements AttemptReads {
    * earned, so none is recorded here.
    */
   private async decideRepair(task: Task, attempt: TaskAttempt, verdict: Verdict): Promise<void> {
+    const settling = this.deps.runs.settleGitConfig(attempt);
+    const gitConfig = settling ? await settling : null;
     const summary = this.deps.output.finalText(task.id);
     const handoff = this.deps.output.handoff(task.id);
     const landing = await this.land(attempt, () => this.deps.landing.settleRepair(task, verdict, () => this.live.get(task.id) === attempt));
     if (this.live.get(task.id) !== attempt) return;
     this.end(task.id, verdict.outcome === 'pass' ? 'passed' : 'failed');
-    this.handOver(task.id, summarizeOutput(verdict.reason, handoff ? '' : summary), handoff, attempt);
+    this.handOver(task.id, summarizeOutput(withNote(verdict.reason, gitConfig), handoff ? '' : summary), handoff, attempt);
     return this.host.settle({ kind: 'repaired', task, attempt, verdict, landing });
+  }
+
+  /** What a verdict settles before its landing, for an attempt none ended: a stop, a cancel, a limit, a start given up. */
+  private letGoOfGitConfig(attempt: TaskAttempt): void {
+    const settling = this.deps.runs.settleGitConfig(attempt);
+    if (settling) this.host.unawaited(settling, 'Could not check the git config a task shares with your checkout');
   }
 
   /**
@@ -2494,6 +2541,9 @@ export class Attempts implements AttemptReads {
     return ended;
   }
 }
+
+/** A verdict's reason, with what Ordewell found beside it. */
+const withNote = (reason: string, note: string | null): string => (note ? `${reason}\n\n${note}` : reason);
 
 /** How a refused {@link TaskControlError} names what was asked: "no turn to …". */
 const CONTROL_WORDS = {

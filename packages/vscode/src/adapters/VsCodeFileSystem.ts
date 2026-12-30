@@ -65,6 +65,7 @@ function run(
         maxBuffer: MAX_OUTPUT_BYTES,
         encoding: 'utf8',
         shell: opts.shell,
+        windowsHide: true,
         env: opts.env,
         // A sealed run's wall-time limit is a kill, not a request it may trap
         // (ADR-0036 S1); the sandbox takes the processes it started down with

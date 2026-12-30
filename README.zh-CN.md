@@ -62,11 +62,12 @@
 2. **每个任务自选 Agent**。Claude Code、Codex、OpenCode 以及另外 11 个 Agent 可以在同一个计划中自由混用，已登录的 Agent 不需要额外的 API Key。参见[支持的 Agent](docs/planners-and-runners.md#supported-agents)。
 3. **并行，但不会乱成一团**。依赖其他任务的任务会等待它所需的工作完成；出现合并冲突时，会先尝试修复，再来询问你。没有 git 仓库时，任务共用你的文件夹。
 4. **完成要有证据**。正常退出但没有报告算作失败，也不会由第二个模型来裁定。检查与修复循环会反复执行检查和对应的修复，直到通过或达到轮数上限。
-5. **自主程度由你决定**。默认情况下，由你运行计划、回答 checkpoint 并合并。打开自动运行、自动合并和 Act supervisor 后，它会自行运行和合并；遇到合并冲突时，它不会动你的工作树，而是等你处理。
+5. **自主程度由你决定**。默认情况下，由你运行计划、回答 checkpoint 并合并。打开自动运行、自动合并和 Act supervisor 后，它会自行运行和合并；遇到它无法修复的合并冲突时，它不会动你的工作树，而是等你处理。
 
 ## 功能
 
 <table>
+  <tr><td><b>大目标</b></td><td>Planner 可以把目标中较大的一部分交给另一个 Planner，它有自己的计划，你可以随时打开。默认开启；每个这样的 Planner 达到自己的 token 上限时会停下来询问你。参见<a href="https://ordewell.ai/docs#nested-plans">嵌套计划</a>。</td></tr>
   <tr><td><b>不只是代码</b></td><td>除了代码任务，还可以在计划中安排只读调研、运维操作和经你同意的脚本。</td></tr>
   <tr><td><b>运行控制</b></td><td>实时查看任务，审阅它们的报告，并选择是否自动执行或自动合并。</td></tr>
   <tr><td><b>Worktree 隔离</b></td><td>在独立的 git worktree 中运行代码任务，然后审阅并合并它们的改动。worktree 隔离的是改动，而不是访问权限：参见<a href="SECURITY.md#what-a-tasks-agent-can-reach">任务的 Agent 能访问什么</a>和<a href="https://ordewell.ai/docs#isolation">隔离与交接</a>。</td></tr>
@@ -115,7 +116,7 @@ npm install -g ordewell
 
 无论你用哪种方式安装，`ordewell update` 都能升级 Ordewell。要查看安装脚本的选项（例如安装到其他文件夹或卸载），请运行 `curl -fsSL https://ordewell.ai/install.sh | sh -s -- --help`。
 
-**在 Windows 上**，请用 npm 安装。需要 [Git for Windows](https://gitforwindows.org/)。终端 UI 原生运行；其鼠标和粘贴功能需要 Node.js 22.17 或更高版本。参见[平台说明](https://ordewell.ai/docs#platforms)。
+**在 Windows 上**，请用 npm 安装。如果 PowerShell 提示禁止运行脚本，请输入 `npm.cmd` 和 `ordewell.cmd`，或使用命令提示符。需要 [Git for Windows](https://gitforwindows.org/)。终端 UI 原生运行；其鼠标和粘贴功能需要 Node.js 22.17 或更高版本。参见[平台说明](https://ordewell.ai/docs#platforms)。
 
 ### VS Code
 
@@ -137,7 +138,7 @@ Ordewell 还支持用于编写脚本的[命令行工作流](https://ordewell.ai/
 
 在 Cursor、Zed 等 MCP 客户端中使用，参见 [Ordewell over MCP](docs/mcp.md)。
 
-试过了吗？[告诉我们你的首次运行情况](https://github.com/ordewell/ordewell/discussions/115)。
+在用 Ordewell 吗？[告诉我们你用它运行什么](https://github.com/ordewell/ordewell/discussions/987)。
 
 ## 工作原理
 
@@ -148,6 +149,7 @@ Planner 只读；任务以你的身份、按计划分配的模式运行。在 Fu
 ## 文档
 
 [文档](https://ordewell.ai/docs)涵盖 Planner 选项、skill、命令、配置和平台说明。[桌面指南](docs/desktop/README.md)介绍应用的安装、窗口和设置。设计决策（包括被否决的方案）记录在[架构决策记录](docs/adr/)中，[CONTEXT.md](CONTEXT.md) 定义了项目的术语。关于 Planner 和各个 Runner 如何获取模型和凭据，参见 [Planner 和 Runner](docs/planners-and-runners.md)。要编写你自己的 Planner skill 或任务 skill，参见 [skill 指南](docs/skills.md)。如果 Codex 的沙箱无法在你的机器上启动，参见[故障排除](docs/troubleshooting.md)。关于实验性的容器模式（在已发布的版本中处于关闭状态），参见[在容器中运行任务](docs/containers.md)。
+要让代理在常开的服务器上持续工作，参见[在小型服务器上运行 Ordewell](docs/server.md)。
 
 ## 参与贡献
 

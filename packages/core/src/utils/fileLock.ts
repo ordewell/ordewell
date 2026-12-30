@@ -56,9 +56,10 @@ export function retryRefused<T>(op: () => T): T {
  * The lock names its holder. A holder frees only its own lock; a waiter may
  * remove one only when two looks a poll apart agree that it is still the same
  * lock — same token, same mtime — and its age says the process that made it
- * died holding it. A lock another waiter has since taken over is a different
- * lock, with another token and a fresh mtime, and is left to its holder. The
- * wait is bounded: a lock that is never free is raised after
+ * died holding it, or, where its date is ahead of this clock and so says
+ * nothing, once the waiter has itself seen it unchanged that long. A lock
+ * another waiter has since taken over is a different lock, with another token
+ * and a fresh mtime, and is left to its holder. The wait is bounded: a lock that is never free is raised after
  * {@link LOCK_TIMEOUT_MS}, and one that cannot be removed is raised at once,
  * rather than retried for ever. On Windows a lock whose open is refused for a
  * moment ({@link refusedForAMoment}) is waited for like a held one, within the
@@ -74,7 +75,8 @@ export function withFileLock<T>(file: string, swap: () => T, doing: string): T {
   const lock = `${file}.lock`;
   const token = `${process.pid}:${randomUUID()}`;
   const deadline = Date.now() + LOCK_TIMEOUT_MS;
-  let last: { token: string; mtimeMs: number } | null = null;
+  /** The lock as last seen, and since when this caller has watched it unchanged. */
+  let last: { token: string; mtimeMs: number; since: number } | null = null;
   /** The stale lock whose removal Windows last refused, and how many times in a row. */
   let refused: { token: string; mtimeMs: number; count: number } | null = null;
   let poll = LOCK_POLL_MS;
@@ -124,8 +126,13 @@ export function withFileLock<T>(file: string, swap: () => T, doing: string): T {
       }
       throw err;
     }
-    const stale = Date.now() - mtimeMs > LOCK_STALE_MS;
-    if (last && last.token === holder && last.mtimeMs === mtimeMs && stale) {
+    const unchanged: number | null = last && last.token === holder && last.mtimeMs === mtimeMs ? last.since : null;
+    const since: number = unchanged ?? performance.now();
+    const age = Date.now() - mtimeMs;
+    // A date well ahead of this clock (set back since, or another machine's)
+    // gives no age, so only this caller's own watch can tell a dead holder.
+    const stale = age > LOCK_STALE_MS || (age < -LOCK_STALE_MS && performance.now() - since > LOCK_STALE_MS);
+    if (unchanged !== null && stale) {
       try {
         fs.unlinkSync(lock);
       } catch (err) {
@@ -146,7 +153,7 @@ export function withFileLock<T>(file: string, swap: () => T, doing: string): T {
       last = null;
       continue;
     }
-    last = stale ? { token: holder, mtimeMs } : null;
+    last = { token: holder, mtimeMs, since };
     wait();
   }
   try {

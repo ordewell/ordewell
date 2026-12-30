@@ -214,12 +214,12 @@ describe('the welcome through the real daemon and client', () => {
   beforeEach(async () => { daemon = await liveDaemon(); });
   afterEach(async () => { await daemon.close(); });
 
-  it('carries the workspace preview from the daemon into the welcome, saying plainly there is no repository', async () => {
+  it('carries the workspace preview from the daemon, and offers goals that fit a folder with nothing in it', async () => {
     const tui = daemon.tui();
 
     await tui.run({ type: 'refresh' });
 
     expect(tui.state().isolationPreview).toMatchObject({ status: 'no-repo', repos: [] });
-    expect(stripAnsi(render(tui.state()).join('\n'))).toContain('No Git repository detected. Tasks run in the workspace without isolated worktrees.');
+    expect(stripAnsi(render(tui.state()).join('\n'))).not.toContain('Git');
   });
 });

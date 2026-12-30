@@ -134,12 +134,15 @@ const delegationJson = (run: GlobalRunSettings): string => JSON.stringify({
 }, null, 2);
 
 export async function handleDelegation(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
-  const [arg, value] = positionals(subArgs);
+  const [word, value] = positionals(subArgs);
   const asJson = hasFlag(subArgs, '--json');
-  if (arg !== undefined && RETIRED_WORDS.includes(arg)) {
-    console.log('This limit no longer exists: a plan may hold as many tasks as its goal needs, and Parallel limits what runs at once.');
-    return;
+  const retired = word !== undefined && RETIRED_WORDS.includes(word);
+  if (retired) {
+    (asJson ? console.error : console.log)('This limit no longer exists: a plan may hold as many tasks as its goal needs, and Parallel limits what runs at once.');
+    if (!asJson) return;
   }
+  // A script asked for a document: it gets the setting as it stands, unchanged.
+  const arg = retired ? undefined : word;
   const setsDepth = arg === 'depth';
   const depth = setsDepth ? parseCount(value, 1) : null;
   // A depth past its cap is refused here as the daemon would, before anything is sent.

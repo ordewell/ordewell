@@ -31,9 +31,9 @@
  *     its command once, in its head
  *   - a plan's task cards carry their own fill, distinct from the plan behind
  *     them, with the expanded card and its subtasks each a step apart
- *   - the first screen is a hero, an autorun note and a repositories card: the
- *     card has a surface of its own, `/settings` is a command token, and the
- *     whole column keeps its edge with long paths in it
+ *   - the first screen is a hero, goals to try and a note for each thing to
+ *     know: the notes share the column's edge, long names in them included,
+ *     and nothing on it moves while a goal is typed
  *   - every colour that carries a state or a word is measured, not eyeballed:
  *     body text is held to 4.5:1, a state cue to 3:1, and a decorative surface
  *     step to being visible at all (see paintRatio/checkCue/checkSurface)
@@ -1148,11 +1148,11 @@ async function signedOutPlanner(width, theme) {
 }
 
 /**
- * The first screen before a word is typed: the hero, the autorun note and the
- * repositories card, at the width a sidebar gives them and at a full-width
- * window, in both themes. The card is the one block there with a surface of its
- * own, so it is checked for one; `/settings` for being a command token rather
- * than prose; and the column for holding its edge with long paths in it.
+ * The first screen: the hero, the goals to try and the notes below them, at the
+ * width a sidebar gives them and at a full-width window, in both themes.
+ * `/settings` is checked for being a command token rather than prose, the
+ * column for holding its edge with long names in it, and the whole for holding
+ * still while a goal is typed.
  */
 async function firstScreen(width, theme) {
   const label = `${width}/${theme}`;
@@ -1160,7 +1160,7 @@ async function firstScreen(width, theme) {
   await page.goto(`${BASE}/?theme=${theme}`);
   await page.waitForSelector('.chat-container');
   await sendAll(page, FIRST_SCREEN.map((s) => s.post));
-  await page.waitForSelector('.isolation-notice[data-status="ready"]');
+  await page.waitForSelector('[data-note="uncommitted"]');
   await settle(page);
 
   // The list follows a log's newest line; the first screen's hero is at its top.
@@ -1172,62 +1172,27 @@ async function firstScreen(width, theme) {
   check(opening.scrollTop === 0 && opening.logoTop >= opening.listTop && opening.logoBottom <= opening.listTop + opening.listHeight,
     `first-screen ${label}: the column opens at its wordmark, not at its bottom (scrollTop ${opening.scrollTop}, logo ${opening.logoTop} in ${opening.listTop}–${opening.listTop + opening.listHeight})`);
 
-  const paint = (sel) => page.locator(sel).evaluate((el) => {
-    const s = getComputedStyle(el);
-    const r = el.getBoundingClientRect();
-    return { fill: s.backgroundColor, border: s.borderTopWidth, radius: s.borderTopLeftRadius, w: r.width, h: r.height };
-  });
-  const pageFill = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-  const card = await paint('.isolation-notice');
-  const cardSurface = await paintRatio(page, { selector: '.isolation-notice', prop: 'backgroundColor' }, '.empty-state');
-  const cardEdge = await paintRatio(page, { selector: '.isolation-notice', prop: 'borderTopColor' }, '.empty-state');
-  console.log(`    card ${card.fill} on page ${pageFill} · surface ${cardSurface?.ratio.toFixed(2)}:1 · edge ${cardEdge?.ratio.toFixed(2)}:1 · ${card.w}×${card.h}`);
-  // A card is a surface, not a control: its fill has to be a step off the page
-  // (or, in high contrast, which draws no tints, its edge a full boundary).
-  check((cardSurface?.ratio ?? 0) >= 1.08 || (cardEdge?.ratio ?? 0) >= 3,
-    `first-screen ${label}: the card reads as a surface off the page (fill ${cardSurface?.ratio.toFixed(2)}:1, edge ${cardEdge?.ratio.toFixed(2)}:1)`);
-  check(card.border === '1px' && card.radius === '12px',
-    `first-screen ${label}: the card has a 1px border and a 12px radius (${card.border}, ${card.radius})`);
-
-  // One column: the card shares the setup rows' edge, and every row in it starts there.
-  const column = await page.evaluate(() => {
-    const box = (el) => el.getBoundingClientRect();
-    const rows = [...document.querySelectorAll('.isolation-repo')];
-    const card = document.querySelector('.isolation-notice');
-    return {
-      card: { x: box(card).x, w: box(card).width, right: box(card).right },
-      setup: { x: box(document.querySelector('.empty-state-setup')).x, w: box(document.querySelector('.empty-state-setup')).width },
-      rows: rows.map((el) => box(el).x),
-      parts: [...document.querySelectorAll('.isolation-repo-name, .isolation-repo-head, .isolation-repo-commit, .isolation-repo-flag')]
-        .map((el) => ({ left: box(el).left, right: box(el).right })),
-    };
-  });
-  check(Math.abs(column.card.x - column.setup.x) <= 0.5 && Math.abs(column.card.w - column.setup.w) <= 0.5,
-    `first-screen ${label}: the card shares the setup column's edge and width (${column.card.x}/${column.card.w} vs ${column.setup.x}/${column.setup.w})`);
-  check(column.rows.length > 0 && column.rows.every((x) => Math.abs(x - column.rows[0]) <= 0.5),
-    `first-screen ${label}: every repo row starts on one left edge (${column.rows.join(', ')})`);
-  const inside = column.card.right - 15; // the card's 1px border and 14px padding
-  check(column.parts.length > 0 && column.parts.every((p) => p.left >= column.card.x + 14 - 0.5 && p.right <= inside + 0.5),
-    `first-screen ${label}: every repo part stays inside the card's padding (${column.parts.map((p) => `${p.left}→${p.right}`).join(', ')} in ${column.card.x}→${inside})`);
+  const column = await page.evaluate(() => [...document.querySelectorAll('.empty-state-examples, .plan-approval-note')].map((el) => {
+    const box = el.getBoundingClientRect();
+    return { name: el.dataset.note ?? 'examples', x: box.x, w: box.width, y: box.y };
+  }));
+  check(column.map((c) => c.name).join() === 'examples,unasked,uncommitted' && column.every((c, i) => i === 0 || c.y > column[i - 1].y),
+    `first-screen ${label}: the goals to try come first, then what to know (${column.map((c) => c.name).join(', ')})`);
+  check(column.every((c) => Math.abs(c.x - column[0].x) <= 0.5 && Math.abs(c.w - column[0].w) <= 0.5),
+    `first-screen ${label}: the examples and the notes share one edge and width (${column.map((c) => `${c.x}/${c.w}`).join(', ')})`);
 
   const hero = await page.evaluate(() => {
     const box = (sel) => document.querySelector(sel).getBoundingClientRect();
     const style = (sel) => getComputedStyle(document.querySelector(sel));
-    const lead = style('.empty-state-lead');
-    const support = style('.empty-state-support');
+    const planner = style('.empty-state-planner');
     return {
       width: box('.empty-state-hero').width,
-      lead: { size: parseFloat(lead.fontSize), line: parseFloat(lead.lineHeight) / parseFloat(lead.fontSize), width: box('.empty-state-lead').width },
-      support: { size: parseFloat(support.fontSize), width: box('.empty-state-support').width },
+      planner: { size: parseFloat(planner.fontSize), width: box('.empty-state-planner').width },
       h2: parseFloat(style('.empty-state h2').fontSize),
     };
   });
-  check(hero.width <= 380.5 && hero.lead.width <= 380.5 && hero.support.width <= 380.5,
-    `first-screen ${label}: the hero is held to the column (${hero.width}, ${hero.lead.width}, ${hero.support.width})`);
-  check(Math.abs(hero.lead.line - 1.5) < 0.02,
-    `first-screen ${label}: the lead line sets a 1.5 line-height (${hero.lead.line.toFixed(2)})`);
-  check(hero.h2 === 18 && hero.lead.size === 13 && hero.support.size === 13,
-    `first-screen ${label}: the question is 18px over 13px copy (${hero.h2}, ${hero.lead.size}, ${hero.support.size})`);
+  check(hero.width <= 380.5 && hero.planner.width <= 380.5, `first-screen ${label}: the hero is held to the column (${hero.width}, ${hero.planner.width})`);
+  check(hero.h2 === 18 && hero.planner.size === 13, `first-screen ${label}: the question is 18px over 13px copy (${hero.h2}, ${hero.planner.size})`);
 
   const sizes = await page.evaluate(() => [...new Set([...document.querySelectorAll(
     '.empty-state h2, .empty-state p, .empty-state span, .empty-state code, .empty-state button, .empty-state li',
@@ -1237,91 +1202,67 @@ async function firstScreen(width, theme) {
 
   const token = await page.evaluate(() => {
     const note = getComputedStyle(document.querySelector('.plan-approval-note .command-token'));
-    const setup = getComputedStyle(document.querySelector('.empty-state-setup .command-token'));
     return {
       text: document.querySelector('.plan-approval-note .command-token').textContent,
       fill: note.backgroundColor, font: note.fontFamily, radius: note.borderRadius,
-      setupFill: setup.backgroundColor, setupFont: setup.fontFamily,
     };
   });
-  check(token.text === '/settings' && solid(token.fill) && token.fill === token.setupFill,
-    `first-screen ${label}: /settings is a command token, filled like the setup rows' (${token.text} ${token.fill})`);
-  check(/mono|Menlo|Monaco|Courier/i.test(token.font) && token.font === token.setupFont && token.radius !== '0px',
+  check(token.text === '/settings' && solid(token.fill),
+    `first-screen ${label}: /settings is a command token with a fill (${token.text} ${token.fill})`);
+  check(/mono|Menlo|Monaco|Courier/i.test(token.font) && token.radius !== '0px',
     `first-screen ${label}: the token is set in the mono face with a radius (${token.font}, ${token.radius})`);
 
-  const note = await page.locator('.plan-approval-note').evaluate((el) => {
+  const note = await page.locator('[data-note="unasked"]').evaluate((el) => {
     const s = getComputedStyle(el);
-    return { autorun: el.dataset.autorun, rule: s.borderLeftWidth, colour: s.borderLeftColor, text: el.querySelector('.plan-approval-text').textContent };
+    return { rule: s.borderLeftWidth, colour: s.borderLeftColor, text: el.querySelector('.plan-approval-text').textContent };
   });
   const warning = await resolvedColour(page, 'var(--vscode-editorWarning-foreground)');
-  check(note.autorun === 'on' && note.rule === '2px' && note.colour === warning,
+  check(note.rule === '2px' && note.colour === warning,
     `first-screen ${label}: autorun's note carries a 2px warning rule (${note.rule} ${note.colour})`);
   check(note.text.includes('Autorun is on') && note.text.includes('/settings.'),
     `first-screen ${label}: the note keeps core's sentence (${JSON.stringify(note.text)})`);
   await checkCue(page, `first-screen ${label}`, 'the autorun rule', { selector: '.plan-approval-note', prop: 'borderLeftColor' }, '.empty-state');
 
   await checkContrast(page, `first-screen ${label}`, [
-    '.empty-state h2', '.empty-state-lead', '.empty-state-support', '.plan-approval-text', '.command-token',
-    '.empty-state-setup-label', '.empty-state-setup .warn',
-    '.isolation-notice-title', '.isolation-notice-summary', '.isolation-repo-name',
-    '.isolation-repo-head', '.isolation-repo-commit', '.isolation-notice-shared', '.isolation-notice-note',
+    '.empty-state h2', '.empty-state-planner', '.plan-approval-text', '.command-token',
+    '.empty-state-examples-lead', '.empty-state-example', '[data-note="uncommitted"] .plan-approval-text',
   ]);
-  // The muted caption and footer are small text on the card's own tint, not on
-  // the page: measure them against the surface they sit on rather than assume.
-  await checkSurface(page, `first-screen ${label}`, 'the card hairline', { selector: '.isolation-notice', prop: 'borderTopColor' }, '.empty-state', 1.1);
-  await checkSurface(page, `first-screen ${label}`, 'the card footer hairline', { selector: '.isolation-notice-footer', prop: 'borderTopColor' }, '.isolation-notice', 1.1);
   // The whole column, for the picture: a sidebar taller than the first screen.
   await page.setViewportSize({ width, height: 1200 });
   await settle(page);
   await page.screenshot({ path: path.join(OUT, `first-screen-${width}-${theme}.png`) });
 
-  // The other state of the same row: no warning colour, and nothing to type.
+  // With autorun off there is nothing to warn of.
   await send(page, FIRST_SCREEN_AUTORUN_OFF.post);
-  await page.waitForFunction(() => document.querySelector('.plan-approval-note')?.dataset.autorun === 'off');
-  const quiet = await page.locator('.plan-approval-note').evaluate((el) => ({
-    rule: getComputedStyle(el).borderLeftColor,
-    token: el.querySelector('.command-token')?.textContent ?? null,
-    text: el.textContent,
-  }));
-  check(quiet.rule !== warning && quiet.token === null && quiet.text.includes('Nothing runs until you approve the plan.'),
-    `first-screen ${label}: with autorun off the same row is quiet and promises approval (${quiet.rule}, ${JSON.stringify(quiet.text)})`);
-  await checkSurface(page, `first-screen ${label}`, 'the quiet note’s rule', { selector: '.plan-approval-note', prop: 'borderLeftColor' }, '.empty-state', 1.1);
-  await checkContrast(page, `first-screen ${label}`, ['.plan-approval-note[data-autorun="off"] .plan-approval-text']);
+  await page.waitForSelector('[data-note="unasked"]', { state: 'detached' });
 
-  // Long paths and branches are the case that clips a card at 420px.
+  // Long names are the case that spills out of a column at 420px.
   await send(page, FIRST_SCREEN_LONG_PATHS.post);
-  await page.waitForSelector('.isolation-notice[data-status="dirty"]');
-  const wrapped = await page.evaluate(() => {
-    const card = document.querySelector('.isolation-notice').getBoundingClientRect();
-    const parts = [...document.querySelectorAll('.isolation-repo-name, .isolation-repo-head, .isolation-repo-commit')];
-    return {
-      ok: parts.length > 0 && parts.every((el) => el.getBoundingClientRect().left >= card.left + 14 - 0.5
-        && el.getBoundingClientRect().right <= card.right - 15 + 0.5),
-      names: [...document.querySelectorAll('.isolation-repo-name')].map((el) => getComputedStyle(el).fontFamily),
-    };
-  });
-  check(wrapped.ok, `first-screen ${label}: long paths and branches wrap inside the card`);
-  check(wrapped.names.length > 0 && wrapped.names.every((f) => /mono|Menlo|Monaco|Courier/i.test(f)),
-    `first-screen ${label}: a group's repository paths are set in mono (${wrapped.names.join(' | ')})`);
-  await checkContrast(page, `first-screen ${label}`, [
-    '.isolation-notice[data-status="dirty"] .isolation-notice-summary', '.isolation-repo-flag',
-  ]);
-  await checkSurface(page, `first-screen ${label}`, 'the card row separator', { selector: '.isolation-repo + .isolation-repo', prop: 'borderTopColor' }, '.isolation-notice', 1.1);
-
+  await page.waitForFunction(() => document.querySelector('[data-note="uncommitted"]')?.textContent.includes('some-rather-long-package-name'));
   const overflow = await page.evaluate(() => {
-    const card = document.querySelector('.isolation-notice');
+    const note = document.querySelector('[data-note="uncommitted"]');
     const empty = document.querySelector('.empty-state');
     return {
       page: document.documentElement.scrollWidth, client: document.documentElement.clientWidth,
-      cardRight: card.getBoundingClientRect().right, viewport: window.innerWidth,
-      cardScroll: card.scrollWidth, cardClient: card.clientWidth,
-      emptyScroll: empty.scrollWidth, emptyClient: empty.clientWidth,
+      noteScroll: note.scrollWidth, noteClient: note.clientWidth, emptyScroll: empty.scrollWidth, emptyClient: empty.clientWidth,
     };
   });
-  check(overflow.page <= overflow.client && overflow.cardRight <= overflow.viewport
-    && overflow.cardScroll <= overflow.cardClient + 1 && overflow.emptyScroll <= overflow.emptyClient + 1,
-  `first-screen ${label}: nothing overflows sideways, long paths included (page ${overflow.page}/${overflow.client}, card ${overflow.cardScroll}/${overflow.cardClient} at ${overflow.cardRight} of ${overflow.viewport})`);
+  check(overflow.page <= overflow.client && overflow.noteScroll <= overflow.noteClient + 1 && overflow.emptyScroll <= overflow.emptyClient + 1,
+    `first-screen ${label}: nothing overflows sideways, long names included (page ${overflow.page}/${overflow.client}, note ${overflow.noteScroll}/${overflow.noteClient})`);
 
+  // A goal that grows the composer, and a note that comes while it is typed, move nothing.
+  await send(page, { type: 'isolationPreview', preview: { ...FIRST_SCREEN_LONG_PATHS.post.preview, status: 'ready', code: true } });
+  await page.waitForSelector('[data-note]', { state: 'detached' });
+  const places = () => page.evaluate(() => [...document.querySelectorAll('.empty-state-logo, .empty-state h2, .empty-state-planner, .empty-state-examples > *')].map((el) => el.getBoundingClientRect().top));
+  const composer = page.locator('.chat-input-wrapper textarea');
+  const [still, low] = [await places(), (await composer.boundingBox()).height];
+  await composer.fill('Move the settings page onto the new layout and keep every link working. '.repeat(12));
+  await send(page, { ...FIRST_SCREEN_LONG_PATHS.post, preview: { ...FIRST_SCREEN_LONG_PATHS.post.preview, code: true } });
+  await page.waitForSelector('[data-note="uncommitted"]');
+  await settle(page);
+  const [after, high] = [await places(), (await composer.boundingBox()).height];
+  check(high > low + 20 && still.length > 4 && JSON.stringify(after) === JSON.stringify(still),
+    `first-screen ${label}: nothing moves while a goal is typed (composer ${low} to ${high}, ${still.map(Math.round).join(' ')} to ${after.map(Math.round).join(' ')})`);
   await page.close();
 }
 

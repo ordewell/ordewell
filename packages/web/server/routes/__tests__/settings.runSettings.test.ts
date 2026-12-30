@@ -73,6 +73,15 @@ describe('run settings over /api/settings', () => {
     expect(await claim({ runners: 'openrouter' })).toEqual([400, undefined]);
   });
 
+  it('names the line Ordewell ends its commits with to the first surface that asks to show it, and not while it is off (ADR-0030)', async () => {
+    const line = async () => (await (await app.request('/api/settings/trailer-note', { method: 'POST' })).json() as { line?: string }).line;
+    await patch({ run: { plannedWithTrailer: false } });
+    expect(await line()).toBeUndefined();
+    await patch({ run: { plannedWithTrailer: true } });
+    expect(await line()).toBe('This commit will end with Planned-with: Ordewell. `ordewell trailer off` removes it.');
+    expect(await line()).toBeUndefined();
+  });
+
   it('saves a change for every session and answers the settings as they now stand', async () => {
     const res = await patch({ run: { supervisorLevel: 'act', autorun: true } });
 

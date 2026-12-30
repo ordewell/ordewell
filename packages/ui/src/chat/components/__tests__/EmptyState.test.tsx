@@ -1,20 +1,55 @@
 import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
-import { RUN_SETTINGS_DEFAULTS, type LastGoal } from '@ordewell/core';
+import type { IsolationPreview, LastGoal } from '@ordewell/core';
 import EmptyState from '../EmptyState';
 
-const withAutorun = (autorun: boolean) => ({ autonomous: false, run: { ...RUN_SETTINGS_DEFAULTS, autorun } });
+describe('EmptyState — before any run', () => {
+  const CLEAN: IsolationPreview = { status: 'ready', shared: [], repos: [{ path: '.', head: { kind: 'branch', branch: 'main', commit: 'a1b2c3d' }, dirty: false }] };
 
-describe('EmptyState — hero', () => {
-  it('keeps the wordmark and the question, with the description split into a lead and its explanation', () => {
-    const { container } = render(<EmptyState />);
-
+  it('is the question, who plans, and goals to try, and nothing else', () => {
+    const { container } = render(
+      <EmptyState
+        planner="Claude Code · agent default"
+        autorun={false}
+        isolationPreview={CLEAN}
+        examples={{ goals: ['Review this project'], onChoose: vi.fn() }}
+        onLoadSession={vi.fn()}
+        last={{ goal: null, onOpen: vi.fn() }}
+      />,
+    );
     expect(container.querySelector('.empty-state-wordmark')).not.toBeNull();
-    expect(container.querySelector('h2')?.textContent).toBe('What would you like to build?');
-    expect(container.querySelector('.empty-state-lead')?.textContent).toBe('Describe your goal.');
-    expect(container.querySelector('.empty-state-support')?.textContent)
-      .toBe('Ordewell researches your codebase and writes a plan.');
+    expect(container.textContent).toBe('What would you like to build?Planner: Claude Code · agent defaultFor exampleReview this project');
+  });
+
+  const DIRTY: IsolationPreview = { ...CLEAN, status: 'dirty', repos: [{ ...CLEAN.repos[0], dirty: true }] };
+
+  it('says what is uncommitted in one line, and only while something is', () => {
+    const { container, rerender } = render(<EmptyState isolationPreview={DIRTY} supervisorLevel="act" />);
+    expect(container.querySelector('[data-note="uncommitted"]')?.textContent).toBe('Uncommitted changes on main. A run starts from your last commit, without them.');
+    expect(container.querySelector('.isolation-notice')).toBeNull();
+    for (const preview of [CLEAN, null, { ...CLEAN, status: 'no-repo', repos: [] } as IsolationPreview]) {
+      rerender(<EmptyState isolationPreview={preview} supervisorLevel="act" />);
+      expect(container.querySelector('[data-note]')).toBeNull();
+    }
+  });
+
+  it('puts the goals to try right under the question, then what to know, then the way back', () => {
+    const { container } = render(
+      <EmptyState
+        planner="Codex · GPT"
+        autorun
+        isolationPreview={DIRTY}
+        supervisorLevel="watch"
+        examples={{ goals: ['Review this project'], onChoose: vi.fn() }}
+        onLoadSession={vi.fn()}
+        last={{ goal: { sessionId: 's', goal: 'Add rate limiting', done: 4, total: 4, passed: true, merge: 'merged' }, onOpen: vi.fn() }}
+      />,
+    );
+    const said = container.textContent!;
+    const at = ['What would you like', 'Planner: Codex', 'For example', 'Review this project', 'Autorun is on', 'Uncommitted changes on main', 'Last:', 'Load Previous Session'].map((words) => said.indexOf(words));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
   });
 });
 
@@ -40,11 +75,12 @@ describe('EmptyState — signed-out planners', () => {
   it('leads with signing in while no agent is ready, and sits last once one is', () => {
     const signedOut = [{ runner: 'codex', label: 'Codex' }];
     const before = (container: HTMLElement) => {
-      const [rows, note] = [container.querySelector('.planner-auth-rows')!, container.querySelector('.plan-approval-note')!];
+      const [rows, note] = [container.querySelector('.planner-auth-rows')!, container.querySelector('.empty-state-examples')!];
       return Boolean(rows.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING);
     };
-    expect(before(render(<EmptyState signedOut={signedOut} signInFirst runSettings={withAutorun(false)} />).container)).toBe(true);
-    expect(before(render(<EmptyState signedOut={signedOut} runSettings={withAutorun(false)} />).container)).toBe(false);
+    const examples = { goals: ['Review this project'], onChoose: vi.fn() };
+    expect(before(render(<EmptyState signedOut={signedOut} signInFirst examples={examples} />).container)).toBe(true);
+    expect(before(render(<EmptyState signedOut={signedOut} examples={examples} />).container)).toBe(false);
   });
 
   it('offers the agent\'s own command to copy, only where there is one', () => {
@@ -130,7 +166,7 @@ describe('EmptyState — signed-out planners', () => {
     expect(container.querySelector('.planner-login-btn')).toBeNull();
   });
 
-  it('names each agent\'s way in on its row, its name set apart', () => {
+  it('names an agent\'s way in only where no button is it, its name set apart', () => {
     const { container } = render(
       <EmptyState signedOut={[
         { runner: 'cursor-agent', label: 'Cursor', hint: 'Cursor is not signed in. Sign in with /login cursor-agent, or run cursor-agent login.', onLogIn: () => {} },
@@ -139,51 +175,29 @@ describe('EmptyState — signed-out planners', () => {
     );
 
     const cursor = container.querySelector('.planner-auth-row[data-runner="cursor-agent"] .planner-auth-warning-text');
-    expect(cursor?.textContent).toBe('Cursor is not signed in. Sign in with /login cursor-agent, or run cursor-agent login.');
+    expect(cursor?.textContent).toBe('Cursor is not signed in.');
     expect(cursor?.querySelector('.planner-auth-warning-agent')?.textContent).toBe('Cursor');
     expect(container.querySelector('.planner-auth-row[data-runner="gemini-cli"] .planner-auth-warning-text')?.textContent)
       .toBe('Gemini CLI is not signed in. Run /key-set and choose Google Gemini to hand it a key, or run gemini and choose how it signs in.');
   });
 });
 
-describe('EmptyState — plan approval', () => {
-  it('says neither before the host has sent run settings, since autorun may be on', () => {
-    for (const runSettings of [undefined, null]) {
-      const { container, unmount } = render(<EmptyState runSettings={runSettings} />);
-      expect(container.textContent).not.toContain('Nothing runs until');
-      expect(container.textContent).not.toContain('Autorun is on');
-      unmount();
-    }
+describe('EmptyState — what goes ahead unasked', () => {
+  it('is one warning when both are on', () => {
+    const { container } = render(<EmptyState autorun autonomous />);
+    expect([...container.querySelectorAll('.plan-approval-note.warn')].map((note) => note.textContent)).toEqual([
+      'Autorun and Full autonomy are on: plans start and agents work without asking. Change in /settings.',
+    ]);
   });
 
-  it('says it while autorun is off, as the same row in neutral grey', () => {
-    const { container } = render(<EmptyState runSettings={withAutorun(false)} />);
-    expect(container.textContent).toContain('Nothing runs until you run the plan.');
+  it('warns that a plan starts unasked, and sets /settings as a command', () => {
+    const { container } = render(<EmptyState autorun />);
     const row = container.querySelector('.plan-approval-note');
-    expect(row?.getAttribute('data-autorun')).toBe('off');
-    expect(row?.classList.contains('warn')).toBe(false);
-    expect(row?.querySelector('.command-token')).toBeNull();
-  });
-
-  it('warns instead of promising approval while autorun is on, and sets /settings as a command', () => {
-    const { container } = render(<EmptyState runSettings={withAutorun(true)} />);
-    expect(container.textContent).not.toContain('Nothing runs until');
-    const row = container.querySelector('.plan-approval-note');
-    expect(row?.getAttribute('data-autorun')).toBe('on');
     expect(row?.classList.contains('warn')).toBe(true);
-    // The command is a token, not the grey prose it used to be part of.
     expect(row?.querySelector('.command-token')?.textContent).toBe('/settings');
     expect(row?.querySelector('.plan-approval-text')?.textContent).toBe(
-      'Autorun is on. A plan starts as soon as the planner submits it. Change it in /settings.',
+      'Autorun is on: plans start without asking. Change in /settings.',
     );
-  });
-
-  it('sets the setup commands and the note\'s /settings as the same command token', () => {
-    const { container } = render(<EmptyState runSettings={withAutorun(true)} />);
-    const setup = [...container.querySelectorAll('.empty-state-setup .command-token')];
-
-    expect(setup.map((token) => token.textContent)).toEqual(['/settings', '/settings']);
-    expect(container.querySelector('.plan-approval-note .command-token')?.classList.contains('command-token')).toBe(true);
   });
 });
 
@@ -192,17 +206,15 @@ describe('EmptyState — example goals', () => {
 
   it('offers each as a button that hands its words over', () => {
     const onChoose = vi.fn();
-    const { getByRole, getAllByRole } = render(<EmptyState examples={{ goals, onChoose, hidden: false }} />);
+    const { getByRole, getAllByRole } = render(<EmptyState examples={{ goals, onChoose }} />);
     expect(getByRole('group', { name: 'Example goals' })).toBeTruthy();
     expect(getAllByRole('button').map((b) => b.textContent)).toEqual(goals);
     fireEvent.click(getByRole('button', { name: 'Add tests' }));
     expect(onChoose.mock.calls).toEqual([['Add tests']]);
   });
 
-  it('keeps its place while hidden, and draws nothing with no goals', () => {
-    const { container, rerender } = render(<EmptyState examples={{ goals, onChoose: vi.fn(), hidden: true }} />);
-    expect(container.querySelector('.empty-state-examples')?.classList.contains('hidden')).toBe(true);
-    rerender(<EmptyState examples={{ goals: [], onChoose: vi.fn(), hidden: false }} />);
+  it('draws nothing with no goals', () => {
+    const { container } = render(<EmptyState examples={{ goals: [], onChoose: vi.fn() }} />);
     expect(container.querySelector('.empty-state-examples')).toBeNull();
   });
 });
@@ -222,8 +234,12 @@ describe('EmptyState — the last session', () => {
     expect(onOpen).toHaveBeenCalledWith('session-1');
   });
 
-  it('is not there without an earlier session', () => {
-    expect(row(render(<EmptyState onLoadSession={vi.fn()} last={{ goal: null, onOpen: vi.fn() }} />).container)).toBeNull();
+  it('comes with the way to the earlier ones, and neither is there without a session', () => {
+    const { container, queryByRole, rerender } = render(<EmptyState onLoadSession={vi.fn()} last={{ goal: LAST, onOpen: vi.fn() }} />);
+    expect(queryByRole('button', { name: 'Load Previous Session' })).not.toBeNull();
+    rerender(<EmptyState onLoadSession={vi.fn()} last={{ goal: null, onOpen: vi.fn() }} />);
+    expect(row(container)).toBeNull();
+    expect(queryByRole('button', { name: 'Load Previous Session' })).toBeNull();
   });
 
   it('draws a goal as text, never as markup, and one with no goal by a name', () => {

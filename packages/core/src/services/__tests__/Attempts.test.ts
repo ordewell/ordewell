@@ -6,7 +6,7 @@ import { BufferedTaskOutputSource } from '../BufferedTaskOutputSource';
 import { SkillsService } from '../SkillsService';
 import { Attempts, type AttemptEnded, type AttemptsDeps, type AttemptsHost } from '../Attempts';
 import { TaskControlError } from '../TaskControlError';
-import { AgentRefusedStart, McpAttachError, McpAttachTimeout, RunnerStartupExit } from '../harness/ordewellBinding';
+import { AgentRefusedStart, McpAttachError, McpAttachTimeout, RunnerStartupExit, SessionNotResumable } from '../harness/ordewellBinding';
 import { TaskSkillsError } from '../taskSkills';
 import type { LandingOutcome } from '../Landing';
 import type { IsolationRunController } from '../IsolationRunController';
@@ -17,6 +17,7 @@ import type { IRunner, IRunnerSession } from '../../interfaces/IRunner';
 import type { RunnerSpawnOptions } from '../AbstractRunner';
 import { FakeRunnerSession } from '../../testing';
 import { fakeNotification } from './sessionTestKit';
+import { RunnerRegistry } from '../../plugins/RunnerRegistry';
 import { recordedRunnerAuth, resetRunnerAuth } from '../runnerAuth';
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,7 +37,7 @@ type Spawn = (opts: RunnerSpawnOptions) => Promise<IRunnerSession>;
  * hands out {@link FakeRunnerSession}s, and a host that records every ending
  * it is told of instead of scheduling anything.
  */
-function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repairs?: string[]; landPassed?: () => Promise<LandingOutcome>; settle?: (ended: AttemptEnded) => Promise<void>; workspaceEnv?: AttemptsDeps['workspaceEnv'] } = {}) {
+function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repairs?: string[]; landPassed?: () => Promise<LandingOutcome>; settle?: (ended: AttemptEnded) => Promise<void>; workspaceEnv?: AttemptsDeps['workspaceEnv']; registry?: RunnerRegistry } = {}) {
   const store = new PlanStore();
   store.load(opts.tasks ?? [createTask({ id: 't1', order: 1, title: 'One', prompt: 'Do it' })], opts.runners ?? ['claude-code']);
   const sessions: FakeRunnerSession[] = [];
@@ -89,7 +90,7 @@ function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repair
     userCheckout: undefined,
     epoch: 1,
     stillToLetGo: async () => undefined,
-    landedConfigOf: () => [],
+    watchGitConfig: () => undefined, noteConfigCall: () => undefined, settleGitConfig: () => null, landedConfigOf: () => [],
   };
   const landing: AttemptsDeps['landing'] = {
     nextRepair: (taskId) => (repairs.has(taskId) ? { n: 1, limit: 2 } : null),
@@ -117,7 +118,7 @@ function setup(opts: { tasks?: Task[]; runners?: string[]; spawn?: Spawn; repair
     runs,
     leases,
     landing,
-    registry: null,
+    registry: opts.registry ?? null,
     workspaceRoot: () => '/repo',
     workspaceEnv: opts.workspaceEnv ?? (async () => ({ env: {}, blockedEnvrc: null, refused: [], trackedEnvFile: null })),
     skillsAt: (roots) => new SkillsService(roots),
@@ -561,19 +562,58 @@ describe('Attempts: a spawn that fails is one report', () => {
     expect(env.ended).toEqual([expect.objectContaining({ kind: 'usage-limited', said: expect.objectContaining({ message: LIMIT }), output: '' })]);
   });
 
-  it('fails a continue whose runner refused its saved session, and forgets that session', async () => {
+  /** A runner that refuses the saved session, and takes a fresh start. */
+  const refusing = (err: Error): Spawn => async (opts) => {
+    if (opts.resumeSessionId) throw err;
+    return new FakeRunnerSession('s-fresh', opts.taskId, 'native-new');
+  };
+
+  it.each([
+    ['exits on it', new RunnerStartupExit('No conversation found')],
+    ['does not know it, or keeps it for another folder', new SessionNotResumable('OpenCode could not resume session native-old: it belongs to another folder.')],
+  ])('starts a continued task afresh in the same attempt when its runner %s, and tells it what the continue asked', async (_how, err) => {
+    const env = setup({ tasks: [{ ...createTask({ id: 't1', order: 1, title: 'One', prompt: 'Do it' }), runnerSessionId: 'native-old' }], spawn: refusing(err) });
+
+    await env.start('t1', { continuation: { message: 'Also handle arrays', resumeSessionId: 'native-old' } });
+
+    expect(env.ended).toEqual([]);
+    expect(env.runner.spawn).toHaveBeenCalledTimes(2);
+    const fresh = env.runner.spawn.mock.calls[1][0];
+    expect(fresh.resumeSessionId).toBeUndefined();
+    expect(fresh.attempt).toBe(1);
+    for (const part of ['Do it', 'Also handle arrays', 'come from a previous attempt']) expect(fresh.prompt).toContain(part);
+    expect(env.told).toEqual(['Claude Code could not continue task "One" in its saved session, so it starts afresh; files it had written are kept.']);
+    expect(env.notifications.info).toHaveBeenLastCalledWith('Task "One" started (Claude Code)');
+    expect(env.attempts.liveAttempt('t1')).toMatchObject({ phase: 'running', sessionId: 's-fresh' });
+    expect(env.task().runnerSessionId).toBe('native-new');
+  });
+
+  it('tells a read-only task started afresh what was asked, and promises it no files', async () => {
+    const env = setup({
+      registry: new RunnerRegistry(),
+      tasks: [{ ...createTask({ id: 't1', order: 1, title: 'One', prompt: 'Look at it' }), taskMode: 'plan', runnerSessionId: 'native-old' }],
+      spawn: refusing(new SessionNotResumable('gone')),
+    });
+
+    await env.start('t1', { continuation: { message: 'Look at the tests too', resumeSessionId: 'native-old' } });
+
+    const fresh = env.runner.spawn.mock.calls[1][0];
+    for (const part of ['Look at it', 'Look at the tests too']) expect(fresh.prompt).toContain(part);
+    expect(fresh.prompt).not.toContain('come from a previous attempt');
+    expect(env.told).toEqual(['Claude Code could not continue task "One" in its saved session, so it starts afresh.']);
+  });
+
+  it('keeps the saved session where a usage limit is what refused it, which a wait fixes', async () => {
     const env = setup({
       tasks: [{ ...createTask({ id: 't1', order: 1, title: 'One', prompt: 'Do it' }), runnerSessionId: 'native-old' }],
-      spawn: async () => { throw new RunnerStartupExit('No conversation found'); },
+      spawn: refusing(new SessionNotResumable(LIMIT)),
     });
 
     await env.start('t1', { continuation: { message: 'Go on', resumeSessionId: 'native-old' } });
 
-    expect(env.ended).toEqual([expect.objectContaining({
-      kind: 'spawn-failed',
-      failure: expect.objectContaining({ leaves: 'failed', keepWorktree: false, notice: { level: 'error', toastOnly: true, text: 'Could not continue task "One": Claude Code could not find its saved session. Retry starts it afresh.' } }),
-    })]);
-    expect(env.task().runnerSessionId).toBeUndefined();
+    expect(env.runner.spawn).toHaveBeenCalledTimes(1);
+    expect(env.ended).toEqual([expect.objectContaining({ kind: 'usage-limited' })]);
+    expect(env.task().runnerSessionId).toBe('native-old');
   });
 
   it("names an account's runner as the account when it refused its saved session, not by its id", async () => {
@@ -583,14 +623,12 @@ describe('Attempts: a spawn that fails is one report', () => {
       const env = setup({
         runners: ['claude-code:work'],
         tasks: [{ ...createTask({ id: 't1', order: 1, title: 'One', prompt: 'Do it' }), assignedRunner: 'claude-code:work', runnerSessionId: 'native-old' }],
-        spawn: async () => { throw new RunnerStartupExit('No conversation found'); },
+        spawn: refusing(new RunnerStartupExit('No conversation found')),
       });
 
       await env.start('t1', { continuation: { message: 'Go on', resumeSessionId: 'native-old' } });
 
-      expect(env.ended).toEqual([expect.objectContaining({
-        failure: expect.objectContaining({ notice: { level: 'error', toastOnly: true, text: 'Could not continue task "One": Claude Code · Work could not find its saved session. Retry starts it afresh.' } }),
-      })]);
+      expect(env.told).toEqual(['Claude Code · Work could not continue task "One" in its saved session, so it starts afresh; files it had written are kept.']);
     } finally {
       restore();
     }

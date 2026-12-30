@@ -165,6 +165,19 @@ describe('WebviewHandler: an escalation answer', () => {
     expect(h.posts).toEqual([{ type: 'escalationAnswered', requestId: 'r1', id: 'failed:t1:2', ok: false, message: 'Merge all stopped.', heldBy: BLOCKED }]);
   });
 
+  it('asks a Merge all as every other is asked, unless its card has asked already', async () => {
+    const chat = harness();
+    await chat.handler.answerEscalation(escalation({ id: 'merge-all:r1:abc', option: 'merge-all' }));
+    expect(chat.calls).toEqual([['mergeAll']]);
+    expect(chat.posts).toEqual([{ type: 'escalationAnswered', requestId: 'r1', id: 'merge-all:r1:abc', ok: true }]);
+    const review = harness({ reviewing: true });
+    await review.handler.answerEscalation(escalation({ id: 'merge-all:r1:abc', option: 'merge-all' }));
+    expect(review.calls).toEqual([['mergeInReview']]);
+    const confirmed = harness();
+    await confirmed.handler.answerEscalation(escalation({ id: 'merge-all:r1:abc', option: 'merge-all', confirmed: true }));
+    expect(confirmed.calls).toEqual([['answerEscalation', 'merge-all:r1:abc', 'merge-all', undefined, true]]);
+  });
+
   it('names no hold for a Merge all git stopped', async () => {
     const h = harness({ outcome: { ok: false, outcome: 'refused', message: 'It conflicts.', payload: { kind: 'merge', result: { outcome: 'conflict', files: ['a.ts'], branch: 'b' } } } });
     await h.handler.answerEscalation(escalation({ option: 'merge' }));
@@ -224,6 +237,59 @@ describe('WebviewHandler: talking to a task', () => {
     const h = harness({ outcome: new Error('The runner has no such command.') });
     await h.handler.invokeTaskCommand({ type: 'invokeTaskCommand', taskId: 't1', name: 'compact', args: '' });
     expect(h.refused).toEqual(['The runner has no such command.']);
+  });
+});
+
+describe('WebviewHandler: words that did not get through', () => {
+  const back = (h: ReturnType<typeof harness>) => h.posts.filter((m) => m.type === 'wordsBack');
+  const prompt = { kind: 'prompt', prompt: 'Parse YAML too.' } as const;
+  const draft = { title: 'Docs', prompt: 'Write them.', dependencies: [] };
+
+  it.each(COMES_TO_NOTHING)('go back to the task box they came from when %s', async (_what, outcome) => {
+    const h = harness({ outcome });
+    await h.handler.taskMessage({ type: 'sendTaskMessage', taskId: 't1', text: 'use zod' });
+    await h.handler.taskMessage({ type: 'sendTaskMessageNow', taskId: 't2', text: 'stop' });
+    expect(back(h)).toEqual([
+      { type: 'wordsBack', box: 'message', taskId: 't1', text: 'use zod' },
+      { type: 'wordsBack', box: 'message', taskId: 't2', text: 'stop' },
+    ]);
+  });
+
+  it('go back as typed when the runner did not take its command', async () => {
+    const h = harness({ outcome: new Error('The runner has no such command.') });
+    await h.handler.invokeTaskCommand({ type: 'invokeTaskCommand', taskId: 't1', name: 'compact', args: 'all' });
+    await h.handler.invokeTaskCommand({ type: 'invokeTaskCommand', taskId: 't1', name: 'compact', args: '' });
+    expect(back(h).map((m) => m.box === 'message' && m.text)).toEqual(['/compact all', '/compact']);
+  });
+
+  it.each(COMES_TO_NOTHING)('go back to the prompt or the new task form when %s', async (_what, outcome) => {
+    const h = harness({ outcome: outcome instanceof Error ? outcome : new Error(outcome.message) });
+    await h.handler.editTask({ type: 'editTask', taskId: 't1', edit: prompt });
+    await h.handler.addTask({ type: 'addTask', draft });
+    expect(back(h)).toEqual([
+      { type: 'wordsBack', box: 'prompt', taskId: 't1', text: 'Parse YAML too.' },
+      { type: 'wordsBack', box: 'newTask', draft },
+    ]);
+  });
+
+  it('are not said for what landed, or for what was never typed', async () => {
+    const landed = harness();
+    await landed.handler.taskMessage({ type: 'sendTaskMessage', taskId: 't1', text: 'use zod' });
+    await landed.handler.invokeTaskCommand({ type: 'invokeTaskCommand', taskId: 't1', name: 'compact', args: '' });
+    await landed.handler.editTask({ type: 'editTask', taskId: 't1', edit: prompt });
+    await landed.handler.addTask({ type: 'addTask', draft });
+    const refused = harness({ outcome: new Error('Not running.') });
+    await refused.handler.taskMessage({ type: 'interruptTask', taskId: 't1' });
+    await refused.handler.editTask({ type: 'editTask', taskId: 't1', edit: { kind: 'runner', runner: 'codex' } });
+    expect([...back(landed), ...back(refused)]).toEqual([]);
+  });
+
+  it('are not handed to the box of another session the window has gone to', async () => {
+    const h: ReturnType<typeof harness> = harness({
+      get outcome() { h.window.shows = 's2'; return new Error('Not running.'); },
+    });
+    await h.handler.taskMessage({ type: 'sendTaskMessage', taskId: 't1', text: 'use zod' });
+    expect(back(h)).toEqual([]);
   });
 });
 

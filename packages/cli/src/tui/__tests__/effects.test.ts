@@ -75,7 +75,7 @@ function fakeDaemon() {
 type FakeDaemon = ReturnType<typeof fakeDaemon>;
 
 /** Requests that always start a run the TUI waits on. */
-const RUN_REQUESTS = ['executePlan', 'continueWithStash', 'continueFromLastCommit', 'continueWithoutIsolation'] as const;
+const RUN_REQUESTS = ['executePlan', 'continueFromLastCommit', 'continueWithoutIsolation'] as const;
 
 function harness(api: Partial<OrdewellApi> | ((daemon: FakeDaemon) => Partial<OrdewellApi>) = {}, over: Partial<EffectDeps> = {}) {
   const actions: Action[] = [];
@@ -2714,7 +2714,7 @@ describe('worktree isolation', () => {
     ]);
   });
 
-  it('turns isolation_blocked into the stash / run-without / cancel question', async () => {
+  it('turns isolation_blocked into the question of how to start', async () => {
     const h = running([{ type: 'isolation_blocked', reason: 'dirty', message: 'Tracked files have uncommitted changes' }]);
 
     await runEffect({ type: 'execute', sessionId: 's1' }, h.deps);
@@ -2730,7 +2730,7 @@ describe('worktree isolation', () => {
     expect(h.actions).toContainEqual({ type: 'isolationBlocked', message: 'You have uncommitted changes.', fromLastCommit: true, sessionId: 's1' });
   });
 
-  it('keeps showing what still runs while the stash question is open', async () => {
+  it('keeps showing what still runs while the question is open', async () => {
     const h = harness();
     h.daemon.settles = false;
 
@@ -2769,7 +2769,7 @@ describe('worktree isolation', () => {
     expect(h.actions).toContainEqual({ type: 'runMessage', message: { type: 'isolation_handoff', repos, landed, deferredTo: 'supervisor' }, sessionId: 's1' });
   });
 
-  it('hands the dirty repos of a group to the stash question', async () => {
+  it('hands the dirty repos of a group to the question', async () => {
     const h = running([{ type: 'isolation_blocked', reason: 'dirty', repos: ['api', 'web'], message: 'Tracked files have uncommitted changes in api, web' }]);
 
     await runEffect({ type: 'execute', sessionId: 's1' }, h.deps);
@@ -2997,7 +2997,6 @@ describe('worktree isolation', () => {
   });
 
   it.each([
-    ['stash', 'continueWithStash'],
     ['last-commit', 'continueFromLastCommit'],
     ['shared', 'continueWithoutIsolation'],
   ] as const)('%s: opens a stream of its own, then continues, then follows the run', async (mode, method) => {
@@ -3474,6 +3473,16 @@ describe('the welcome repositories and branches', () => {
     expect(types(h.actions)).toContain('daemonReconnected');
   });
 
+  it('says nothing of a quiet read until it answers, and starts no server for one', async () => {
+    const h = harness({ getIsolationPreview: vi.fn().mockResolvedValueOnce({ preview: ready }).mockRejectedValue(refused()) });
+
+    await runEffect({ type: 'loadIsolationPreview', quiet: true }, h.deps);
+    expect(h.actions).toEqual([{ type: 'isolationPreviewLoaded', preview: ready, read: 1 }]);
+
+    await runEffect({ type: 'loadIsolationPreview', quiet: true }, h.deps);
+    expect(h.actions).toHaveLength(1);
+  });
+
   it('numbers overlapping reads so the reducer can drop the older answer', async () => {
     const answers: Array<(value: { preview: IsolationPreview }) => void> = [];
     const h = harness({ getIsolationPreview: vi.fn().mockImplementation(() => new Promise((resolve) => { answers.push(resolve); })) });
@@ -3509,6 +3518,18 @@ describe('the session the runner list effects name (ADR-0086)', () => {
 
     expect(h.api.addAccount).toHaveBeenCalledWith({ runner: 'claude-code', label: 'Work', sessionId: 's1' });
     expect(h.api.getRunners).toHaveBeenCalledWith(undefined, { sessionId: 's1' });
+  });
+
+  // An agent with no login command of its own, Qwen Code or Pi, refuses /login.
+  it('says how to sign the account in by hand where Ordewell has no login to run', async () => {
+    const account = { runnerId: 'qwen-code:work', name: 'Qwen Code (Work)', home: '/h', byHand: 'With QWEN_HOME set to /h, run qwen and sign in.' };
+    const h = harness({ addAccount: vi.fn().mockResolvedValue({ account, accounts: [], agents: [] }) });
+
+    await runEffect({ type: 'addAccount', request: { runner: 'qwen-code', label: 'Work' } }, h.deps);
+
+    const said = JSON.stringify(h.actions);
+    expect(said).toContain('Sign it in by hand: With QWEN_HOME set to /h, run qwen and sign in.');
+    expect(said).not.toContain('/login');
   });
 
   it('says so when a session it opened cannot read its list', async () => {

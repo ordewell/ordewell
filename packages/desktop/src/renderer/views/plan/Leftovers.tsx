@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { IsolationMergeResult, LeftoversResponse, UnmergedLeftover, UnreadableLeftover } from '@ordewell/core';
-import { DaemonRefusal, deletedWords, freedWords } from '@ordewell/core/plan-utils';
+import { useCallback, useEffect, useId, useState } from 'react';
+import type { LeftoversResponse, UnmergedLeftover, UnreadableLeftover } from '@ordewell/core';
+import { deletedWords, freedWords } from '@ordewell/core/plan-utils';
 import { Button } from '@ordewell/ui/design';
 import type { FrameApi, Unregister } from '../../frame/api';
+import { SectionHead } from '../../frame/Sidebar';
+import { useDisclosure } from '../../frame/store';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
 import { callDaemon, messageOf } from '../../session/daemon';
 import { useSession } from '../../session/useSession';
 import { useDaemonStatus } from '../../useDaemonStatus';
+import { waitingToMerge } from '../../sessions';
+import { useSessionList } from './useSessionList';
 
 /** What the list last read, or why it could not; undefined until the first answer. */
 type Read = LeftoversResponse | string | undefined;
@@ -27,7 +31,7 @@ function parseLeftovers(data: unknown): LeftoversResponse {
 
 const counted = (n: number): string => `${n} ${n === 1 ? 'task' : 'tasks'}`;
 
-/** What of the run the user's branch lacks: the work Merge brings in, and the work that never landed, which it does not. */
+/** What of the run the user's branch lacks: the work a merge brings in, and the work that never landed, which it does not. */
 function lacksWords(row: UnmergedLeftover): string {
   const said = [
     row.landed.length > 0 ? `${counted(row.landed.length)} landed but not in your branch: ${row.landed.join(', ')}` : '',
@@ -36,31 +40,24 @@ function lacksWords(row: UnmergedLeftover): string {
   return said.length > 0 ? `${said.join('. ')}.` : 'Holds work your branch does not have.';
 }
 
-function mergeWords(result: IsolationMergeResult, freed: boolean): string {
-  if (result.outcome === 'merged' && result.nothing) return `Nothing was merged: no landed work is waiting for your branch.${freed ? ' The run was cleared up.' : ''}`;
-  if (result.outcome === 'merged') return freed ? 'Merged into your branch, and the run was cleared up.' : 'Merged into your branch. Work that never landed is still listed.';
-  if (result.outcome === 'blocked') return 'Not merged: your checkout would not take it as it is. Commit or stash your edits, then Merge again.';
-  // A workspace that is one repo has it at ".", which no user calls it.
-  return `Not merged: git stopped with a ${result.outcome} in ${result.repo === '.' ? 'your checkout' : result.repo}${result.error ? ` (${result.error})` : ''}. Nothing of yours was changed.`;
-}
-
 /**
- * What earlier runs left in the workspace that waits for the user, as the
- * daemon's sweep found it: a run holding work their branch lacks, with Merge
- * and Discard, and a folder git can no longer read, with Remove. Nothing here
- * goes without their click, and Discard and Remove ask once more, as Merge
- * does past a check that has not passed.
+ * What earlier runs left in the workspace, as the daemon's sweep found it: a
+ * run whose work never landed, to open or discard, and a folder git can no
+ * longer read, with Remove. Nothing here goes without the user's click, and
+ * Discard and Remove ask once more. Work that waits to be merged is listed
+ * under Needs you, and with nothing to say the section is not drawn.
  */
-export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
+export function Leftovers({ host }: { host: DaemonHost }): JSX.Element | null {
   const daemon = useDaemonStatus();
   const connected = daemon?.state === 'connected';
-  const { leftovers } = useSession(host);
+  const { leftovers, sessionId, readOnly, sessionsRevision } = useSession(host);
+  const sessions = useSessionList(host.workspace, connected, readOnly ? undefined : sessionId, JSON.stringify([sessionId, sessionsRevision]));
+  const heading = useId();
+  const [open = true, setOpen] = useDisclosure('sidebar:sessions/leftovers');
   const [left, setLeft] = useState<Read>(undefined);
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
-  /** A Merge the daemon held for checks that have not passed, its words naming them, until the user says Merge anyway or Cancel. */
-  const [hold, setHold] = useState<{ sessionId: string; message: string } | null>(null);
   const workspace = host.workspace;
 
   const read = useCallback(async () => {
@@ -71,11 +68,11 @@ export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
     }
   }, [workspace]);
 
-  useEffect(() => { if (connected) void read(); }, [connected, read, leftovers.revision]);
+  // A session opened here holds its own run from then on, so what it left is no longer left over.
+  useEffect(() => { if (connected) void read(); }, [connected, read, leftovers.revision, sessionId]);
 
   const act = async (key: string, action: () => Promise<string | null>): Promise<void> => {
     setAsking(null);
-    setHold(null);
     setBusy(key);
     try {
       setSaid(await action());
@@ -86,17 +83,6 @@ export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
       await read();
     }
   };
-  // Held for work no check has passed, as a session's Merge all is (ADR-0055 D9): the user is asked, the checks named, and the yes is the Merge sent again.
-  const merge = (row: UnmergedLeftover, pastChecks = false) => act(`merge:${row.sessionId}`, async () => {
-    try {
-      const { result, freed } = await callDaemon('workspaces.leftoverMerge', { sessionId: row.sessionId, workspace }, pastChecks ? { pastChecks: true } : undefined);
-      return mergeWords(result, freed);
-    } catch (err) {
-      if (!(err instanceof DaemonRefusal && err.code === 'merge_past_check')) throw err;
-      setHold({ sessionId: row.sessionId, message: err.message });
-      return null;
-    }
-  });
   const discard = (row: UnmergedLeftover) => act(`discard:${row.sessionId}`, async () => {
     const { preserved } = await callDaemon('workspaces.leftoverDiscard', { sessionId: row.sessionId, workspace });
     return preserved.length > 0 ? `Discarded. Work that never landed was kept on ${preserved.join(', ')}.` : 'Discarded.';
@@ -115,32 +101,27 @@ export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
       {said && <p className="leftovers-said" role="status">{said}</p>}
     </>
   );
-  if (left === undefined) return <>{notes}</>;
-  if (typeof left === 'string') return <>{notes}<p className="frame-empty error">{left}</p></>;
-  if (left.unmerged.length === 0 && left.unreadable.length === 0) return <>{notes}<p className="frame-empty">Nothing left over needs you.</p></>;
+  const failed = typeof left === 'string' ? left : undefined;
+  const lists = typeof left === 'object' ? left : { unmerged: [], unreadable: [] };
+  const underNeedsYou = new Set(Array.isArray(sessions) ? waitingToMerge(sessions, sessionId).map((row) => row.id) : []);
+  // Which of the two lists a run is in is not known before the sessions are.
+  const unmerged = sessions === undefined ? [] : lists.unmerged.filter((row) => row.sessionId !== sessionId && !underNeedsYou.has(row.sessionId));
+  if (!freed && !deleted && !said && !failed && unmerged.length === 0 && lists.unreadable.length === 0) return null;
   const disabled = !connected || busy !== null;
   return (
     <div className="leftovers">
-      {notes}
-      <ul className="leftovers-list">
-        {left.unmerged.map((row) => {
+      <SectionHead id={heading} title="Left over" open={open} onToggle={setOpen} />
+      {open && notes}
+      {open && failed && <p className="frame-empty error">{failed}</p>}
+      {open && <ul className="leftovers-list">
+        {unmerged.map((row) => {
           const confirming = asking === `discard:${row.sessionId}`;
-          const held = hold?.sessionId === row.sessionId ? hold : null;
           return (
             <li key={`run:${row.sessionId}`} className="leftovers-run">
               <span className="leftovers-goal">{row.goal}</span>
               <span className="muted">{lacksWords(row)}</span>
-              {row.checks.length > 0 && <span className="muted">Not passed: {row.checks.join(', ')}.</span>}
-              {held && <span className="leftovers-said" role="alert">{held.message} Merge anyway?</span>}
               <span className="leftovers-actions">
-                {held
-                  ? (
-                    <>
-                      <Button size="sm" variant="danger" aria-label={`Merge ${row.goal} anyway`} disabled={disabled} onClick={() => { void merge(row, true); }}>Merge anyway</Button>
-                      <Button size="sm" variant="ghost" onClick={() => setHold(null)}>Cancel</Button>
-                    </>
-                  )
-                  : <Button size="sm" aria-label={`Merge ${row.goal}`} disabled={disabled} busy={busy === `merge:${row.sessionId}`} onClick={() => { void merge(row); }}>Merge</Button>}
+                <Button size="sm" variant="ghost" aria-label={`Open ${row.goal}`} disabled={disabled} onClick={() => { void host.handle({ type: 'openSession', sessionId: row.sessionId }); }}>Open</Button>
                 {confirming
                   ? (
                     <>
@@ -153,7 +134,7 @@ export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
             </li>
           );
         })}
-        {left.unreadable.map((row) => {
+        {lists.unreadable.map((row) => {
           const confirming = asking === `remove:${row.path}`;
           return (
             <li key={`folder:${row.path}`} className="leftovers-folder">
@@ -172,7 +153,7 @@ export function Leftovers({ host }: { host: DaemonHost }): JSX.Element {
             </li>
           );
         })}
-      </ul>
+      </ul>}
     </div>
   );
 }
@@ -184,7 +165,7 @@ export function register(api: FrameApi): Unregister {
     id: 'leftovers',
     title: 'Left over',
     order: 20,
-    collapsible: true,
+    ownsHeading: true,
     render: () => <Leftovers host={host} />,
   });
 }

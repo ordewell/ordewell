@@ -157,6 +157,7 @@ const RENDERER_ROUTES = [
   'settings.get',
   'settings.update',
   'settings.subplannerNote',
+  'settings.trailerNote',
   'settings.containers',
   'settings.updateContainers',
 ] as const satisfies readonly DaemonRouteId[];

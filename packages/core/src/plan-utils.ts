@@ -5,6 +5,8 @@
  * Gemini/OpenAI services and their `fs`/`child_process` imports.
  */
 export { canSetDependencies, dependencyCandidates, dependentsOf } from './services/PlanTree';
+// Whether a stopped run left Resume run anything (ADR-0081), by the rule every surface offers it by.
+export { resumeOwed } from './services/resumeRun';
 export { summarizeToolCall } from './services/researchStepSummary';
 // Who is connected, and the machine an action came from (ADR-0084 M9), worded alike on every surface.
 export { controlledFrom, DISCONNECT_NOTE, DISCONNECTED_CLOSE_CODE, shownMachine, type ConnectedMachine, type MachineIdentity, type MachineLabel } from './models/Machine';
@@ -25,9 +27,10 @@ export { describeMergeResult, mergeOutcome, blockNotice, blockNotices, repairedL
 export { exampleGoalsFor } from './services/exampleGoals';
 export { awaitsMerge, lastGoalFacts, lastGoalState, NOT_MERGED, type LastGoalState } from './services/lastGoalWords';
 export { describeIsolationPreview } from './services/isolationPreviewText';
+export { EXAMPLES_LEAD, unaskedNotice, uncommittedNotice } from './services/firstScreenText';
 export { bytesWord, deletedWords, freedWords, leftoversNotice, TRIM_AFTER_DAYS, TRIMMED_LOGS_NOTE, trimmedWords } from './services/leftoverWords';
 export type { IsolationPreviewNotice } from './services/isolationPreviewText';
-export { checkoutRule, handoffBaseLine, handoffBranchName, isRepoGroup, mergeBesideOpsConfirmation, mergePastChecksConfirmation, mergeTarget, repoBaseLine, repoResultLines } from './services/mergeWording';
+export { checkoutRule, handoffBaseLine, handoffBranchName, isRepoGroup, mergeBesideOpsConfirmation, mergePastChecksConfirmation, mergeTarget, repoBaseLine, repoResultLines, reposWithWork } from './services/mergeWording';
 export type { HandoffForkRepo } from './services/mergeWording';
 export { blockingFailures, repeatingChecks, planBlocks, type BlockingSubject, type PlanBlocks } from './services/blocking';
 // "*" in a dependency list (ADR-0077), read and named the way core reads it.
@@ -49,7 +52,7 @@ export { DEFAULT_MAX_PARALLEL } from './utils/maxParallel';
 export { ACT_RISK, AUTORUN_RISK, DELEGATION_NETWORK_RISK, DELEGATION_RISK, containersOffered, PLANNED_WITH_LABEL, TASK_CONNECTORS_HINT, TASK_CONNECTORS_LABEL, SUBPLANNER_APPLIES, SUBPLANNER_CHILD, SUBPLANNER_PENDING, SUBPLANNER_PENDING_HINT, SUBPLANNER_SCOPE, SUPERVISOR_LEVEL_LABEL, supervisorPausedLine, parseCount, plural, rememberDelegationBudget, turnSubplannersOn, CHANGE_LIMIT, LIMIT_LABEL, LIMIT_UNIT, NO_LIMIT, limitField, limitHint, limitLine, limitWarning, readLimit, SUGGESTED_LIMIT } from './services/runSettingsText';
 export { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN } from './services/childPlanText';
 // The empty planner composer's tips (#137), one table for both planner chats.
-export { COMPOSER_TIPS, composerTip, keyTipContext, type ComposerTip, type ComposerTipContext } from './services/composerTips';
+export { answersPlanner, COMPOSER_TIPS, composerPrompt, composerTip, planDrafted, REPLY_TO_PLANNER, type ComposerMoment, type ComposerTip } from './services/composerTips';
 // The shared conversation view (#51) is pure too, so every surface — a webview
 // included — draws from the same reducer.
 export * from './conversation';
@@ -90,7 +93,7 @@ export { daemonWaitLine, daemonStillWaitingLine, DAEMON_STILL_WAITING_MS, DETECT
 export { CATALOG_POLL_MS, followPendingModels } from './services/catalogFollow';
 // The vendors' labels and key variables, pure data a webview may hold: the key entry names the vendor it is for.
 export { VENDORS, PROVIDER_PRIORITY, endpointUrlProblem, hasModelList, vendorHasNoModelList, type ProviderRegistration } from './services/apiProviders';
-export { AGENT_DEFAULT_MODEL, AGENT_SIGN_IN_NOTE, agentInstallRoutes, describeUnusedPlanningKey, type AgentInstallRoute } from './services/plannerNotices';
+export { AGENT_DEFAULT_MODEL, agentInstallChoices, describeUnusedPlanningKey, NEEDS_AGENT_OR_KEY, type AgentInstallChoice } from './services/plannerNotices';
 // The built-in runner is one runner per provider, under the provider's id and name (ADR-0070): a surface
 // tells such a runner from a coding agent here, and never offers it as a harness planner or a Log in.
 export { PROVIDER_RUNNER_IDS, isProviderRunner, runnerHasNoModelList, providerRunnerLabel, providerRunnerLoginNote, providerRunnerNamed, configuredProviderRunners } from './services/providerRunners';

@@ -1,6 +1,7 @@
 import type { Escalation, EscalationOption, EscalationOptionId, EscalationRun } from './escalations';
 import { integrationBranchFor } from './isolationRecord';
 import { branchWords } from './mergeResultNotice';
+import { reposWithWork } from './mergeWording';
 import { andList } from './modeRefusal';
 import { excludesWords, type HeldByExclusion } from './effectAllowlist';
 import { textHead } from '../utils/textCut';
@@ -80,7 +81,8 @@ function finished(refs: readonly string[]): string {
 /** The branch Merge all lands on: yours, by name where the run noted it, or for a child plan its delegated task's. */
 function mergeTarget(run: EscalationRun): string {
   if (run.inChildPlan) return branchWords(true);
-  const repos = (run.merge?.repos ?? []).filter((r) => r.baseBranch);
+  const withWork = run.merge ? reposWithWork(run.merge) : [];
+  const repos = (run.merge?.repos ?? []).filter((r) => r.baseBranch && withWork.includes(r.path));
   const names = [...new Set(repos.map((r) => r.baseBranch))];
   if (names.length === 0) return 'the branch you have checked out';
   if (repos.length === 1 || names.length === 1) return `your branch ${names[0]}`;
@@ -224,7 +226,7 @@ function recommend(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): Re
     case 'merge-all':
       return pick('merge-all', 'Look over the changes first.') ?? none('Nothing can be merged now.');
     case 'blocked-run':
-      return pick('stash', 'Your changes are kept.') ?? none('Choose what happens to your changes.');
+      return pick('from-last-commit', 'Your edits stay as they are.') ?? none('Commit or stash your changes, then run the plan again.');
     case 'planner':
       return none('There is no button for this.');
   }
@@ -267,9 +269,8 @@ function effectOf(option: EscalationOption, escalation: Omit<Escalation, 'guide'
     case 'merge-all': return `Merges the run's work into ${mergeTarget(facts.run)}: all of it, or none.`;
     case 'resolve-conflict': return 'Adds a task that settles the clash, so this work can land.';
     case 'start-resolver': return `Starts ${facts.resolver ?? 'the resolver task'}, which settles the clash.`;
-    case 'stash': return 'Puts your changes in a git stash, for you to take back later, and starts the run.';
     case 'from-last-commit': return 'Your edits stay as they are, and the agents do not see them.';
-    case 'run-without-isolation': return 'Runs every task in your checkout, beside your uncommitted changes.';
+    case 'run-without-isolation': return 'Runs every task in your checkout, on top of your uncommitted changes.';
     case 'switch-mode': return `Changes its mode${option.label.includes(' for all ') ? ', and that of the tasks on hold with it,' : ''} to one its runner can start in, then starts over.`;
     case 'move-change': return 'Moves the change into a task of its own, then retries this one after it.';
   }

@@ -3,6 +3,7 @@ import { beforeOpenTurn, fromTranscript, glued } from '@ordewell/core/plan-utils
 import type { HostState } from '../chat/hostState';
 import { patchedBlocks } from '../shared/conversationPatch';
 import { isBuiltinSlashCommand } from '../shared/slashCommands';
+import { timesSaid } from '../shared/timesSaid';
 import type { WebviewToHost } from '../shared/protocol';
 
 /** A message on its way to the computer. */
@@ -179,12 +180,6 @@ const textsIn = ({ conversation, ...waiting }: Pick<HostState, 'conversation' | 
 function screenIn(memory: string): { texts: string[]; from?: string } {
   const { view, chat } = JSON.parse(memory) as { view: { blocks: readonly DisplayBlock[] }; chat: { earlier?: string } };
   return { texts: textsOf(view.blocks), ...(chat.earlier === undefined ? {} : { from: chat.earlier }) };
-}
-
-/** Whole, or as lines of their own: what waits together is sent as one message. */
-function timesSaid(texts: readonly string[], words: string): number {
-  const said = words.trim();
-  return texts.filter((text) => (said === '' ? text.trim() === '' : `\n${text.trim()}\n`.includes(`\n${said}\n`))).length;
 }
 
 const isLacking = (reads: readonly ChatRead[], { text, said, from, away }: SentWords): boolean => away === true || timesHad(reads, text, from) <= said;

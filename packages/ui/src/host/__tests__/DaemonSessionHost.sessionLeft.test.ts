@@ -96,7 +96,6 @@ describe('a question answered after another session came on screen', () => {
   });
 
   it.each([
-    ['stash', 'plans.isolationStash'],
     ['last_commit', 'plans.isolationFromLastCommit'],
     ['shared_root', 'plans.isolationRunWithout'],
   ] as const)('continues the run the uncommitted changes blocked, not the one on screen (%s)', async (choice, route) => {

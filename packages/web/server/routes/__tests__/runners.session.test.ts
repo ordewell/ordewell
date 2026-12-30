@@ -123,6 +123,22 @@ describe('GET and PUT /api/runners with a session', () => {
     expect(savedDefault()).toEqual(['claude-code']);
   });
 
+  // With no runner on the planner has nothing to assign (ADR-0043), so no client may switch off the last.
+  it.each([['the default', {}], ['a session', { sessionId: 'session-a' }]])('keeps the last runner of %s on, and says why', async (_of, named) => {
+    const { json, enabled } = app();
+    await pool.startPlanning('session-a', 'Add a limiter', ['claude-code'], workspace);
+    const off = (id: string) => json('PUT', `/api/runners/${id}?workspace=${encodeURIComponent(workspace)}`, { enabled: false, ...named });
+    expect((await off('codex')).status).toBe(200);
+
+    const res = await off('claude-code');
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: 'Claude Code is the only runner on, so it stays on: switch another one on first.' });
+    expect(await enabled('sessionId' in named ? '&sessionId=session-a' : '')).toEqual(['claude-code']);
+    // One already off is switched off again without a word.
+    expect((await off('codex')).status).toBe(200);
+  });
+
   it('refuses a sessionId that is not a string', async () => {
     const { json } = app();
 

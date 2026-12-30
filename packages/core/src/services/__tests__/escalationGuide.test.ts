@@ -99,7 +99,7 @@ const EVERY_KIND: Record<EscalationKind, [Task[], Setup]> = {
   'no-prompt': [[task('t1', 1, { prompt: undefined })], {}],
   'by-hand': [[task('t1', 1, { type: 'user', title: 'Rotate the API key' }), task('t2', 2, { dependencies: ['t1'] })], {}],
   'merge-all': [[task('t1', 1, { status: 'completed' })], { run: { ...CLOSED, merge, id: 'r1' } }],
-  'blocked-run': [[], { run: { blocked: { start: 1, repos: ['.'] } } }],
+  'blocked-run': [[], { run: { blocked: { start: 1, repos: ['.'], fromLastCommit: true } } }],
   planner: [[], { run: { ...CLOSED, plannerWaits: '2026-10-30T00:00:00Z' } }],
 };
 
@@ -138,7 +138,7 @@ describe('the guide on every escalation (#505)', () => {
     ['unapproved', 'run'],
     ['by-hand', null],
     ['merge-all', 'merge-all'],
-    ['blocked-run', 'stash'],
+    ['blocked-run', 'from-last-commit'],
     ['planner', null],
   ])('recommends for a %s wait: %s', (kind, option) => {
     expect(entryOf(kind).guide?.recommended.option).toBe(option);
@@ -297,6 +297,12 @@ describe('in a child plan, whose run merges into its delegated task\'s branch (A
       if (!found) continue;
       expect(JSON.stringify(found.guide)).not.toMatch(USERS);
     }
+  });
+
+  it('names only the repositories of a group that hold landed work', () => {
+    const repo = (path: string, baseBranch: string, landed: RunMergeView['landed']) => ({ ...merge.repos[0]!, path, baseBranch, landed });
+    const group = { ...merge, repos: [repo('api', 'main', merge.landed), repo('web', 'trunk', [])] };
+    expect(entryOf('merge-all', { merge: group }).guide?.why).toBe('The work of 1 task is not in your branch main yet.');
   });
 
   it('says Merge all lands the work in the delegated task\'s branch', () => {

@@ -17,7 +17,7 @@ import { openRemoteFolder, parseRemoteArgs, remoteEffects, type RemoteFolderLink
 import { cliVersion } from '../version';
 import { startCliVersionCheck } from '../versionCheck';
 import { openLink } from '../openLink';
-import { carryOutUpdate, planUpdate, updateHint, type SelfUpdateDeps, type UpdatePlan } from '../selfUpdate';
+import { carryOutUpdate, ownCommand, planUpdate, updateHint, type SelfUpdateDeps, type UpdatePlan } from '../selfUpdate';
 
 /** Past the stop's own two-second check that the port's daemon is the one it means to signal. */
 const DAEMON_STOP_GRACE_MS = 3000;
@@ -249,12 +249,13 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
       // or remote, offers nothing until it says so (ADR-0055 D21).
       delegationOffered: startedHere ? delegationOffered() : there?.delegationOffered === true,
       remoteHost: link?.host ?? '',
+      demoCommand: `${ownCommand(selfUpdate)} demo`,
       reachedAs: { platform: process.platform, user: userName(), hostname: hostname(), port },
       mouseCapture,
       taskSkills,
       versionCheckNotice,
       knownUpdate,
-      quitAsks: outlives,
+      quitAsks: link ? false : outlives ? 'keep' : 'stop',
     },
     draw: (frame) => terminal?.draw(frame),
     perform: (effect) =>
@@ -359,6 +360,7 @@ export async function handleTui(subArgs: string[], options: HandleTuiOptions = {
       used();
       app.dispatch({ type: 'key', key });
     },
+    onFocus: () => app.dispatch({ type: 'windowFocused' }),
     onResize: (rows, cols) => app.dispatch({ type: 'resize', rows, cols }),
     onRepaint: () => {
       if (terminal) app.dispatch({ type: 'resize', ...terminal.size() });

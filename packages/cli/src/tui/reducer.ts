@@ -5,7 +5,7 @@ import { activeToken, argCompletions, argContext, canonicalCommandName, composer
 import { applyKey, commit } from './editor';
 import { endRunningCompactions, hear, say, sayPrompt, wiped } from './transcript';
 import { announceMerge, askMergeHeld, blockedPicker, handoffArrived, showDiff } from './handoff';
-import { continuesTask, findTask, isTaskRunning, offeredGoal, planPaneOpen, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState, draftStarted, startExamples } from './state';
+import { continuesTask, findTask, isTaskRunning, offeredGoal, planPaneOpen, plannerInFlight, rootFrame, scriptTaskView, viewOnly, waitingApproval, waitingCheckpoint, taskUnderWay, type RunStatus, type TaskView, type TuiState, draftStarted, onStartScreen, startExamples } from './state';
 import type { Key } from './keys';
 import { askDeleteSession, handleOverlayKey } from './reducers/overlays';
 import { syncApprovals } from './reducers/approvals';
@@ -103,7 +103,7 @@ function holdPlanInView(after: TuiState): TuiState {
 
 export function reduce(state: TuiState, action: Action): Step {
   if (belongsAbove(state, action)) return onParent(state, (parent) => reduce(parent, action), action.type === 'key');
-  const routed = routeChild(state, action, heldInPlace(state, action, showHeldGoal(nextTip(state, namePlanEdited(state, reduceAction(state, action))))));
+  const routed = routeChild(state, action, heldInPlace(state, action, showHeldGoal(rememberMerge(nextTip(state, namePlanEdited(state, reduceAction(state, action)))))));
   return oweSubplannerNote(state, forgetTree(state, nameRunnerSession(namePlannerSession(holdStopQuestion(state, routed)))));
 }
 
@@ -146,6 +146,13 @@ function heldInPlace(state: TuiState, action: Action, result: Step): Step {
 function nextTip(before: TuiState, result: Step): Step {
   if (before.editor.text === '' || result.state.editor.text !== '') return result;
   return { ...result, state: { ...result.state, composerTipSeq: result.state.composerTipSeq + 1 } };
+}
+
+/** Tips wait for a first merged run, and the last session is let go of once a new one starts. */
+function rememberMerge(result: Step): Step {
+  const { state } = result;
+  if (state.mergedBefore || !(state.run.whatNext || state.lastGoal?.merge === 'merged')) return result;
+  return { ...result, state: { ...state, mergedBefore: true } };
 }
 
 /** An answer held back while the user typed shows once the composer holds nothing of theirs. */
@@ -407,7 +414,7 @@ function reduceAction(state: TuiState, action: Action): Step {
     case 'isolationBlocked': {
       if (stale(state, action.sessionId)) return step(state);
       if (state.child) return step(reportError(state, action.message));
-      return step(blockedPicker(state, action.message, action.repos, action.fromLastCommit));
+      return step(blockedPicker(state, action.message, action.fromLastCommit));
     }
 
     case 'handoffDiff': {
@@ -619,6 +626,7 @@ function reduceAction(state: TuiState, action: Action): Step {
         ...state,
         runners: shown ? action.runners : withPickedRunners(action.runners, state.pickedRunners),
         runnersKnown: true,
+        daemonPlatform: action.platform ?? state.daemonPlatform,
         // The runner list names the default's model: not a session's, nor a held pick's (ADR-0085).
         orchestratorModel: state.sessionId || state.pickedPlanner ? state.orchestratorModel : action.orchestratorModel ?? state.orchestratorModel,
       // `/accounts` marks each one by these rows, so it is redrawn too.
@@ -646,6 +654,10 @@ function reduceAction(state: TuiState, action: Action): Step {
           isolationPreview: { status: 'failed', repos: [], shared: [], error: action.message },
           isolationPreviewRead: action.read,
         });
+
+    // Committed, switched or edited in another window: the welcome names the checkout of now.
+    case 'windowFocused':
+      return step(state, onStartScreen(state) ? [{ type: 'loadIsolationPreview', quiet: true }] : []);
 
     case 'lastGoalLoaded':
       return step(draftStarted(state) ? { ...state, lastGoalHeld: action.last } : { ...state, lastGoal: action.last, lastGoalHeld: undefined });
@@ -991,6 +1003,18 @@ function quitChecked(state: TuiState, live: boolean): Step {
   if (!live) return exit({ ...state, keepRunOnExit: false });
   // A request that arrived while the daemon was asked waits on an answer: its card stays.
   if (state.overlay?.kind === 'approval') return step(state);
+  if (state.quitAsks === 'stop') {
+    return step({
+      ...state,
+      overlay: {
+        kind: 'confirm',
+        title: 'Quit during a run',
+        message: 'Quitting stops the run. Open this plan again and /resume-run picks up what was cut off.',
+        action: { kind: 'quit', keepRun: false },
+        choice: { index: 0, options: [{ label: 'Stay', confirms: false }, { label: 'Stop the run', confirms: true }] },
+      },
+    });
+  }
   return step({
     ...state,
     overlay: {

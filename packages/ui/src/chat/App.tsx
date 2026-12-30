@@ -1,11 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo, useReducer, useRef, useContext } from 'react';
 import EmptyState, { type SignedOutPlannerRow } from './components/EmptyState';
 import ErrorSignIn, { ErrorSignInContext, type ErrorSignInActions } from './components/ErrorSignIn';
-import GetStarted, { type RedetectState } from './components/GetStarted';
+import GetStarted from './components/GetStarted';
 import { useLookForAgents } from '../design/agentReady';
 import { PLANNER_HINT, RUNNERS_HINT } from '../design/runSettings';
 import { SubplannerNote, useSubplannerNote } from '../design/SubplannerNote';
-import { orNames } from './runnerNames';
 import ChatInput from './components/ChatInput';
 import ElapsedTime from './components/ElapsedTime';
 import PlannerResendBar from './components/PlannerResendBar';
@@ -21,6 +20,7 @@ import { OpenNeedsYouContext } from './planFilter';
 import PlanCardGroup from './components/PlanCardGroup';
 import DecisionRecordPanel from './components/DecisionRecordPanel';
 import PlanApprovalCard from './components/PlanApprovalCard';
+import { OvertakenContext, overtakenByMerge } from './overtaken';
 import { SpeakerLabelsContext } from './speakerLabels';
 import { RemoveAttachmentsContext } from './removeAttachments';
 import { SentFilesContext, useHostFiles } from './sentFiles';
@@ -29,11 +29,12 @@ import PendingMessages, { type PendingMessage } from './components/PendingMessag
 import { PlanRevisionContext } from './planRevision';
 import HandoffCard from './components/HandoffCard';
 import { RowAnswersContext, type RowAnswers } from './components/RowAnswer';
+import { BoxWords, BoxWordsContext } from './boxWords';
 import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, MessageBlock, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask } from '@ordewell/core';
-import { accountLimitsOf, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, isAccountRunnerId, needsYou, noModelListMessage, NO_PLANNER_MODEL, keyTipContext, orderByChoice, planList, planProgressCount, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, perTokenRunners, subplannerNoteAbout, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type ComposerTipContext, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { accountLimitsOf, answersPlanner, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, isAccountRunnerId, needsYou, noModelListMessage, NO_PLANNER_MODEL, orderByChoice, planDrafted, planList, planProgressCount, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, perTokenRunners, subplannerNoteAbout, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import { plannerModelsOf, READY_CHOICE, runnerChoicesOf, taskRunnerOptionsOf } from './plannerView';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
@@ -148,7 +149,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
   const [childChoice, setChildChoice] = useState<string | null>(null);
   const [childNotice, setChildNotice] = useState<ChildNotice>(NO_CHILD_NOTICE);
   const childComposer = useChildDrafts(bridge, setChildNotice);
-  const childAnswers = useChildAnswers(bridge, setChildNotice);
+  const [boxWords] = useState(() => new BoxWords());
+  useEffect(() => bridge.subscribe(boxWords.receive), [bridge, boxWords]);
   // A childView on its way when the person left, of any child, is one the host
   // has since closed, so none is drawn until they open one again.
   const childLeft = useRef(false);
@@ -181,10 +183,14 @@ export default function App({ layout = 'chat', selection, readBack }: {
   const {
     conversation, plan, isExecuting, isResearchActive, error, models, modelsByRunner,
     runnerList, enabledRunnerIds, pendingRunners, pendingPlanner, modelAllowlist, held, queue, planRevision, unsent, modesByRunner, runnerNotice, modelConfig,
-    modelOptions, configuredProviders, providersKnown, planner, plannerKnown, plannerDetecting, runnersKnown, hostPlatform, detectionError, isReady, modelDiscoveryErrors, modelDiscoveryStale,
+    modelOptions, configuredProviders, planner, plannerKnown, plannerDetecting, runnersKnown, hostPlatform, detectionError, isReady, modelDiscoveryErrors, modelDiscoveryStale,
     runnerDiscoveryErrors, plannerDiscoveryErrors, modelDiscovery,
     skills, taskSkills, checkpoint, taskOutput, run, activity, starting, dockExpanded, dockHeight, settingsRequest, accountLimits, plannerTurnStartedAt,
   } = host;
+  /** The questions the plan's rows have a form for. */
+  const offeredHere = useMemo(() => offeredQuestions(plan, run.tasks), [plan, run.tasks]);
+  // Only the plan's rows have forms on such a surface, and its chat is drawn beside them.
+  const childAnswers = useChildAnswers(bridge, setChildNotice, undefined, layout === 'plan' ? touch?.answers : undefined, plan && !touch?.behind ? offeredHere : undefined);
   const setPlan = useCallback((v: Updatable<HostState['plan']>) => dispatch({ type: 'patchPlan', plan: v }), []);
   const setError = useCallback((v: string) => dispatch({ type: 'patchError', error: v }), []);
   const setIsReady = useCallback((v: boolean) => dispatch({ type: 'patchReady', ready: v }), []);
@@ -209,14 +215,9 @@ export default function App({ layout = 'chat', selection, readBack }: {
   // plans on its own subscription, so key-less is a working setup, not a
   // first-run wall.
   const canPlan = configuredProviders.length > 0 || planner.backends.some((b) => b.usable);
-  // The /key-set tip says a key runs tasks on the built-in runner, so it is
-  // noise to someone with a provider runner, and news to someone whose only
-  // key serves the planner alone (Perplexity's). The terminal UI's rule too.
-  const { providerKeySet } = keyTipContext(
-    { ids: configuredProviders, known: providersKnown },
-    { ids: runnerList.map((r) => r.id), known: runnersKnown },
-  );
-  const tipContext = useMemo<ComposerTipContext>(() => (providerKeySet === undefined ? {} : { providerKeySet }), [providerKeySet]);
+  // Tips wait for a first merged run, which this folder's last session or the one on screen can show.
+  const mergedBefore = useRef(false);
+  if (host.lastGoal?.merge === 'merged' || run.whatNext) mergedBefore.current = true;
   const hasContent = blocks.length > 0 || isResearchActive || isExecuting || !!error;
   /** The first screen is on show, with every signed-out agent's own row. */
   const emptyStateShown = !hasContent && isReady && canPlan;
@@ -401,12 +402,14 @@ export default function App({ layout = 'chat', selection, readBack }: {
   useEffect(() => {
     setupChosen.current = false;
   }, [epoch]);
-  // Until the person chooses, the setup opens only where the window has room for it and the empty conversation's heading.
+  // Until the person chooses, the setup opens only where the window has room for it and the empty conversation's heading,
+  // and once something can plan: before that it has nothing to set, and would push the two ways to start out of sight.
+  const nothingCanPlan = plannerKnown && !canPlan;
   useEffect(() => {
     if (setupChosen.current) return;
     setSetupInstant(true);
-    setSetupCollapsed(shortWindow);
-  }, [epoch, shortWindow]);
+    setSetupCollapsed(shortWindow || nothingCanPlan);
+  }, [epoch, shortWindow, nothingCanPlan]);
   useEffect(() => {
     if (layout !== 'conversation' || !conversing || setupChosen.current) return;
     setupChosen.current = true;
@@ -585,18 +588,6 @@ export default function App({ layout = 'chat', selection, readBack }: {
   const handleModelsRefresh = useCallback(() => {
     bridge.post({ type: 'refreshModels', rediscover: true });
   }, []);
-
-  // The host's refresh re-probes every agent and re-reads the login shell's
-  // PATH, so an agent installed while the window was open is found; the next
-  // planner list or failure is its answer.
-  const [redetect, setRedetect] = useState<RedetectState>('idle');
-  const handleDetectAgain = useCallback(() => {
-    setRedetect('running');
-    bridge.post({ type: 'refreshModels', rediscover: true });
-  }, []);
-  useEffect(() => {
-    setRedetect((current) => (current === 'running' ? 'none-found' : current));
-  }, [planner, detectionError]);
 
   // No planner was ready: its way out (an install, a sign-in) happens outside
   // the window, so trying again means looking again, not only closing the box.
@@ -887,9 +878,6 @@ export default function App({ layout = 'chat', selection, readBack }: {
     return () => clearTimeout(timer);
   }, [stopArmed, plannerBusy]);
 
-  /** The questions the plan's rows have a form for. */
-  const offeredHere = useMemo(() => offeredQuestions(plan, run.tasks), [plan, run.tasks]);
-
   // Kept with the children's answers, not in the row: a refusal can come when
   // the row has moved on, or its question has.
   const rootAnswersFor = (taskId: string) => childAnswers.of({ sessionId: ROOT_ANSWERS, title: findTask(run.tasks, taskId)?.title ?? '' });
@@ -943,19 +931,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
   };
 
   // With no plan yet, the last word the planner had is what a reply answers.
-  // The tip has taken the placeholder, so this cue sits under the input instead
-  // of replacing it (#137).
-  const replyCue = (): string | undefined => {
-    if (getPlaceholder() !== undefined) return undefined;
-    if (plan && plan.tasks.length > 0) return undefined;
-    // The usage line always sits last (core keeps it there), so look for the
-    // last thing said rather than the last block. A later user message answers
-    // the planner, and streaming text is not a settled reply yet.
-    const last = [...blocks].reverse().find((b) => b.type === 'message');
-    return last?.type === 'message' && last.role === 'planner' && !last.streaming
-      ? 'Reply to the planner'
-      : undefined;
-  };
+  const plannerWaits = !(plan && plan.tasks.length > 0) && answersPlanner(blocks);
 
   const plannerModels = useMemo(
     () => plannerModelsOf({ planner, modelsByRunner, modelOptions, modelConfig }),
@@ -995,6 +971,9 @@ export default function App({ layout = 'chat', selection, readBack }: {
   // declined or failed settles on the planner it reports, and a planner state
   // sent for an earlier pick or an unrelated detection leaves a later pick lit.
   const activePlanner = pendingPlanner?.provider ?? planner.provider;
+  /** Who plans, in the words the first screen has for it; nothing until the host has said. */
+  const plannerName = planner.backends.find((b) => b.id === activePlanner)?.label;
+  const plannerLine = plannerName && [plannerName, plannerModels.current?.modelLabel ?? (planner.runner ? AGENT_DEFAULT_MODEL : NO_PLANNER_MODEL.toLowerCase())].join(' · ');
   /** The backend behind that choice, whose own auth verdict the Settings row carries. */
   const activeBackend = planner.backends.find((b) => b.id === activePlanner);
   /**
@@ -1022,11 +1001,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
   );
 
   // The coding agents the host lists as planners are listed whether or not they
-  // are installed, which `runnerList` (installed runners only) cannot say. That
-  // full list is kept only to name what to install; the pills offer the usable
-  // subset alone, so an unavailable agent is left off rather than struck through
-  // (ADR-0009).
-  const agentNames = planner.backends.filter((b) => b.kind === 'harness').map((b) => b.label);
+  // are installed. The pills offer the usable subset alone, so an unavailable
+  // agent is left off rather than struck through (ADR-0009).
   const offeredBackends = planner.backends.filter((b) => b.usable);
 
   /** What each installed coding agent's own status probe said, keyed by runner id. */
@@ -1223,6 +1199,8 @@ export default function App({ layout = 'chat', selection, readBack }: {
 
   const counts = useMemo(() => ({ ...planProgressCount(liveTasks), running: listed?.running ?? 0 }), [liveTasks, listed]);
 
+  const overtaken = useMemo(() => overtakenByMerge(blocks, plan?.mergedRun), [blocks, plan?.mergedRun]);
+
   /** The one usage block, drawn pinned below the conversation rather than scrolling in it. */
   const usageBlock = useMemo(() => blocks.find((b) => b.type === 'usage'), [blocks]);
 
@@ -1242,6 +1220,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
           {runnerNotice.line}: <a href={runnerNotice.docs}>how to fix it</a>
         </div>
       )}
+      <BoxWordsContext.Provider value={boxWords}>
       <RowAnswersContext.Provider value={rowAnswers}>
       <OpenNeedsYouContext.Provider value={hostOpensNeedsYou ?? (layout === 'chat' && inboxView.enabled ? openInbox : null)}>
       <PlanCardGroup
@@ -1300,6 +1279,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
       />
       </OpenNeedsYouContext.Provider>
       </RowAnswersContext.Provider>
+      </BoxWordsContext.Provider>
       {run.handoff && !isExecuting && !run.runMerge?.waitingAtGate && (
         <HandoffCard
           repos={run.handoff.repos}
@@ -1442,7 +1422,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
         {childChoiceList}
         {plan && plan.tasks.length > 0
           ? renderPlanBody()
-          : <p className="plan-list-empty">{plannerBusy ? 'The planner is drafting the plan.' : 'No plan yet. Describe a goal to the planner.'}</p>}
+          : <p className="plan-list-empty">{plannerBusy ? 'The planner is drafting the plan.' : 'No plan yet.'}</p>}
       </div>
       </OpenPatchContext.Provider>
       </DelegationOfferedContext.Provider>
@@ -1535,6 +1515,9 @@ export default function App({ layout = 'chat', selection, readBack }: {
           <div className="setup-block-hint">
             {PLANNER_HINT}
           </div>
+          {planner.unusedPlanningKey && planner.runner && (
+            <div className="setup-block-hint">{describeUnusedPlanningKey(planner.provider, planner.unusedPlanningKey, CHAT_PICK_PLANNER)}</div>
+          )}
           {offeredBackends.length > 0 ? (
             <>
               <div className="planner-backends">
@@ -1616,7 +1599,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
           ) : (
             <span className="setup-block-empty">
               {plannerKnown
-                ? <>No planner available — install {orNames(agentNames, 'a coding agent')}, or add a key with <code>/key-set</code>.</>
+                ? <>No planner available — install a coding agent, or add a key with <code>/key-set</code>.</>
                 : <Detecting error={detectionError} onRetry={handleModelsRefresh} />}
             </span>
           )}
@@ -1680,7 +1663,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
             )}
             {runnerList.length === 0 && runnersKnown && (
               <span className="setup-block-empty">
-                No coding agent detected: install {orNames(agentNames, 'a coding agent')}, then run <code>/refresh</code>.
+                No coding agent detected: install one, then run <code>/refresh</code>.
                 {' '}Or add an API key with <code>/key-set</code> to run tasks on the built-in runner.
               </span>
             )}
@@ -1742,37 +1725,37 @@ export default function App({ layout = 'chat', selection, readBack }: {
 
         {!touch && !hasContent && isReady && !canPlan && plannerKnown && (
           <GetStarted
-            runnerNames={agentNames}
             hostPlatform={hostPlatform}
             onConfigure={handleConfigureApiKey}
-            onDetectAgain={handleDetectAgain}
-            redetect={redetect}
             onOpenLink={handleOpenLink}
-            runSettings={host.runSettings}
-            isolationPreview={host.isolationPreview}
           />
         )}
 
         {emptyStateShown && !touch && (
           <EmptyState
+            typing={!composerEmpty}
             last={{ goal: host.lastGoal, onOpen: handleOpenSession }}
             onLoadSession={handleLoadSession}
-            runSettings={host.runSettings}
-            signedOut={signedOutPlanners}
+            planner={noAgentReady ? undefined : plannerLine}
+            autorun={host.runSettings?.run.autorun}
+            autonomous={host.runSettings?.autonomous}
+            signedOut={noAgentReady ? signedOutPlanners : signedOutPlanners.filter((row) => row.runner === planner.runner)}
             signInFirst={noAgentReady}
-            examples={noAgentReady ? undefined : { goals: exampleGoalsFor(host.isolationPreview), onChoose: chooseGoal, hidden: !composerEmpty }}
+            examples={noAgentReady ? undefined : { goals: exampleGoalsFor(host.isolationPreview), onChoose: chooseGoal }}
+            supervisorLevel={host.runSettings?.run.supervisorLevel}
             isolationPreview={host.isolationPreview}
-            plannerNote={planner.unusedPlanningKey && planner.runner ? describeUnusedPlanningKey(planner.provider, planner.unusedPlanningKey, CHAT_PICK_PLANNER) : undefined}
           />
         )}
 
         <ReadBackSign back={readBackSign} of="messages" />
-        <ConversationBlocks
-          key={host.conversationEpoch}
-          blocks={drawnBlocks}
-          onShowPlan={handleShowPlan}
-          onResolveApproval={handleResolveApproval}
-        />
+        <OvertakenContext.Provider value={overtaken}>
+          <ConversationBlocks
+            key={host.conversationEpoch}
+            blocks={drawnBlocks}
+            onShowPlan={handleShowPlan}
+            onResolveApproval={handleResolveApproval}
+          />
+        </OvertakenContext.Provider>
 
         {/* After the message it belongs to, which is what the user reads first. */}
         {error && (
@@ -1851,10 +1834,10 @@ export default function App({ layout = 'chat', selection, readBack }: {
         onStop={stopTurn}
         onEscape={handleEscape}
         disabled={false}
-        placeholder={getPlaceholder()}
-        hint={replyCue()}
+        // Until something can plan, the tips name commands that lead nowhere yet, or repeat the first screen's second button.
+        placeholder={getPlaceholder() ?? (nothingCanPlan && !touch ? 'Message' : undefined)}
         nextGoal={plannerBusy || isExecuting || isStarting || held.length + queue.length > 0 ? undefined : run.nextGoal}
-        tipContext={tipContext}
+        moment={{ merged: mergedBefore.current, waiting: plannerWaits, planned: planDrafted(liveTasks) && (run.tasks.length === 0 || planDrafted(run.tasks)), whatNext: run.whatNext === true }}
         isTurnRunning={plannerBusy}
         unsent={unsent}
         chosen={chosenGoal}

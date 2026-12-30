@@ -1,7 +1,7 @@
 import type { Attachment, ChildPlanEntry, CommandOutcome, ExecutionCommand, RunnerCommand, RunnerId, SurfacePlan, Task, TaskLogEvent, TreeOverview } from '@ordewell/core';
 // The browser-safe entry: the desktop renderer runs this too.
 import { CHILD_PLAN_ENDED, CHILD_PLAN_NOT_OPEN, checkpointCommand, checkpointNotWaiting, loopRemovalRefusal, newTaskFields, planEditChain, walkPlan } from '@ordewell/core/plan-utils';
-import type { ChildCheckpointAnswer, HostToWebview, SettingsChange, TaskEdit, WebviewToHost } from '../shared/protocol';
+import type { ChildCheckpointAnswer, HostToWebview, SettingsChange, TaskEdit, UnsentWords, WebviewToHost } from '../shared/protocol';
 import type { ChatSessionHost } from './ChatSessionHost';
 import type { ConversationViewHost } from './ConversationViewHost';
 import { agreedToEnd, livePlanOf, livePlansUnder } from './childStops';
@@ -184,9 +184,16 @@ export class WebviewHandler {
    * The verdict goes to the inbox alone: the entry it names has usually left
    * the list by the time a refusal arrives. A Merge all that the user's
    * checkout held says what held it, so a surface that can clear that offers to.
+   * A Merge all that carried no question of its own is asked as every other is.
    */
   async answerEscalation({ requestId, id, option, note, confirmed }: EscalationAnswerMessage): Promise<void> {
     const { port } = this;
+    if (option === 'merge-all' && !confirmed) {
+      await this.isolationAction({ type: 'isolationAction', action: 'merge' });
+      // Merged, refused or left alone, it was said where it was asked: the card has nothing to add.
+      port.post({ type: 'escalationAnswered', requestId, id, ok: true });
+      return;
+    }
     const outcome = await settled(() => port.session.answerEscalation(id, option, note, confirmed));
     if (outcome.ok) {
       port.post({ type: 'escalationAnswered', requestId, id, ok: true });
@@ -205,7 +212,11 @@ export class WebviewHandler {
   /** Talking to a task from its card: a task not running, or a message already read, is the seam's refusal to word. */
   async taskMessage(message: TaskComposerAction & { taskId: string }): Promise<void> {
     const { session } = this.port;
-    this.said(await settled(() => session.execute(taskMessageCommand(message.taskId, message))));
+    const outcome = await settled(() => session.execute(taskMessageCommand(message.taskId, message)));
+    this.said(outcome);
+    if (!outcome.ok && (message.type === 'sendTaskMessage' || message.type === 'sendTaskMessageNow')) {
+      this.wordsBack(session, { box: 'message', taskId: message.taskId, text: message.text });
+    }
   }
 
   async invokeTaskCommand({ taskId, name, args }: Message<'invokeTaskCommand'>): Promise<void> {
@@ -214,6 +225,7 @@ export class WebviewHandler {
       await session.invokeTaskCommand(taskId, name, args);
     } catch (error) {
       this.surface.refuse(error);
+      this.wordsBack(session, { box: 'message', taskId, text: `/${name} ${args}`.trim() });
     }
   }
 
@@ -227,7 +239,8 @@ export class WebviewHandler {
   async editTask({ taskId, edit, revision }: Message<'editTask'>): Promise<void> {
     const { session } = this.port;
     if (edit.kind === 'runner') this.port.runnerPicked?.(edit.runner);
-    await this.planEdit(revision, (base) => session.cardEdit(taskId, edit, base));
+    const landed = await this.planEdit(revision, (base) => session.cardEdit(taskId, edit, base));
+    if (!landed && edit.kind === 'prompt') this.wordsBack(session, { box: 'prompt', taskId, text: edit.prompt });
   }
 
   /** Only what the form fills in is read across: the id, the status and any assignment left blank are the session's to derive. */
@@ -236,7 +249,8 @@ export class WebviewHandler {
     const fields = newTaskFields(draft.title, draft.prompt);
     if (!fields) return;
     const { dependencies, assignedRunner, assignedModel, taskMode } = draft;
-    await this.planEdit(revision, (base) => session.addTask({ ...fields, dependencies, assignedRunner, assignedModel, taskMode }, base));
+    const landed = await this.planEdit(revision, (base) => session.addTask({ ...fields, dependencies, assignedRunner, assignedModel, taskMode }, base));
+    if (!landed) this.wordsBack(session, { box: 'newTask', draft });
   }
 
   /** The question names what depends on the task. A loop's check is refused without one: asking would promise a removal the session will not make (ADR-0045 L8). */
@@ -253,11 +267,14 @@ export class WebviewHandler {
     await this.planEdit(revision, (base) => session.removeTask(taskId, base));
   }
 
-  private async planEdit(revision: string | undefined, send: (base: string | undefined) => Promise<LandedEdit>): Promise<void> {
+  /** Whether it landed. A refusal is said here. */
+  private async planEdit(revision: string | undefined, send: (base: string | undefined) => Promise<LandedEdit>): Promise<boolean> {
     try {
       await this.edits(revision, send);
+      return true;
     } catch (error) {
       this.surface.refuse(error);
+      return false;
     } finally {
       this.port.planMoved();
     }
@@ -477,6 +494,11 @@ export class WebviewHandler {
 
   private said(outcome: Settled): void {
     if (!outcome.ok) this.surface.refuse(new Error(outcome.message));
+  }
+
+  /** Task ids repeat across sessions, so words go back only while the one they were typed in is shown. */
+  private wordsBack(session: WebviewSession, words: UnsentWords): void {
+    if (this.shown(session)) this.port.post({ type: 'wordsBack', ...words });
   }
 
   private shown(session: WebviewSession): boolean {

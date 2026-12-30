@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import type { IsolationRun } from '../interfaces/IWorktreeIsolation';
 import type { LegacyPlanState, PlanState, ResearchLogEntry } from '../models/Task';
 import { dropInvalidPlannerSession, dropRetiredPlanFields, failInterruptedTasks, migratePlanState, migrateLoadedTasks, releaseMadeManual, settleOwedRepairs } from '../models/Task';
 import { migratePlanStateIsolation } from '../services/isolationRecord';
@@ -308,7 +309,7 @@ export function listSessions(baseDir?: string, logger: ILogger = defaultLogger):
       }
       const session = parsed as SessionData;
       if (!isSessionMeta(session.meta)) return moveAside(sessionsDir, f, 'is not a session: no usable id and creation time', logger);
-      return session.meta;
+      return holdsUnmerged(session) ? { ...session.meta, unmerged: true as const } : session.meta;
     })
     .filter((m): m is SessionMeta => m !== null)
     .reduce(newestPerId, new Map<string, SessionMeta>());
@@ -317,6 +318,14 @@ export function listSessions(baseDir?: string, logger: ILogger = defaultLogger):
     .map((meta) => (Object.hasOwn(opened, meta.id) ? { ...meta, lastOpenedAt: opened[meta.id] } : meta))
     .map((meta) => withTrimmedAt(meta, baseDir))
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+/** Whether the session's own run landed work that is not in the user's branch, read from its record alone: a list asks no git. */
+function holdsUnmerged({ meta, plan }: SessionData): boolean {
+  const run = runOf(plan) as Partial<IsolationRun> | undefined;
+  // Another session's run is that one's, and a child plan's its root's (ADR-0055 D11).
+  if (!run || run.session !== meta.id || run.stateRoot !== undefined) return false;
+  return Object.values(run.tasks ?? {}).some((record) => record.status === 'merged' && !record.inHead && Object.values(record.repos ?? {}).some((repo) => repo.changed === true));
 }
 
 function withTrimmedAt(meta: SessionMeta, baseDir: string | undefined): SessionMeta {
@@ -397,6 +406,36 @@ export function savedCopies(sessionId: string, baseDir?: string): SessionData[] 
   if (damaged) throw new Error(`a damaged copy of the session was moved aside to ${damaged}`);
   const raise: ILogger = { warn: (_scope, message, err) => { throw new Error(message, { cause: err }); } };
   return sessionFiles(sessionsDir, sessionId, raise).map(({ session }) => session);
+}
+
+/**
+ * Every file of the folder a load could read `sessionId` from, or a save of it
+ * could write over: each that holds the id, whatever its name, and each named
+ * for it that will not parse. `own` as {@link savedOnThisMachine} has it.
+ */
+export function filesOfSession(sessionId: string, baseDir?: string): { file: string; text: string; own: boolean }[] {
+  const sessionsDir = getSessionsDir(baseDir);
+  if (!fs.existsSync(sessionsDir)) return [];
+  const endings = filenameEndings(sessionId);
+  const holdsId = (name: string, text: string): boolean => {
+    try {
+      return (JSON.parse(text) as Partial<SessionData> | null)?.meta?.id === sessionId;
+    } catch {
+      return endings.some((ending) => name.toLowerCase().endsWith(ending.toLowerCase()));
+    }
+  };
+  return fs.readdirSync(sessionsDir, { withFileTypes: true }).filter((entry) => entry.name.endsWith('.json') && !entry.isDirectory()).flatMap(({ name }) => {
+    const file = path.join(sessionsDir, name);
+    let text: string;
+    try {
+      text = fs.readFileSync(file, 'utf-8');
+    } catch (err: unknown) {
+      // A link that leads nowhere holds no session. Any other failure may hide the user's own, so it is raised.
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw err;
+    }
+    return holdsId(name, text) ? [{ file, text, own: savedOnThisMachine(file, text) }] : [];
+  });
 }
 
 /** The file a session is read from, or null when none holds it. */

@@ -247,7 +247,7 @@ describe('the command seam: run_task', () => {
     env.session.loadPlan(plan([task('t1', 1), task('t2', 2)]), 'goal', testWorkspace, { persist: false });
     await env.run({ command: 'run_task', task: 't1' });
 
-    expect((await env.run({ command: 'run_task', task: 't2' })).message).toBe('1 tasks are already running, the most this session runs at once. Wait for one to finish, or stop one first.');
+    expect((await env.run({ command: 'run_task', task: 't2' })).message).toBe('1 task is already running, the most this session runs at once. Wait for one to finish, or stop one first.');
   });
 
   it('starts a script that only waits outside the checkout past the parallel limit, and one running holds no task back', async () => {
@@ -1314,7 +1314,7 @@ describe('the command seam\'s extension points', () => {
     const orchestrator: RunReads = {
       isScheduling: false, startsHeld: false, hasLiveWork: true, runHeld: false, scheduledRun: false, startsPending: false, loopCarried: false, awaitsResume: false, advancesOnItsOwn: false,
       repairWait: () => null, loopRunsOn: () => false, startWaits: () => [], revertScope: () => ({ taskIds: [] }),
-      admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, startsChildPlan: () => false, gatesMergeByThemselves: false, holdStopped: vi.fn(), startQueued: () => false, startedByRun: () => [], holdGuarded: vi.fn(),
+      admitStart: () => ({ current: () => true, release: vi.fn() }), readyFailed: vi.fn(), startAtGate: vi.fn(), parkedNow: () => false, freshStartOf: () => null, startsChildPlan: () => false, gatesMergeByThemselves: false, holdStopped: vi.fn(), startQueued: () => false, holdReason: () => null, oweContinues: vi.fn(), dropContinues: vi.fn(), slotFree: () => true, startedByRun: () => [], holdGuarded: vi.fn(), takeRunRefusal: () => null,
       ...over.orchestrator,
     };
     const controls: RunControls = {

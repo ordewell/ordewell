@@ -318,10 +318,14 @@ describe('the highlight backdrop keeps a final empty row', () => {
 
 describe('the empty composer tip (#137)', () => {
   const ALLOWLIST_TIP = 'Tip: Use /allowlist to limit which models the planner assigns per runner.';
+  const INVITATION = 'Describe what you want to build, or type / for commands';
   const placeholder = () => (screen.getByRole('textbox') as HTMLTextAreaElement).placeholder;
 
-  it('shows the /allowlist tip in an empty composer that has no state of its own to say', () => {
-    renderInput();
+  it('invites a goal until a run has been merged, and shows the /allowlist tip after', () => {
+    const { unmount } = renderInput();
+    expect(placeholder()).toBe(INVITATION);
+    unmount();
+    renderInput({ moment: { merged: true } });
     expect(placeholder()).toBe(ALLOWLIST_TIP);
   });
 
@@ -341,7 +345,7 @@ describe('the empty composer tip (#137)', () => {
   });
 
   it('also describes the input with the tip, so the placeholder is not visual-only', () => {
-    renderInput();
+    renderInput({ moment: { merged: true } });
     expect(screen.getByRole('textbox')).toHaveAccessibleDescription(ALLOWLIST_TIP);
   });
 
@@ -368,8 +372,8 @@ describe('the empty composer tip (#137)', () => {
   });
 
   it('holds still while the composer stays empty, and moves on once the text has been cleared', () => {
-    const { rerender, onSend, onStop } = renderInput();
-    rerender(<ChatInput onSend={onSend} onStop={onStop} disabled={false} />);
+    const { rerender, onSend, onStop } = renderInput({ moment: { merged: true } });
+    rerender(<ChatInput onSend={onSend} onStop={onStop} disabled={false} moment={{ merged: true }} />);
     expect(placeholder()).toBe(ALLOWLIST_TIP);
     type('x');
     type('');
@@ -377,7 +381,7 @@ describe('the empty composer tip (#137)', () => {
   });
 
   it('only names commands this chat answers: never /runners, over a whole cycle', () => {
-    renderInput();
+    renderInput({ moment: { merged: true } });
     const seen = new Set<string>([placeholder()]);
     for (let i = 0; i < 6; i++) {
       type('x');
@@ -387,33 +391,6 @@ describe('the empty composer tip (#137)', () => {
     expect(seen.size).toBe(4);
     expect([...seen].every((tip) => tip.startsWith('Tip: '))).toBe(true);
     expect([...seen].some((tip) => tip.includes('/runners'))).toBe(false);
-  });
-
-  describe('the /key-set tip, for whoever has no provider key yet', () => {
-    const KEY_TIP = 'Tip: Add an API key with /key-set to run tasks on the built-in runner.';
-    /** Every tip one cycle shows, the composer emptied between each. */
-    const cycle = (): Set<string> => {
-      const seen = new Set<string>([placeholder()]);
-      for (let i = 0; i < 9; i++) {
-        type('x');
-        type('');
-        seen.add(placeholder());
-      }
-      return seen;
-    };
-
-    it('comes round while the host says no key is set', () => {
-      renderInput({ tipContext: { providerKeySet: false } });
-      expect(cycle()).toContain(KEY_TIP);
-    });
-
-    it('never shows once a key is set, nor while the host has not said', () => {
-      const { unmount } = renderInput({ tipContext: { providerKeySet: true } });
-      expect(cycle()).not.toContain(KEY_TIP);
-      unmount();
-      renderInput({ tipContext: {} });
-      expect(cycle()).not.toContain(KEY_TIP);
-    });
   });
 });
 
@@ -450,7 +427,7 @@ describe('the composer heights itself to what it shows (#137)', () => {
     expect(field.style.height).toBe(heightFor('AI is working...'));
     // The status ends and the longer tip takes its place.
     rerender(<ChatInput onSend={onSend} onStop={onStop} disabled={false} />);
-    expect(field.style.height).toBe(heightFor('Tip: Use /allowlist to limit which models the planner assigns per runner.'));
+    expect(field.style.height).toBe(heightFor('Describe what you want to build, or type / for commands'));
   });
 
   it('re-measures when the panel narrows, although the text and placeholder did not change', () => {
@@ -465,10 +442,10 @@ describe('the composer heights itself to what it shows (#137)', () => {
     try {
       renderInput();
       const field = screen.getByRole('textbox') as HTMLTextAreaElement;
-      expect(field.style.height).toBe(heightFor('Tip: Use /allowlist to limit which models the planner assigns per runner.'));
+      expect(field.style.height).toBe(heightFor('Describe what you want to build, or type / for commands'));
       charsPerRow = 20;
       observers.at(-1)!([{ contentRect: { width: 160 } } as ResizeObserverEntry], {} as ResizeObserver);
-      expect(field.style.height).toBe(heightFor('Tip: Use /allowlist to limit which models the planner assigns per runner.'));
+      expect(field.style.height).toBe(heightFor('Describe what you want to build, or type / for commands'));
     } finally {
       vi.unstubAllGlobals();
     }

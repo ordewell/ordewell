@@ -136,7 +136,7 @@ describe('the SURFACE AND SETTINGS block', () => {
     try {
       await opened(env);
       expect(env.sent(0)).toContain('The user is on VS Code.');
-      expect(env.sent(0)).toContain('Merge the run\'s landed work: the Merge button on the run\'s handoff card (Merge all when the run spans several repositories)');
+      expect(env.sent(0)).toContain('Merge the run\'s landed work: the Merge all button on the run\'s handoff card');
     } finally {
       env.cleanup();
     }
@@ -228,7 +228,7 @@ describe('the surface the user is on', () => {
       await opened(env, 'cli');
       const next = await reply(env, 'Postgres', 'desktop');
       expect(next).toContain('The user is on the Ordewell desktop app.');
-      expect(next).toContain('Merge the run\'s landed work: Review & Merge all in the title bar');
+      expect(next).toContain('Merge the run\'s landed work: Merge all in the title bar or the Changes sidebar');
     } finally {
       env.cleanup();
     }

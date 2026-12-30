@@ -331,7 +331,7 @@ describe('a start a dirty checkout parked', () => {
       await env.run({ command: 'stop_run' });
       expect(await env.run(confirmed('t1'))).toMatchObject({ ok: true });
       isolation.availability = { active: true };
-      await env.session.continueWithStash();
+      await env.session.continueWithoutIsolation();
       expect(env.spawn.mock.calls.filter(([o]) => o.taskId === 't1')).toEqual([]);
       expect(env.status('t1')).toBe('completed');
     });

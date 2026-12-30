@@ -10,6 +10,7 @@ import { RecentCard } from './welcome/RecentCard';
 import { RunnerRow } from './welcome/RunnerRow';
 import { useLiveFacts } from './welcome/useLiveFacts';
 import { WelcomeFooter } from './welcome/WelcomeFooter';
+import { WelcomeUpdates } from './welcome/WelcomeUpdates';
 
 type Recents =
   | { kind: 'loading' }
@@ -57,7 +58,7 @@ function SkeletonCard(): JSX.Element {
  * footer. Everything it learns from the daemon goes through the bridge's
  * named routes; main holds the token (ADR-0063 H4).
  */
-export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.Element {
+export function Welcome({ status, checkUpdates = false }: { status: DaemonStatus | undefined; checkUpdates?: boolean }): JSX.Element {
   const [info, setInfo] = useState<AppInfo>();
   const [recents, setRecents] = useState<Recents>({ kind: 'loading' });
   const [showAll, setShowAll] = useState(false);
@@ -174,6 +175,7 @@ export function Welcome({ status }: { status: DaemonStatus | undefined }): JSX.E
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
+      <WelcomeUpdates asked={checkUpdates} />
       <main className="welcome-body">
         <div className="welcome-content">
           <header className="welcome-hero">

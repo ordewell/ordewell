@@ -481,12 +481,23 @@ and completion evidence.
   attempt), and a session cannot cross runners
   ([ADR-0041](../routing/0041-a-tasks-model-follows-the-runners-own-switch.md)). Dependents
   are left alone, as with retry, and unfinished dependencies or a merge gate
-  refuse it as they refuse a retry. If the runner
-  refuses the resume, the attempt fails; no fresh session is started in its
-  place. An agent that offers no way back into a session (an ACP agent with
-  neither `session/resume` nor `session/load`) is known only once it has
-  started: the continue fails saying the runner cannot resume a saved session
-  and that Retry starts the task afresh, and the saved session is dropped. In an isolated run the task workspace is recreated at the same path
+  refuse it as they refuse a retry. A runner that cannot take the session up
+  (it no longer has it, it keeps it for another folder, or, as an ACP agent
+  with neither `session/resume` nor `session/load`, it offers no way back into
+  one) has run nothing, so the same attempt goes on as a fresh start: a new
+  session given the task's own prompt, what the continue asked, and the files
+  the last attempt left, as a carry-over is told of them. The user is told in
+  one line. The refused session stays on the task until a new one takes its
+  place, and a continue or a carry-over that never got its runner going keeps
+  its worktree: if that start fails too, the next continue brings the task back
+  with its files. A usage limit that refused the resume is a pause, and keeps
+  it. OpenCode (1.x from 1.15, and 2.x), Kimi
+  Code and Antigravity CLI tie a session to its folder without saying so: they
+  answer for one of another folder, then work in that one, or refuse the prompt
+  once it is gone, so the session's folder is compared before any prompt. An
+  agent that lists its sessions in pages is read to the page that names it. Gemini
+  CLI, Qwen Code, Grok Build and DeepSeek Harness refuse such a resume
+  themselves; the others take a session up in any folder. In an isolated run the task workspace is recreated at the same path
   from the current integration tips, then the previous attempt's unlanded work
   is merged into it. Before removing the kept worktrees, Ordewell commits
   uncommitted edits, including new files and deletions, to rescue commits and
@@ -588,7 +599,17 @@ and completion evidence.
   automatic or asked for, that hits the limit again within five minutes waits
   for a manual retry, and says so. At Act no limit waits for a person: one with
   no readable reset, or hit again at once, gets the next step of E1's retry
-  delay as its resume time and is tried again for as long as it takes. Loading a saved session clears its scheduled
+  delay as its resume time and is tried again for as long as it takes. Nobody has
+  to pay for a machine that waits, either: a run says which limits it stands
+  still on (`RunView.limited`: nothing of it is at work, no turn or landing is
+  owed, and nothing can start, in its subplanners' runs neither), with the
+  latest reset, or none where one of them stated none. The delay at Act is no
+  reset, so it is not said as one. `ordewell run --stop-on-limit` acts on it: it
+  cancels the planner's resend and stops the run as the user's own Stop does, so
+  a paused task keeps its worktree and its session for *Resume run*. It asks the
+  daemon once more before that Stop, and stops nothing where every task has ended and
+  only the closing turn waits. Only the
+  user's flag stops a run for a limit; nothing else does. Loading a saved session clears its scheduled
   resume times, whether still ahead or already passed, and leaves the tasks paused for the user to resume
   explicitly. The hold lives with the run, not the plan: opening an old session
   never starts a task or spends tokens. Cancelling
@@ -944,3 +965,6 @@ transport is retained for take-over.
 - 2026-12-28: W1: a script with a limit over four hours is quiet once half of it has passed in silence, a call that states a longer time limit than an hour is flagged only past it, Claude Code says when its model waits for background work (`background_wait`), and which flags wake the supervisor at once is ADR-0057 R4's.
 - 2026-12-28: U1: each runner declares the messages it stops with at a limit, what each means and where it was read; a reply that ends with the runner's own limit notice fails its turn.
 - 2026-12-29: U1: OpenCode 2.x's own limit error types are read, with the wait it sends, so a used-up free allowance resumes by itself.
+- 2026-12-29: U1: a run says when it stands still on usage limits alone and until when, and `ordewell run --stop-on-limit` stops it there. Seen in a trial on a build server: a rented machine idled until the reset.
+- 2026-12-29: K1: a continue whose runner cannot take the session up starts the task afresh by itself, with its files and what was asked, instead of failing. Seen on Windows with OpenCode: a run reopened before a task had written anything got a new folder, the prompt was refused with a 404, and the task waited for input nobody could give.
+- 2026-12-30: K1: a continue whose runner could not start keeps its session and its worktree, as does the fresh start in a refused session's place. Seen in review: a second failure, a usage limit or a crash there left the task with no session and its files only on a preserved branch.

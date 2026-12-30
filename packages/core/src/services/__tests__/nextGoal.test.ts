@@ -3,7 +3,7 @@ import { createTask, type ConversationMessage, type Task } from '../../models/Ta
 import type { HandoffFinding } from '../../models/Handoff';
 import type { SubtreeReport } from '../../models/Handoff';
 import { skillTokens } from '../../conversation/skillTokens';
-import { nextGoal } from '../nextGoal';
+import { asksWhatNext, nextGoal } from '../nextGoal';
 
 /** Which finding a merged run offers to go on with, read from the saved plan and its transcript alone. */
 
@@ -117,6 +117,19 @@ describe('when it is offered', () => {
     expect(nextGoal(left, history)).toBeUndefined();
     const next = ran('b', 2, [22, 30], [['minor', 'The Windows installer was not tested']]);
     expect(nextGoal([...left, next], history)).toBe('Take care of #2/F1: “The Windows installer was not tested”');
+  });
+});
+
+describe('when the composer asks what is next', () => {
+  it('after a merge that left nothing open, until the person writes something', () => {
+    const clean = [ran('a', 1, [0, 10])];
+    expect(asksWhatNext(clean, [])).toBe(false);
+    expect(asksWhatNext(clean, [merged(20)])).toBe(true);
+    expect(asksWhatNext(clean, [merged(20), wrote(21)])).toBe(false);
+  });
+
+  it('not while a task of the plan is still to run', () => {
+    expect(asksWhatNext([ran('a', 1, [0, 10]), createTask({ id: 'b', order: 2, title: 'b', prompt: 'b' })], [merged(20)])).toBe(false);
   });
 });
 

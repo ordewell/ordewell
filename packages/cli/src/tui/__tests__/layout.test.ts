@@ -80,31 +80,29 @@ describe('chat pane — no dead notches', () => {
 
   it('counts the welcome as part of what scrolls, before a plan replaces it', () => {
     const top = repeat(chatState(40), 'pageup', 40);
-    expect(plain(top)).toContain('Describe a goal to start planning.');
+    expect(plain(top)).toContain('What would you like to build?');
   });
 });
 
-describe('welcome — plan approval', () => {
+describe('welcome — autorun', () => {
   const welcome = (autorun: boolean, over: Partial<TuiState> = {}): TuiState => {
     const base = chatState(0, { rows: 40, cols: 100, ...over });
     return { ...base, runSettingsKnown: true, runSettings: { ...base.runSettings, autorun } };
   };
 
-  it('says nothing runs until the plan is approved while autorun is off', () => {
-    const text = plain(welcome(false));
-    expect(text).toContain('Nothing runs until you run the plan.');
-    expect(text).not.toContain('Autorun is on');
-  });
-
-  it('warns instead that a plan starts at once while autorun is on', () => {
+  it('warns that a plan starts at once while autorun is on, and only then', () => {
     const text = plain(welcome(true));
-    expect(text).toContain('Autorun is on. A plan starts as soon as the planner submits it. Change it in /settings.');
-    expect(text).not.toContain('Nothing runs until');
+    expect(text).toContain('Autorun is on: plans start without asking. Change in /settings.');
+    expect(plain(welcome(false))).not.toContain('Autorun');
   });
 
-  it('says neither before the run settings are known, since autorun may be on', () => {
+  it('warns while agents work without permission prompts, and only then', () => {
+    expect(plain(welcome(false, { autonomous: true }))).toContain('Full autonomy is on: agents work without asking. Change in /settings.');
+    expect(plain(welcome(false))).not.toContain('autonomy');
+  });
+
+  it('does not warn before the run settings are known', () => {
     const text = plain(chatState(0, { rows: 40, cols: 100 }));
-    expect(text).not.toContain('Nothing runs until');
     expect(text).not.toContain('Autorun is on');
   });
 
@@ -115,10 +113,7 @@ describe('welcome — plan approval', () => {
     });
     const onB = reduce(onA, { type: 'sessionLoaded', sessionId: 'b', goal: 'other' }).state;
 
-    expect(plain(onB)).not.toContain('supervisor Act');
-    expect(plain(onB)).not.toContain('autorun on');
-    expect(plain(onB)).toContain('Run');
-    expect(plain(onB)).toContain('…');
+    expect(plain(onB)).not.toContain('Autorun is on');
 
     // The status badge makes the same claim away from the welcome.
     const inPlan = { ...onB, tasks: tasks(1) };
@@ -128,7 +123,7 @@ describe('welcome — plan approval', () => {
 
   it('wraps in a narrow pane without losing the words', () => {
     const text = plain(welcome(true, { cols: 40, rows: 40 })).replace(/\s+/g, ' ');
-    expect(text).toContain('A plan starts as soon as the planner submits it');
+    expect(text).toContain('plans start without asking. Change in /settings.');
   });
 
   it.each([false, true])('keeps a short, narrow welcome inside the terminal with autorun %s', (autorun) => {

@@ -59,6 +59,13 @@ describe('Merge all\'s preflight', () => {
     expect(request.detail).toMatch(/ordewell\/r1\/integration is merged, then the task worktrees are cleaned up/);
   });
 
+  it('lists only the repositories the merge changes', () => {
+    const repo = (path: string, landed: typeof HANDOFF.landed) => ({ ...HANDOFF.repos[0]!, path, landed });
+    const handoff = { ...HANDOFF, repos: [repo('api', HANDOFF.landed), repo('web', [])] };
+    const model = preflightModel({ ...CLEAN, repos: [{ ...CLEAN.repos[0]!, repo: 'api' }, { ...CLEAN.repos[0]!, repo: 'web', branch: 'trunk' }] }, handoff, false);
+    expect(model.rows.map((r) => r.repo)).toEqual(['api']);
+  });
+
   it('stashes only the overlapping files, in the repos that hold them', () => {
     expect(stashPlan(OVERLAP)).toEqual([{ repo: '.', paths: ['src/a.ts', 'src/b.ts'] }]);
     expect(stashPlan(CLEAN)).toEqual([]);

@@ -78,6 +78,33 @@ describe('the checkout group', () => {
     off();
   });
 
+  it('tells the first screen when a look of its own finds the checkout moved in a terminal, and not when it did not', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      let head = 'abc123';
+      const { daemon, off } = await mounted({ 'git.repos': () => ok({ repos: [repo({ head })] }), 'workspaces.isolationPreview': ok({ preview: { status: 'ready', repos: [], shared: [] } }) });
+      const reads = () => daemon.calls('workspaces.isolationPreview').length;
+      const looks = () => daemon.calls('git.repos').length;
+      await act(() => daemonHost(WORKSPACE).handle({ type: 'ready' }));
+      const look = async () => {
+        const before = looks();
+        await act(async () => { vi.advanceTimersByTime(5000); });
+        await waitFor(() => expect(looks()).toBe(before + 1));
+        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
+      };
+      const before = reads();
+
+      await look();
+      expect(reads()).toBe(before);
+      head = 'def456';
+      await look();
+      expect(reads()).toBe(before + 1);
+      off();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('stages and unstages one file and all changes through the daemon routes', async () => {
     const { daemon, off } = await mounted();
 
@@ -153,6 +180,61 @@ describe('the checkout group', () => {
     await waitFor(() => expect(daemon.calls('git.discard')).toEqual([[
       {}, { workspace: WORKSPACE, repo: '.', paths: ['src/app.ts'], confirm: { files: ['src/app.ts'] } },
     ]]));
+    off();
+  });
+
+  // Bug: the question did not say that Discard also takes what is staged.
+  it.each([
+    ['staged and edited', { path: 'src/app.ts', status: 'M' }, 'Discard the changes to src/app.ts? Its staged version goes too.'],
+    ['staged as new', { path: 'src/app.ts', status: 'A' }, 'Discard the changes to src/app.ts? It is staged as new, so it is deleted.'],
+  ])('says what else goes for a file %s', async (_case, staged, question) => {
+    const { off } = await mounted({ 'git.status': ok({ ...STATUS, staged: [staged] }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes to src/app.ts' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent(question);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    off();
+  });
+
+  it('counts both cases when discarding several files', async () => {
+    const { off } = await mounted({
+      'git.status': ok({
+        ...STATUS,
+        staged: [{ path: 'a.ts', status: 'M' }, { path: 'b.ts', status: 'A' }],
+        unstaged: [{ path: 'a.ts', status: 'M' }, { path: 'b.ts', status: 'M' }, { path: 'c.ts', status: 'M' }],
+        untracked: [],
+      }),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard all…' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Discard the changes to 3 files? 1 also loses its staged version. 1 is staged as new and is deleted.');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    off();
+  });
+
+  // Bug: the confirmation was to bring the deleted file back, and the new one was written over.
+  it('asks again when a file shown as deleted is there again by the time of the yes', async () => {
+    const gone = { ...STATUS, unstaged: [{ path: 'src/app.ts', status: 'D' }] };
+    let now = gone;
+    const { daemon, off } = await mounted({ 'git.status': () => ok(now) });
+    const yes = async () => fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes to src/app.ts' }));
+    await screen.findByRole('dialog');
+    now = STATUS;
+    const reads = daemon.calls('git.status').length;
+    await yes();
+    await waitFor(() => expect(daemon.calls('git.status').length).toBeGreaterThan(reads + 1));
+    expect(daemon.calls('git.discard')).toHaveLength(0);
+    await yes();
+    await waitFor(() => expect(daemon.calls('git.discard')).toHaveLength(1));
+    off();
+  });
+
+  it('brings a deleted file back after one question', async () => {
+    const { daemon, off } = await mounted({ 'git.status': ok({ ...STATUS, unstaged: [{ path: 'src/app.ts', status: 'D' }] }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes to src/app.ts' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(daemon.calls('git.discard')).toHaveLength(1));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     off();
   });
 

@@ -110,7 +110,9 @@ export function Sessions({ host, remote = false, pins: pinsKey = host.workspace 
   const progress = state.isExecuting || state.activity.advancesOnItsOwn ? planDone(host) : undefined;
   // The saved status cannot say the planner is at work (a first message, a reply, a compaction), so the open session's row does, whatever its plan holds.
   const planning = !progress && state.isResearchActive ? { status: 'planning' as const, word: 'Planning' } : undefined;
-  const live = progress ? { status: 'running' as const, word: `Running ${progress.done}/${progress.total}` } : planning;
+  // A wait wins over Running here as in the rows of the list: a run that waits for its first answer has started nothing.
+  const waits = state.run.activity?.waitsOnUser === true ? { status: 'needs-you' as const, word: 'Needs you' } : undefined;
+  const live = waits ?? (progress ? { status: 'running' as const, word: `Running ${progress.done}/${progress.total}` } : planning);
   // Read again when the session changes, the planner names a new one's goal,
   // the open plan moves on (approved, running, done), or its run stops being
   // live, which leaves the saved status as it was, or the daemon says the

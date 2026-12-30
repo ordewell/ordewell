@@ -9,6 +9,9 @@ The phone and the computer do not connect to each other. Both connect out to a
 small server, the relay, which passes messages between them. Your computer opens
 no port.
 
+To keep agents working while your computer is off, see
+[Run Ordewell on a small server](server.md).
+
 ## Turn on remote access
 
 It is off until you turn it on, and until then Ordewell does not contact the relay.

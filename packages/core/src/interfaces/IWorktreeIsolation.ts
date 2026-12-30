@@ -1,11 +1,12 @@
+import type { GitConfigWatch } from '../services/gitConfigWatch';
 import type { TaskDiffRead, TaskDiffResult } from '../services/taskDiffRead';
 import type { Task } from '../models/Task';
 import type { HandoffChange, HandoffCommit, HandoffLanding } from '../models/Handoff';
 
 /**
  * Why isolated execution is unavailable for a workspace. The orchestrator needs
- * the reason, not just a boolean: `dirty` is offered a stash or an explicit
- * "run without isolation", while the others fall back to the shared
+ * the reason, not just a boolean: `dirty` is offered a start from the
+ * last commit or an explicit "run without isolation", while the others fall back to the shared
  * workspace root with a one-line notice.
  */
 export type IsolationInactiveReason = 'disabled' | 'git-missing' | 'not-git' | 'no-commits' | 'dirty';
@@ -90,6 +91,8 @@ export interface IsolationPreview {
   error?: string;
   /** The folder holds nothing but names that start with a dot, so there is nothing yet to work on. */
   emptyFolder?: true;
+  /** A source file was found in it: absent where none was, or where the look gave up. */
+  code?: true;
 }
 
 /** The read-only look at a workspace's isolation: starts no run and changes nothing in any repository. */
@@ -840,12 +843,8 @@ export interface IWorktreeIsolation {
    */
   commitRefusal?(workspaceRoot: string, repos: readonly string[]): Promise<string | null>;
 
-  /**
-   * Put the tracked changes of every dirty repo of the group on its git stash,
-   * the user's way out of a `dirty` refusal. Untracked files stay: they never
-   * block isolation.
-   */
-  stash(workspaceRoot: string): Promise<void>;
+  /** The config each repository's worktrees share with the user's checkout, over the time tasks run there. Optional: a fake has no git config. */
+  readonly configWatch?: Pick<GitConfigWatch, 'begin' | 'noteCall' | 'end' | 'recover'>;
 
   /**
    * Mint a run: resolve each repo's base ref to a commit now, and share the
@@ -966,9 +965,10 @@ export interface IWorktreeIsolation {
    * edits in its worktree — is not a crash orphan: it may belong to a runner
    * another host is still driving, so it is kept as `kept` and named in the
    * result. A leftover directory holding work is kept on a branch before it
-   * goes, as {@link release} does.
+   * goes, as {@link release} does. A worktree of a `continuable` task stays
+   * even with nothing in it: some runners tie a saved session to its folder.
    */
-  pruneOrphans(run: IsolationRun): Promise<IsolationPruneResult>;
+  pruneOrphans(run: IsolationRun, continuable?: ReadonlySet<string>): Promise<IsolationPruneResult>;
 
   /**
    * Whether a task's record holds work nobody else has, as {@link pruneOrphans}

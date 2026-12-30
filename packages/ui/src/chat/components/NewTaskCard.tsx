@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import ModelSelector from './ModelSelector';
 import DependencyPicker from './DependencyPicker';
 import { runnerOptionsFor } from './TaskCard';
@@ -7,6 +7,7 @@ import { dependencyCandidates } from '@ordewell/core/plan-utils';
 import type { DiscoveredModel, Task, TaskModelAssignment } from '@ordewell/core';
 
 import type { TaskDraft } from '../../shared/protocol';
+import { useBoxWords } from '../boxWords';
 
 // Anything the draft leaves unset is derived host-side by `Session.addTask`.
 export type { TaskDraft };
@@ -70,7 +71,23 @@ export default function NewTaskCard({
 
   const candidates = useMemo(() => dependencyCandidates(tasks), [tasks]);
 
+  const words = useBoxWords();
+  const unadded = useSyncExternalStore(words.subscribe, () => words.read('newTask'));
+  // It comes back only to an empty form, and is added again only when asked.
+  useEffect(() => {
+    if (unadded === undefined || (open && (title || prompt))) return;
+    const draft = JSON.parse(unadded) as TaskDraft;
+    setOpen(true);
+    setTitle(draft.title);
+    setPrompt(draft.prompt === draft.title ? '' : draft.prompt ?? '');
+    setRunner(draft.assignedRunner ?? '');
+    setModel(draft.assignedModel ? { runner: draft.assignedRunner ?? '', assignment: draft.assignedModel } : undefined);
+    setMode(draft.taskMode ?? '');
+    setDependencies(draft.dependencies);
+  }, [unadded]);
+
   const reset = () => {
+    words.write('newTask', undefined);
     setOpen(false);
     setTitle('');
     setPrompt('');

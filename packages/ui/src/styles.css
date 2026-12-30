@@ -2335,9 +2335,9 @@ body.vscode-high-contrast-light .planner-pill-login::before {
 }
 
 /* ---- Empty State ---- */
-/* The first screen is one column: the hero, the autorun note, the repositories
-   card and the setup rows share one 380px edge, so it reads as a stack rather
-   than as centred blocks of different widths. */
+/* The first screen is one column: the hero, the examples and the notes share
+   one 380px edge, so it reads as a stack rather than as centred blocks of
+   different widths. */
 .empty-state {
   --first-screen-column: 380px;
   flex: 1;
@@ -2346,11 +2346,26 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   flex-direction: column;
   align-items: center;
   /* Centred while it fits the pane, and starting at its hero when it does not
-     (`safe`), so a short sidebar never loses the wordmark above the fold. */
+     (`safe`), so a short sidebar never loses the wordmark above the fold.
+     While a goal is typed its place is held (heldPlace.ts). */
   justify-content: safe center;
-  padding: 44px 28px;
+  padding: 24px 28px;
   text-align: center;
   gap: 12px;
+}
+
+/* A short pane keeps the words and lets the logo go: a warning must be in view before a goal is typed. */
+.empty-state.short {
+  padding-block: 12px;
+  gap: 8px;
+}
+
+.empty-state.short .empty-state-logo {
+  display: none;
+}
+
+.empty-state.short .empty-state-examples {
+  margin-block: 0;
 }
 
 .empty-state-logo {
@@ -2388,25 +2403,11 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   margin-bottom: 6px;
 }
 
-/* One description in two lines: the question the user answers, then what
-   Ordewell does with the answer. Balance keeps the second line from orphaning
-   its last word. Three sizes on the screen: the question, this copy, and the
-   card's captions. */
-.empty-state-lead {
+.empty-state-planner {
   font-size: 13px;
-  font-weight: 600;
   line-height: 1.5;
-  color: var(--text-primary);
-  max-width: var(--first-screen-column);
-  text-wrap: balance;
-}
-
-.empty-state-support {
-  font-size: 13px;
-  line-height: 1.6;
   color: var(--text-secondary);
-  max-width: var(--first-screen-column);
-  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 /* What starting a plan costs, as one margin note: a rule in the gutter carries
@@ -2427,6 +2428,7 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   font-size: 13px;
   line-height: 1.5;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .plan-approval-note.warn .plan-approval-text {
@@ -2495,11 +2497,8 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   gap: 2px;
   width: 100%;
   max-width: var(--first-screen-column);
+  margin-block: 8px;
   text-align: left;
-}
-
-.empty-state-examples.hidden {
-  visibility: hidden;
 }
 
 .empty-state-examples-lead {
@@ -2513,7 +2512,7 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
-  color: var(--accent);
+  color: var(--ow-fg-link);
   font: inherit;
   font-size: 13px;
   line-height: 1.45;
@@ -2526,35 +2525,10 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   background: var(--accent-subtle);
 }
 
-.empty-state-setup {
-  display: grid;
-  gap: 4px;
-  width: 100%;
-  max-width: var(--first-screen-column);
-  margin: 2px 0;
-  font-size: 12px;
-  text-align: left;
-}
-
-.empty-state-setup-row {
-  display: grid;
-  grid-template-columns: 72px 1fr auto;
-  gap: 8px;
-  align-items: baseline;
-}
-
-.empty-state-setup-label {
-  color: var(--ow-fg-secondary);
-}
-
-.empty-state-setup .warn {
-  color: var(--warning-text);
-}
-
 /* Not a banner: one status line per signed-out agent on the first screen, the
    dot carrying the colour and each sentence carrying its meaning. No tint or
-   box, so the rows sit with the setup rows instead of interrupting them. The
-   column is the setup column, so every row in the first screen shares an edge. */
+   box, so the rows sit with the rest instead of interrupting it, on the edge
+   every row of the first screen shares. */
 .planner-auth-rows {
   display: flex;
   flex-direction: column;
@@ -2564,12 +2538,13 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   margin: 0;
 }
 
-/* The row is one line: the dot, the sentence and the action share it. The dot
-   is positioned out of flow so the body's baseline is the sentence's own. */
+/* The dot, the sentence and the action share the first line; a command to copy
+   sits below the sentence. Set from the top, not on the baseline, which the
+   action's spinner would move. */
 .planner-auth-row {
   position: relative;
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 10px;
   width: 100%;
   padding: 0 0 0 16px;
@@ -2581,16 +2556,16 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   color: var(--text-secondary);
 }
 
-/* On the first line's centre. The row is one line high, so the middle of the
-   row is the middle of that line in every state. */
+/* On the first line's centre: the body's 3px, then half of an 18px line. */
 .planner-auth-row .planner-auth-dot {
   position: absolute;
   left: 0;
-  top: 50%;
+  top: 12px;
   transform: translateY(-50%);
 }
 
 .planner-auth-warning-text {
+  display: block;
   min-width: 0;
 }
 
@@ -2600,6 +2575,7 @@ body.vscode-high-contrast-light .planner-pill-login::before {
 .planner-auth-warning-body {
   flex: 1 1 auto;
   min-width: 0;
+  padding-top: 3px;
 }
 
 .planner-auth-failure {
@@ -2803,89 +2779,152 @@ section.isolation-notice {
   border-color: var(--accent);
 }
 
-/* ---- Get Started (first-run key setup) ---- */
-.get-started-copy {
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--text-secondary);
-  max-width: var(--first-screen-column);
+/* ---- The two ways to start, in the chat and in the desktop's welcome window ---- */
+.start-ways {
+  width: 100%;
+  max-width: 380px;
+}
+
+.start-ways h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  text-transform: none;
   text-wrap: balance;
+  color: var(--text-primary);
 }
 
-.get-started-alt {
-  margin-top: 6px;
-  color: var(--text-muted);
-  font-size: 12px;
-  max-width: var(--first-screen-column);
-}
-
-.get-started-actions {
+/* Equal halves, and one under the other where a side panel has no room for two. */
+.start-ways-actions {
   margin-top: 18px;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px;
-  flex-wrap: wrap;
-  justify-content: center;
 }
 
-.get-started-btn {
-  background: var(--accent);
-  color: var(--bg, #0d1117);
+.start-way {
+  padding: 9px 12px;
   border: 1px solid var(--accent);
   border-radius: var(--radius-md);
-  padding: 8px 18px;
-  cursor: pointer;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
   font-size: 13px;
   font-weight: 600;
-  font-family: inherit;
-  transition: all var(--transition-fast);
+  cursor: pointer;
 }
 
-.get-started-btn:hover {
-  filter: brightness(1.1);
+.start-way:hover,
+.agent-choice-button:hover {
+  background: var(--accent-subtle);
 }
 
-.get-started-btn:disabled {
+.start-way:disabled {
   opacity: 0.6;
   cursor: default;
-  filter: none;
 }
 
-.get-started-btn.secondary {
-  background: transparent;
+.start-film {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  margin-top: 12px;
   color: var(--text-secondary);
-  border-color: var(--border-color);
+  font-size: 12px;
 }
 
-.get-started-installs {
-  list-style: none;
-  margin: 12px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: var(--first-screen-column);
-  width: 100%;
+.start-ways-agents {
   text-align: left;
 }
 
-.get-started-install {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  align-items: center;
-  gap: 8px;
+/* Text in the theme's link colour: a host's accent may be its button fill, too dark to read on its background. */
+.start-back {
+  min-height: 24px;
+  margin-bottom: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--ow-fg-link, var(--accent));
+  font: inherit;
   font-size: 12px;
+  cursor: pointer;
 }
 
-.install-agent a,
-.copy-command {
-  color: var(--accent);
+.agent-choices {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
 }
 
-.get-started-install a,
+.agent-choice {
+  border-top: 1px solid var(--border-muted);
+}
+
+.agent-choice-button {
+  display: block;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agent-choice-name,
+.agent-choice-account {
+  display: block;
+}
+
+.agent-choice-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.agent-choice-account,
+.agent-choice-install {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.agent-choice-install {
+  display: grid;
+  gap: 6px;
+  padding: 2px 8px 10px;
+}
+
+.agent-choice-install p {
+  margin: 0;
+}
+
+.agent-choice-install code {
+  padding: 5px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.agent-choice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.agent-choice-actions a,
 .copy-command {
   display: inline-flex;
   align-items: center;
   min-height: 24px;
+  color: var(--ow-fg-link, var(--accent));
 }
 
 .copy-command {
@@ -2897,31 +2936,6 @@ section.isolation-notice {
   font-size: 11px;
   white-space: nowrap;
   cursor: pointer;
-}
-
-.get-started-command {
-  grid-area: 2 / 1 / auto / -1;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  padding: 3px 6px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-secondary);
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-
-.get-started-signin {
-  margin-top: 10px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  max-width: var(--first-screen-column);
-}
-
-.get-started-status {
-  margin-top: 8px;
-  color: var(--warning-text);
-  font-size: 12px;
-  max-width: var(--first-screen-column);
 }
 
 /* ---- Loading State ---- */
@@ -5080,6 +5094,21 @@ body.vscode-high-contrast-light .task-card.expanded {
   color: var(--text-muted);
 }
 
+.task-prompt-edit-unsaved {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.task-prompt-discard-btn {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 3px 10px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
 .task-prompt-save-btn {
   background: var(--accent-emphasis);
   color: var(--on-accent-emphasis);
@@ -5196,14 +5225,6 @@ body.vscode-high-contrast-light .task-card.expanded {
 .chat-input-inner textarea::placeholder {
   color: var(--text-placeholder);
   font-size: 13px;
-}
-
-/* The host's reply cue (#137), under the input as the send-key hint is. */
-.chat-input-hint {
-  padding: 0 10px 6px;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--text-hint);
 }
 
 /* What the merged run left open, one click from the box above it: one line, cut where it ends. */
@@ -8358,6 +8379,12 @@ body.vscode-high-contrast-light .pending-message {
 .task-command-error {
   flex: 0 0 100%;
   color: var(--red);
+}
+
+.task-message-unsent {
+  flex: 0 0 100%;
+  font-size: 11px;
+  color: var(--text-secondary);
 }
 
 .runner-loaded {

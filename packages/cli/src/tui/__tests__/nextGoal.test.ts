@@ -15,10 +15,20 @@ afterEach(() => { style.enabled = wasEnabled; });
 
 type Status = Extract<SessionMessage, { type: 'status_update' }>;
 const hear = (state: TuiState, message: Status): TuiState => reduce(state, { type: 'runMessage', sessionId: 's1', message }).state;
-const status = (nextGoal?: string): Status => ({ type: 'status_update', tasks: [], ...(nextGoal ? { nextGoal } : {}) });
+const status = (nextGoal?: string, whatNext = nextGoal !== undefined): Status => ({ type: 'status_update', tasks: [], ...(nextGoal ? { nextGoal } : {}), ...(whatNext ? { whatNext } : {}) });
 const offered = (over: Partial<TuiState> = {}): TuiState => hear(initialState({ rows: 24, cols: 100, sessionId: 's1', ...over }), status(GOAL));
 const press = (state: TuiState, name: string, extra: { char?: string } = {}) => reduce(state, { type: 'key', key: { name, ...extra } });
 const composer = (state: TuiState): string => stripAnsi(render(state).find((row) => stripAnsi(row).startsWith('❯')) ?? '').trimEnd();
+
+describe('the empty composer after a merge that left nothing open', () => {
+  it('asks what is next, and has tips only from then on', () => {
+    const before = initialState({ rows: 24, cols: 100, sessionId: 's1' });
+    expect(composer(before)).toBe('❯   Describe what you want to build, or type / for commands');
+    const merged = hear(before, status(undefined, true));
+    expect(composer(merged)).toBe('❯   What next?');
+    expect(composer(hear(merged, status()))).toContain('Tip:');
+  });
+});
 
 describe('the next goal in the empty composer', () => {
   it('stands where the tip does, and → puts it there to edit without sending it', () => {

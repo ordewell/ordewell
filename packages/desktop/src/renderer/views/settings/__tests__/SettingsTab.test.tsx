@@ -365,6 +365,19 @@ describe('the Settings view', () => {
       await waitFor(() => expect(modelWrites(w)).toMatchObject([{ sessionId: 's1', env: { AI_PROVIDER: 'claude-code' }, orchestratorModel: 'claude-opus-9' }]));
     });
 
+    it('stays in the box when the computer did not take it', async () => {
+      await mount('dark', { sessions: { s1: { aiProvider: 'claude-code', orchestratorModel: 'claude-sonnet', plannerThinkingEffort: '' } }, refuse: 'The settings file could not be written.' });
+      await screen.findByRole('combobox', { name: 'Planner model' });
+      await act(() => daemonHost(WORKSPACE).open('s1'));
+      fireEvent.click(screen.getByRole('button', { name: 'Other model id…' }));
+      const box = screen.getByRole('textbox', { name: 'Planner model id' });
+      fireEvent.change(box, { target: { value: 'claude-opus-9' } });
+      await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
+
+      expect(await screen.findByText('The settings file could not be written.')).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Planner model id' })).toHaveValue('claude-opus-9');
+    });
+
     it('writes nothing for a blank box', async () => {
       const { w } = await mount();
       await screen.findByRole('combobox', { name: 'Planner model' });

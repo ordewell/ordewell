@@ -5,7 +5,8 @@ import type { ApiClient } from '../apiClient';
 import { inset, sanitize, visibleQuestion } from '../tui/ansi';
 import { wholeTitle } from './belowRoot';
 import { askedText } from '../tui/askedText';
-import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type SerializedTaskStatus, type SupervisorLevel, type Task } from '@ordewell/core';
+import { safeJson } from './fullPlan';
+import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, resumeTime, runnerLabel, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type RunLimit, type SerializedTaskStatus, type SupervisorLevel, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
 import { connect, headlessSignedOut, refuseBareWord, scriptBodyLines } from './shared';
 import { taskHandoffLines } from './taskHandoff';
@@ -70,6 +71,36 @@ export const RUN_FAILED_EXIT = 2;
  * person nobody unattended will answer: it is left in the daemon as it stands.
  */
 export const RUN_WAITS_EXIT = 3;
+
+/** The exit status of `ordewell run --stop-on-limit` when the run stood still on a usage limit and was stopped, its work kept. */
+export const RUN_LIMIT_EXIT = 4;
+
+/** How long a run has to stand still on a limit before `--stop-on-limit` stops it: what follows a pause is told of a second late. */
+const LIMIT_STANDS_MS = 3_000;
+
+/**
+ * How often `--stop-on-limit` asks how the run stands. An update goes out when
+ * something moves, so one that fell quiet may have said its last word a moment
+ * before it stood still, and there is no next one.
+ */
+const LIMIT_ASKED_EVERY_MS = 10_000;
+
+/** Why a follower came back, and with what: `ended` null for a run that was stopped. */
+type Followed =
+  | { outcome: 'ended'; summary: ExecutionSummary | null }
+  | { outcome: 'waits'; waits: Escalation[] }
+  | { outcome: 'limit'; limit: RunLimit; stopped: string[] };
+
+/** What `ordewell run` is told to do where it would otherwise wait. */
+export interface FollowOptions {
+  onBlocked?: OnBlocked;
+  /** Return once a wait on a person stands that nobody unattended answers. */
+  unattended?: boolean;
+  /** Stop the run once it stands still on a usage limit, and return. */
+  stopOnLimit?: boolean;
+  /** Say how it ended as one JSON document on stdout, and everything else beside it. */
+  json?: boolean;
+}
 
 /**
  * What each escalation is to `--unattended`, written out so that a kind core
@@ -212,6 +243,11 @@ const bare = (ref: string): string => ref.replace(/^#/, '');
  * The run is left as it is, nothing answered: it is the follower that stops
  * waiting, so it is neither a deadline nor a default answer (ADR-0053).
  *
+ * `stopOnLimit` stops the run, with {@link RUN_LIMIT_EXIT}, once nothing of it
+ * is at work or can start before a usage limit resets (ADR-0018 U1): a machine
+ * paid by the minute then waits for nothing. The Stop is the user's own, so a
+ * paused task keeps its worktree and its session for `ordewell resume-run`.
+ *
  * `tasks` is the plan as the caller read it, which names the task lines until
  * the stream sends a newer one.
  *
@@ -225,8 +261,7 @@ export async function followExecution(
   api: ApiClient,
   sessionId: string,
   start: (above: (print: () => void) => void) => Promise<unknown>,
-  onBlocked?: OnBlocked,
-  unattended = false,
+  options: FollowOptions = {},
   tasks: readonly Task[] = [],
 ): Promise<void> {
   const level = await sessionLevel(api, sessionId);
@@ -234,31 +269,52 @@ export async function followExecution(
     process.stderr.write(`· Supervisor: ${SUPERVISOR_LEVEL_LABEL[level]}.\n`);
     if (level !== 'act') process.stderr.write('· A task waiting on a person waits until someone answers it.\n');
   }
-  const summary = await followRun(api, sessionId, start, onBlocked, level, unattended, tasks);
-  if (summary === 'waits') process.exitCode = RUN_WAITS_EXIT;
-  else if (summary && (summary.failed > 0 || blockedOf(summary) > 0)) process.exitCode = RUN_FAILED_EXIT;
+  const followed = await followRun(api, sessionId, start, options, level, tasks);
+  const failed = followed.outcome === 'ended' && !!followed.summary && (followed.summary.failed > 0 || blockedOf(followed.summary) > 0);
+  if (followed.outcome === 'waits') process.exitCode = RUN_WAITS_EXIT;
+  else if (followed.outcome === 'limit') process.exitCode = RUN_LIMIT_EXIT;
+  else if (failed) process.exitCode = RUN_FAILED_EXIT;
+  if (options.json) console.log(safeJson(endOf(sessionId, followed, failed)));
+}
+
+/** How a followed run ended, for a script to read. */
+function endOf(sessionId: string, followed: Followed, failed: boolean): Record<string, unknown> {
+  switch (followed.outcome) {
+    case 'waits': return { sessionId, outcome: 'waits', waits: followed.waits.map(({ kind, task, reason }) => ({ kind, task: task?.ref.replace(/^#/, ''), title: task?.title, reason })) };
+    case 'limit': return { sessionId, outcome: 'limit', limit: { ...followed.limit, runners: followed.limit.runners.map((one) => ({ ...one, name: runnerLabel(one.runner) })) }, stopped: followed.stopped };
+    case 'ended': return followed.summary
+      ? { sessionId, outcome: failed ? 'failed' : 'done', summary: { ...followed.summary, blocked: blockedOf(followed.summary) } }
+      : { sessionId, outcome: 'stopped' };
+  }
+}
+
+/** When a limit resets, for a person: their clock, and the zone it is in, since a CI log is read elsewhere. */
+function resetWords(resetsAt: string | null): string {
+  if (!resetsAt) return ', and it did not say until when';
+  const at = new Date(resetsAt);
+  const zone = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(at).find((part) => part.type === 'timeZoneName')?.value;
+  return ` until ${resumeTime(at)}${zone ? ` ${zone}` : ''}`;
 }
 
 /** What a dirty tree's block is answered with, from the flag given. */
-type OnBlocked = 'stash' | 'last-commit' | 'shared';
+type OnBlocked = 'last-commit' | 'shared';
 
 /** Older summaries left blocked out: what neither completed nor failed nor was skipped. */
 const blockedOf = (summary: ExecutionSummary): number => summary.blocked ?? (summary.total - (summary.completed || 0) - (summary.failed || 0) - (summary.skipped || 0));
 
 /**
- * {@link followExecution}'s stream, through a dirty tree's block; the run's
- * last summary, null when it was stopped, or `waits` when `unattended` left
- * it waiting on a person.
+ * {@link followExecution}'s stream, through a dirty tree's block, to why it
+ * came back.
  */
 async function followRun(
   api: ApiClient,
   sessionId: string,
   start: (above: (print: () => void) => void) => Promise<unknown>,
-  onBlocked: OnBlocked | undefined,
+  options: FollowOptions,
   startLevel: SupervisorLevel | null,
-  unattended: boolean,
   tasks: readonly Task[],
-): Promise<ExecutionSummary | null | 'waits'> {
+): Promise<Followed> {
+  const { onBlocked, unattended = false, stopOnLimit = false, json = false } = options;
   let level = startLevel;
   let concluded: ExecutionSummary | null = null;
   // At Act the follower waits on the supervisor's closing turn, never past
@@ -304,7 +360,6 @@ async function followRun(
   /** When the planner's context pause began, once it is said: the plan goes out again and again while it lasts. */
   let pauseSaid: string | null = null;
   let blocked: string | null = null;
-  let dirtyRepos: string[] = [];
   let fromLastCommit = false;
   const taskStates = new Map<string, TaskLine>();
   let lastPrinted = '';
@@ -334,7 +389,7 @@ async function followRun(
   /** Print how the run went, below the task lines, which then stay as they are. */
   const say = (text: string): void => {
     live = '';
-    console.log(text);
+    (json ? console.error : console.log)(text);
   };
 
   function printStatus(tasks: SerializedTaskStatus[]): void {
@@ -402,6 +457,31 @@ async function followRun(
     judgeWaits();
   };
 
+  // `--stop-on-limit`: the limits the run stands still on, as the newest update has them.
+  let limited: RunLimit | undefined;
+  let limitCheck: ReturnType<typeof setTimeout> | undefined;
+  let noteLimit: () => void = () => {};
+  const standsOnLimit = new Promise<'limit'>((resolve) => { noteLimit = () => resolve('limit'); });
+  const judgeLimit = (now: RunLimit | undefined): void => {
+    if (!stopOnLimit) return;
+    // Each update carries it whole, so an unchanged one leaves the clock running.
+    if (!now || !limited) {
+      clearTimeout(limitCheck);
+      if (now) limitCheck = setTimeout(() => void confirmLimit(), LIMIT_STANDS_MS);
+    }
+    limited = now;
+  };
+  const askLimit = (): Promise<RunLimit | undefined> => api.getSession(sessionId).then(({ run }) => run?.limited, () => undefined);
+  // An answer may come behind an update that is newer, and a Stop cuts work: so the daemon has the last word.
+  const confirmLimit = async (): Promise<void> => {
+    const now = await askLimit();
+    if (!limited) return;
+    limited = now;
+    if (now) noteLimit();
+  };
+
+  const limitAsked = stopOnLimit ? setInterval(() => void askLimit().then(judgeLimit), LIMIT_ASKED_EVERY_MS) : undefined;
+
   let pausedAtGate = false;
   let noteBlocked: () => void = () => {};
   const blockedSeen = new Promise<void>((resolve) => { noteBlocked = resolve; });
@@ -417,6 +497,7 @@ async function followRun(
       level = levelOf(event.view.runSettings) ?? level;
       if (event.view.activity) runWaitsOnUser = event.view.activity.waitsOnUser === true;
       if (event.view.escalations) noteEscalations(event.view.escalations);
+      judgeLimit(event.view.limited);
     }
     if (event.type === 'plan_generated' && 'tasks' in event.plan) {
       renameFrom(walkPlan(event.plan.tasks));
@@ -460,6 +541,7 @@ async function followRun(
       else note(`· Checkpoint: ${ref} ${wholeTitle(event.taskTitle)}: ${truncateCheckpointSummary(visibleQuestion(event.summary))}: \`ordewell checkpoint ${bare(ref)} approve|reject [reason]\` answers it.${whoAnswers(level)}\n`);
     }
     if (event.type === 'status_update' && event.activity) runWaitsOnUser = event.activity.waitsOnUser === true;
+    if (event.type === 'status_update') judgeLimit(event.limited);
     if (event.type === 'status_update' && event.escalations) {
       for (const wait of event.escalations) {
         if (wait.task && wait.plan) {
@@ -533,7 +615,6 @@ async function followRun(
     if (event.type === 'notice') above(() => console.error(`· ${inset(sanitize(headlessSignedOut(event.message)))}`));
     if (event.type === 'isolation_blocked') {
       blocked = event.message;
-      dirtyRepos = event.repos ?? [];
       fromLastCommit = event.fromLastCommit === true;
       noteBlocked();
     }
@@ -559,26 +640,47 @@ async function followRun(
   await start(above);
   // The stream outlives a block, which has no completion coming; the choice
   // below opens the next one, and that ends this.
-  const outcome = await Promise.race([stream, blockedSeen, overdue, waitsOnPerson]).catch(streamFailed);
+  const outcome = await Promise.race([stream, blockedSeen, overdue, waitsOnPerson, standsOnLimit]).catch(streamFailed);
   clearTimeout(closingBound);
   clearTimeout(standsCheck);
+  clearInterval(limitAsked);
+  clearTimeout(limitCheck);
+  if (outcome === 'limit' && awaitingClose && ended) {
+    api.endExecutionStream(sessionId);
+    process.stderr.write('· The supervisor\'s closing turn waits for a usage limit: the run is no longer followed, and its tasks\' outcomes stand as they ended.\n');
+    return { outcome: 'ended', summary: ended };
+  }
+  if (outcome === 'limit' && limited) {
+    const limit = limited;
+    // A subplanner cut by a Stop stays stopped (ADR-0081), so Resume run leaves it: it is continued by its number.
+    const stopped = [...taskStates.values()].flatMap((task) => (task.type === 'delegated' && task.status === 'in_progress' ? [bare(refOf(task.id))] : []));
+    api.endExecutionStream(sessionId);
+    // The planner's turn first, or it would go again at the reset with nobody following.
+    await api.cancelPlannerResend(sessionId).catch(() => undefined);
+    await api.stopExecution(sessionId);
+    for (const { runner, resetsAt } of limit.runners) process.stderr.write(`· ${sanitize(runnerLabel(runner))}'s usage limit is used up${resetWords(resetsAt)}.\n`);
+    process.stderr.write('· The run was stopped, since nothing in it could go on before that. What its tasks did is kept: `ordewell resume-run` goes on from there, where `ordewell run` would start a paused task over.\n');
+    for (const ref of stopped) process.stderr.write(`· Subplanner #${ref} was stopped too: \`ordewell continue ${ref} "<message>"\` carries it on.\n`);
+    return { outcome: 'limit', limit, stopped };
+  }
   if (outcome === 'waits') {
     api.endExecutionStream(sessionId);
-    for (const wait of unanswered()) note(`· Waits on a person: ${wait.task?.ref ?? ''} ${wholeTitle(wait.task?.title ?? '')}: ${wordsOf(wait)}.\n`);
+    const waits = unanswered();
+    for (const wait of waits) note(`· Waits on a person: ${wait.task?.ref ?? ''} ${wholeTitle(wait.task?.title ?? '')}: ${wordsOf(wait)}.\n`);
     process.stderr.write('· The run waits on a person, and stays as it is in the daemon: nothing was answered, stopped or skipped. `ordewell status` shows where it stands.\n');
-    return 'waits';
+    return { outcome: 'waits', waits };
   }
   if (outcome === 'overdue') {
     api.endExecutionStream(sessionId);
     process.stderr.write('· The supervisor\'s closing turn did not conclude in time: the run is no longer followed, and its tasks\' outcomes stand as they ended. `ordewell status` shows where it stands.\n');
-    return ended;
+    return { outcome: 'ended', summary: ended };
   }
   if (outcome === 'lost') {
     console.error('Lost the connection to the daemon: the run is no longer being followed, but the daemon may still be running it. `ordewell status` shows where it stands.');
     process.exit(1);
   }
 
-  if (blocked === null) return concluded;
+  if (blocked === null) return { outcome: 'ended', summary: concluded };
 
   // The daemon parked the start and will hold it until it hears a choice, and a
   // parked start swallows a re-run — so without a choice, release it.
@@ -587,16 +689,15 @@ async function followRun(
     await api.stopExecution(sessionId);
     console.error(blocked);
     if (cannot) console.error('This run cannot start from your last commit: a repository here has no commit yet, one nested inside yours has uncommitted changes, or the daemon is older than this command.');
-    const where = dirtyRepos.length > 0 ? ` in ${dirtyRepos.join(', ')}` : '';
-    console.error(`Nothing was started. Re-run with \`--stash\` to stash your tracked changes${where} first,${fromLastCommit ? ' `--from-last-commit` to leave them as they are and start without them,' : ''} or \`--without-isolation\` to run in your working tree this once.`);
+    const first = fromLastCommit ? 'Re-run with `--from-last-commit` to leave your edits as they are and start without them' : 'Commit or stash your changes and run again';
+    console.error(`Nothing was started. ${first}, or use \`--without-isolation\` to run on top of them in your working tree this once.`);
     process.exit(1);
   }
   const go = {
-    stash: () => api.continueWithStash(sessionId),
     'last-commit': () => api.continueFromLastCommit(sessionId),
     shared: () => api.continueWithoutIsolation(sessionId),
   }[onBlocked];
-  return followRun(api, sessionId, go, undefined, level, unattended, tasks);
+  return followRun(api, sessionId, go, { ...options, onBlocked: undefined }, level, tasks);
 }
 
 /**
@@ -605,11 +706,11 @@ async function followRun(
  * depth (ADR-0035), so a headless user reads what they are approving before it
  * can run.
  */
-function printScriptBodies(tasks: readonly Task[]): void {
+function printScriptBodies(tasks: readonly Task[], print: (line: string) => void): void {
   for (const { task: t, label } of walkPlan(tasks)) {
     if (t.type !== 'script' || t.status === 'completed' || t.status === 'skipped') continue;
-    console.log(`  Script #${label} "${wholeTitle(t.title)}":`);
-    for (const line of scriptBodyLines(t, '        ')) console.log(line);
+    print(`  Script #${label} "${wholeTitle(t.title)}":`);
+    for (const line of scriptBodyLines(t, '        ')) print(line);
   }
 }
 
@@ -626,12 +727,15 @@ export async function handleRun(subArgs: string[], injectedApi?: ApiClient): Pro
     console.error(`Failed to read the plan: ${(err as Error).message}`);
     process.exit(1);
   }
-  printScriptBodies(tasks);
+  const json = hasFlag(subArgs, '--json');
+  printScriptBodies(tasks, json ? console.error : console.log);
 
   console.error(`Executing plan...`);
-  const onBlocked = hasFlag(subArgs, '--stash') ? 'stash'
-    : hasFlag(subArgs, '--from-last-commit') ? 'last-commit'
-      : hasFlag(subArgs, '--without-isolation') ? 'shared' : undefined;
+  // A script may still pass it: the run starts on the same commit, and the edits stay in the folder.
+  const stash = hasFlag(subArgs, '--stash');
+  if (stash) console.error('`--stash` no longer stashes: it is `--from-last-commit` now, which leaves your edits where they are.');
+  const onBlocked = stash || hasFlag(subArgs, '--from-last-commit') ? 'last-commit'
+    : hasFlag(subArgs, '--without-isolation') ? 'shared' : undefined;
   await followExecution(api, sessionId, async (above) => {
     try {
       const started = await api.executePlan(sessionId);
@@ -640,5 +744,5 @@ export async function handleRun(subArgs: string[], injectedApi?: ApiClient): Pro
       console.error(`Failed to start execution: ${(err as Error).message}`);
       process.exit(1);
     }
-  }, onBlocked, hasFlag(subArgs, '--unattended'), tasks);
+  }, { onBlocked, unattended: hasFlag(subArgs, '--unattended'), stopOnLimit: hasFlag(subArgs, '--stop-on-limit'), json }, tasks);
 }

@@ -2,13 +2,15 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DaemonHost } from '../../../session/DaemonHost';
 import { fakeDaemon, ok, surfacePlan } from '../../../session/__tests__/fakeDaemon';
+import { FrameProvider, FrameStore } from '../../../frame/store';
+import { forgetSessionLists } from '../useSessionList';
 import { Leftovers } from '../Leftovers';
 
 // Monaco needs a browser; this view never opens a file.
 vi.mock('../../../monaco', async () => (await import('../../../test/monacoMock')).fakeMonacoModule());
 
 let hosts: DaemonHost[] = [];
-afterEach(() => { for (const host of hosts) host.dispose(); hosts = []; });
+afterEach(() => { for (const host of hosts) host.dispose(); hosts = []; forgetSessionLists(); });
 
 const LEFT = {
   unmerged: [{ sessionId: 's0', goal: 'Ship the parser', runId: 'r0', tasks: ['Parse the config', 'Write the docs'], landed: [] as string[], checks: [] as string[] }],
@@ -16,88 +18,47 @@ const LEFT = {
 };
 
 async function open(answers: Parameters<typeof fakeDaemon>[0]) {
-  const daemon = fakeDaemon({ 'sessions.load': () => ok({ ok: true, plan: surfacePlan([], 'draft'), goal: 'Now' }), ...answers });
+  const daemon = fakeDaemon({ 'sessions.load': () => ok({ ok: true, plan: surfacePlan([], 'draft'), goal: 'Now' }), 'sessions.list': ok([]), ...answers });
   const host = new DaemonHost('/work/acme');
   hosts.push(host);
   await act(() => host.open('s1'));
-  render(<Leftovers host={host} />);
-  return daemon;
+  render(<FrameProvider value={new FrameStore({ workspace: '/work/acme', platform: 'linux' })}><Leftovers host={host} /></FrameProvider>);
+  return Object.assign(daemon, { host });
 }
 
 describe('Left over', () => {
-  it('lists an earlier run holding unmerged work, with Merge and Discard, and a folder git cannot read, with Remove', async () => {
+  it('lists an earlier run whose work never landed, to open or discard, and a folder git cannot read, with Remove', async () => {
     await open({ 'workspaces.leftovers': () => ok(LEFT) });
 
     expect(await screen.findByText('Ship the parser')).toBeInTheDocument();
     expect(screen.getByText('2 tasks did not land: Parse the config, Write the docs.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Merge Ship the parser' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Merge/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Ship the parser' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Discard Ship the parser' })).toBeInTheDocument();
     expect(screen.getByText('/work/acme/.ordewell/worktrees/r9/task-1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove /work/acme/.ordewell/worktrees/r9/task-1' })).toBeInTheDocument();
   });
 
-  it('merges a run when asked, says how it went, and reads the list again', async () => {
-    let left = LEFT;
+  it('leaves work that waits to be merged to Needs you, and is not drawn with nothing else to say', async () => {
     const daemon = await open({
-      'workspaces.leftovers': () => ok(left),
-      'workspaces.leftoverMerge': () => { left = { ...LEFT, unmerged: [] }; return ok({ result: { outcome: 'merged' }, freed: true }); },
+      'workspaces.leftovers': () => ok({ unmerged: [{ ...LEFT.unmerged[0], tasks: [], landed: ['Parse the config'] }], unreadable: [] }),
+      'sessions.list': ok([{ id: 's0', goal: 'Ship the parser', status: 'completed', taskCount: 1, updatedAt: '2026-12-01T10:00:00.000Z', unmerged: true, needsYou: { count: 1 } }]),
     });
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Merge Ship the parser' }));
-
-    expect(await screen.findByText(/Merged into your branch/)).toBeInTheDocument();
-    expect(daemon.call).toHaveBeenCalledWith('workspaces.leftoverMerge', { sessionId: 's0', workspace: '/work/acme' }, undefined);
-    expect(screen.queryByRole('button', { name: 'Merge Ship the parser' })).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(daemon.calls('sessions.list').length).toBeGreaterThan(0));
+    await act(async () => undefined);
+    expect(screen.queryByText('Ship the parser')).not.toBeInTheDocument();
+    expect(screen.queryByText('Left over')).not.toBeInTheDocument();
   });
 
-  it('never says "Merged" when the branch had it all already', async () => {
-    await open({
-      'workspaces.leftovers': () => ok(LEFT),
-      'workspaces.leftoverMerge': () => ok({ result: { outcome: 'merged', nothing: true }, freed: false }),
-    });
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Merge Ship the parser' }));
-
-    expect(await screen.findByText('Nothing was merged: no landed work is waiting for your branch.')).toBeInTheDocument();
-  });
-
-  it.each([
-    ['.', 'Not merged: git stopped with a conflict in your checkout. Nothing of yours was changed.'],
-    ['api', 'Not merged: git stopped with a conflict in api. Nothing of yours was changed.'],
-  ])('names the repo a Merge stopped in, a workspace that is one repo as your checkout, never "." (%s)', async (repo, said) => {
-    await open({
-      'workspaces.leftovers': () => ok(LEFT),
-      'workspaces.leftoverMerge': () => ok({ result: { outcome: 'conflict', repo, files: ['src/a.ts'] }, freed: false }),
-    });
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Merge Ship the parser' }));
-
-    expect(await screen.findByText(said)).toBeInTheDocument();
-  });
-
-  it('names landed work its branch lacks as what Merge brings in, never as nothing unmerged', async () => {
+  it('still lists it where the daemon is too old to say so in its session list', async () => {
     await open({ 'workspaces.leftovers': () => ok({ unmerged: [{ ...LEFT.unmerged[0], tasks: [], landed: ['Parse the config'] }], unreadable: [] }) });
-
     expect(await screen.findByText('1 task landed but not in your branch: Parse the config.')).toBeInTheDocument();
-    expect(screen.queryByText(/0 tasks/)).not.toBeInTheDocument();
   });
 
-  it('asks before it merges past a check that has not passed, the check named, and merges once the user says so', async () => {
-    const message = 'This merges work no check has passed: #2 "Check it" has not.';
-    const daemon = await open({
-      'workspaces.leftovers': () => ok({ unmerged: [{ ...LEFT.unmerged[0], tasks: [], landed: ['Parse the config'], checks: ['#2 "Check it"'] }], unreadable: [] }),
-      'workspaces.leftoverMerge': (_params, body) => (body ? ok({ result: { outcome: 'merged' }, freed: true }) : { ok: false, status: 409, error: message, data: { ok: false, error: message, code: 'merge_past_check' } }),
-    });
-    expect(await screen.findByText('Not passed: #2 "Check it".')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Merge Ship the parser' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(`${message} Merge anyway?`);
-    expect(screen.queryByText(/Merged into your branch/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Merge Ship the parser anyway' }));
-
-    expect(await screen.findByText(/Merged into your branch/)).toBeInTheDocument();
-    expect(daemon.call).toHaveBeenCalledWith('workspaces.leftoverMerge', { sessionId: 's0', workspace: '/work/acme' }, { pastChecks: true });
+  it('opens a run in its own session', async () => {
+    const daemon = await open({ 'workspaces.leftovers': () => ok(LEFT) });
+    { const button = await screen.findByRole('button', { name: 'Open Ship the parser' }); await act(async () => { fireEvent.click(button); }); }
+    await vi.waitFor(() => expect(daemon.host.sessionId).toBe('s0'));
   });
 
   it('asks before it discards, and names the branch unlanded work was kept on', async () => {
@@ -126,7 +87,8 @@ describe('Left over', () => {
   it('says what the daemon\'s sweep freed, and reads the list again when it says so', async () => {
     let left: typeof LEFT = { unmerged: [], unreadable: [] };
     const daemon = await open({ 'workspaces.leftovers': () => ok(left) });
-    expect(await screen.findByText('Nothing left over needs you.')).toBeInTheDocument();
+    await vi.waitFor(() => expect(daemon.calls('workspaces.leftovers').length).toBeGreaterThan(0));
+    expect(screen.queryByText('Left over')).not.toBeInTheDocument();
 
     left = LEFT;
     await act(async () => {
@@ -150,7 +112,8 @@ describe('Left over', () => {
 
   it('says how many unused sessions the sweep deleted, and still says so after a sweep that deleted none', async () => {
     const daemon = await open({ 'workspaces.leftovers': () => ok({ unmerged: [], unreadable: [] }) });
-    expect(await screen.findByText('Nothing left over needs you.')).toBeInTheDocument();
+    await vi.waitFor(() => expect(daemon.calls('workspaces.leftovers').length).toBeGreaterThan(0));
+    expect(screen.queryByText('Left over')).not.toBeInTheDocument();
     expect(screen.queryByText(/^Deleted/)).toBeNull();
     const swept = { type: 'leftovers_swept', workspace: '/work/acme', freed: { bytes: 0, runs: 0 }, unmerged: 0, unreadable: 0 };
 

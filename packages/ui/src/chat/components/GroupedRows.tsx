@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Escalation, PlanGroupId, PlanList, PlanListRow } from '@ordewell/core';
 import { doneNote, filterPlanList, runningNote, PLAN_FILTER_EMPTY, PLAN_FILTER_LABELS } from '@ordewell/core/plan-utils';
+import { useChatBridge } from '../../bridge';
 import { StatusIndicator } from '../../design/status';
 import { OpenNeedsYouContext, usePlanFilter } from '../planFilter';
 import { taskLabel } from './escalationAnswers';
@@ -30,14 +31,16 @@ interface GroupedRowsProps<T extends { id: string }> {
   draw: (row: PlanListRow<T>) => React.ReactNode;
 }
 
-/** A wait that is no task's: the run's merge, or the planner's own question. It is answered where everything that needs the person is. */
+/** A wait that is no task's: the run's merge, asked for here as anywhere, or the planner's own question, answered where everything that needs the person is. */
 function RunWait({ wait }: { wait: Escalation }) {
   const open = useContext(OpenNeedsYouContext);
+  const bridge = useChatBridge();
   const said = taskLabel(wait);
+  const merges = wait.kind === 'merge-all';
   return <div className="plan-run-wait" title={wait.guide?.why ?? wait.reason}>
     <span aria-hidden="true"><StatusIndicator status="needs-you" size={14} /></span>
     <span className="plan-run-wait-text">{said}</span>
-    {open && <button type="button" className="task-row-action task-row-answer" aria-label={`Answer: ${said}`} onClick={open}>Answer</button>}
+    {open && <button type="button" className="task-row-action task-row-answer" aria-label={`${merges ? 'Merge all' : 'Answer'}: ${said}`} onClick={merges ? () => bridge.post({ type: 'isolationAction', action: 'merge' }) : open}>{merges ? 'Merge all' : 'Answer'}</button>}
   </div>;
 }
 

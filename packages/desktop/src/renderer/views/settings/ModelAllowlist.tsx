@@ -71,7 +71,7 @@ export function ModelAllowlist({ runnerId, runnerName, models, ids, disabled, er
   /** Why the runner listed nothing, as core words it: a signed-out agent says how to sign in, which a refresh cannot fix. */
   error?: string;
   /** Resolves once the host has answered; a refused write leaves `ids` as it was. */
-  onCommit(ids: string[] | null): Promise<void> | void;
+  onCommit(ids: string[] | null): Promise<unknown> | void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');

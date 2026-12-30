@@ -25,9 +25,8 @@ const isPathRepo = (preview: IsolationPreview, i: number) => preview.repos[i]?.p
 
 /**
  * Which repositories and branches Ordewell found and whether code tasks get
- * isolated worktrees, on both first screens: a card of its own, so the one
- * block on the screen that describes the workspace reads as a thing rather
- * than as more prose. The text is selectable and wraps, so a long path or
+ * isolated worktrees, on a plan's own card. The first screen says only what is
+ * uncommitted, in one line of its own (`uncommittedNotice`). The text is selectable and wraps, so a long path or
  * branch stays whole in a narrow sidebar.
  */
 export default function IsolationNotice({ preview }: IsolationNoticeProps) {

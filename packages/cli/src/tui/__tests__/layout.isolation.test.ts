@@ -261,20 +261,20 @@ describe('handoff overlay frame', () => {
     expect(out).toContain('enter confirms · esc cancels');
   });
 
-  it('renders the blocked-run question with the reason and all three choices', () => {
+  it('renders the blocked-run question with the reason and each choice', () => {
     const out = frame(initialState({
       sessionId: 's1', rows: 30, cols: 90,
       overlay: {
         kind: 'picker',
         picker: {
           title: 'Run blocked by uncommitted changes', hint: 'Tracked files have uncommitted changes',
-          items: [{ id: 'stash', label: 'Stash and continue' }, { id: 'shared', label: 'Run without isolation' }, { id: 'cancel', label: 'Cancel' }],
+          items: [{ id: 'last-commit', label: 'Start from my last commit' }, { id: 'shared', label: 'Run without isolation' }, { id: 'cancel', label: 'Cancel' }],
           filter: '', index: 0, multi: false, chosen: [], filterable: false, action: { kind: 'isolation-blocked' },
         },
       },
     }));
 
     expect(out).toContain('Tracked files have uncommitted changes');
-    for (const label of ['Stash and continue', 'Run without isolation', 'Cancel']) expect(out).toContain(label);
+    for (const label of ['Start from my last commit', 'Run without isolation', 'Cancel']) expect(out).toContain(label);
   });
 });

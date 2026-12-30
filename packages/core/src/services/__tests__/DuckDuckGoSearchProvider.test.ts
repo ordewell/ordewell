@@ -64,6 +64,16 @@ describe('parseSearchHits markup tolerance', () => {
     ]);
   });
 
+  it('adds no space where a match is highlighted inside a word', () => {
+    const html = `
+      <a class='result-link' href="https://a.example/">Run <b>Node</b>.js</a>
+      <table><tr><td class='result-snippet'>Start <b>node</b> with <b>--watch</b>-path (or <b>nodemon</b>).<br>Two<span>words</span></td></tr></table>`;
+
+    expect(parseSearchHits(html)).toEqual([
+      { title: 'Run Node.js', url: 'https://a.example/', snippet: 'Start node with --watch-path (or nodemon). Two words' },
+    ]);
+  });
+
   it('keeps a reference to a number past Unicode as written instead of failing the search', () => {
     const html = '<a class="result-link" href="https://a.example/">Bad &#9999999999; caf&eacute;</a>';
 

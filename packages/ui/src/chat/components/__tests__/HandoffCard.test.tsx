@@ -37,8 +37,8 @@ describe('HandoffCard (ADR-0013)', () => {
   it('offers a phone the merge, and no diff it cannot open', () => {
     const onAction = vi.fn();
     render(<TouchContext.Provider value={{ commands: [] }}><HandoffCard {...handoff} onAction={onAction} /></TouchContext.Provider>);
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Merge', 'Clean up', 'Discard']);
-    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Merge all', 'Clean up', 'Discard']);
+    fireEvent.click(screen.getByRole('button', { name: 'Merge all' }));
     expect(onAction).toHaveBeenCalledExactlyOnceWith('merge');
   });
 
@@ -57,7 +57,7 @@ describe('HandoffCard (ADR-0013)', () => {
     render(<HandoffCard repos={[{ ...handoff.repos[0], landed: [] }]} landed={[]} failed={2} onAction={vi.fn()} />);
 
     expect(document.querySelector('.isolation-handoff-title')?.textContent).toBe('Run ended: 2 failed');
-    expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Merge all' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Review diff' })).toBeNull();
     expect(screen.getByText(/Retry/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Clean up' })).toBeTruthy();
@@ -66,7 +66,7 @@ describe('HandoffCard (ADR-0013)', () => {
   it('offers review, merge, clean up and discard', () => {
     render(<HandoffCard {...handoff} onAction={vi.fn()} />);
 
-    for (const label of ['Review diff', 'Merge', 'Clean up', 'Discard']) {
+    for (const label of ['Review diff', 'Merge all', 'Clean up', 'Discard']) {
       expect(screen.getByText(label)).toBeTruthy();
     }
   });
@@ -76,7 +76,7 @@ describe('HandoffCard (ADR-0013)', () => {
     render(<HandoffCard {...handoff} onAction={onAction} />);
 
     fireEvent.click(screen.getByText('Review diff'));
-    fireEvent.click(screen.getByText('Merge'));
+    fireEvent.click(screen.getByText('Merge all'));
     fireEvent.click(screen.getByText('Clean up'));
     fireEvent.click(screen.getByText('Discard'));
 
@@ -90,7 +90,7 @@ describe('HandoffCard — deferred to the supervisor', () => {
     render(<HandoffCard {...handoff} deferredTo="supervisor" onAction={onAction} />);
 
     expect(screen.getByText(/supervisor may merge this when it wakes/i)).toBeTruthy();
-    fireEvent.click(screen.getByText('Merge'));
+    fireEvent.click(screen.getByText('Merge all'));
     expect(onAction).toHaveBeenCalledWith('merge');
     for (const label of ['Review diff', 'Clean up', 'Discard']) expect(screen.getByText(label)).toBeTruthy();
   });
@@ -123,14 +123,12 @@ describe('HandoffCard — repo group (ADR-0014)', () => {
     const paths = [...document.querySelectorAll('.isolation-handoff-repo-path')].map((el) => el.textContent);
     expect(paths).toEqual(['api', 'web']);
     expect(screen.getByText('Merge all')).toBeTruthy();
-    expect(screen.queryByText('Merge')).toBeNull();
   });
 
-  it('posts merge for a group of one, as before', () => {
+  it('names the merge the same for one repository, and draws it no repository row', () => {
     render(<HandoffCard {...handoff} onAction={vi.fn()} />);
 
-    expect(screen.getByText('Merge')).toBeTruthy();
-    expect(screen.queryByText('Merge all')).toBeNull();
+    expect(screen.getByText('Merge all')).toBeTruthy();
     expect(document.querySelector('.isolation-handoff-repo')).toBeNull();
   });
 

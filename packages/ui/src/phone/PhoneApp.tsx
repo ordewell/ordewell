@@ -15,7 +15,7 @@ import { ChatBridgeContext } from '../bridge';
 import { Button } from '../design/Button';
 import { LoadingState } from '../design/LoadingState';
 import { ChildScreen } from './ChildScreen';
-import { ANSWERS, CHAT, childChat, NEEDS, PhoneDrafts, taskChat } from './drafts';
+import { ANSWERS, CHAT, childChat, NEEDS, PhoneDrafts, PLAN_ANSWERS, taskChat } from './drafts';
 import type { PhoneFiles } from './files';
 import { landOn, leaveLanding } from './landing';
 import { answerTo, PHONE_COMMANDS } from './commands';
@@ -146,12 +146,14 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
   const session = useSession(host);
   const { state, children: tree } = session;
   const { skills } = state;
-  const touch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, childSkills: skills.filter((skill) => !skill.userOnly), answerInChild: (command) => answerTo(command, 'in the main planner\'s chat'), draft: drafts.of(CHAT), files: files?.of(CHAT), sentFiles: files?.sent }), [drafts, files, skills]);
+  const connected = useConnected(transport);
+  const outdated = !connected || session.behind === true;
+  const touch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, childSkills: skills.filter((skill) => !skill.userOnly), answerInChild: (command) => answerTo(command, 'in the main planner\'s chat'), draft: drafts.of(CHAT), answers: drafts.of(PLAN_ANSWERS), behind: outdated, files: files?.of(CHAT), sentFiles: files?.sent }), [drafts, files, skills, outdated]);
   const [was] = useState(() => readKept(kept));
   const [place, setPlace] = useState<Place>(was?.place ?? MAIN);
   const { taskId: onTask, childId: inChild } = place;
   const [removedFiles] = useState(() => new Set<string>());
-  const taskTouch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, removedFiles, ...(onTask === undefined ? {} : { draft: drafts.of(taskChat(inChild, onTask)) }), ...(onTask === undefined || inChild !== undefined ? {} : { files: files?.of(taskChat(undefined, onTask)) }) }), [drafts, files, inChild, onTask, removedFiles]);
+  const taskTouch = useMemo((): TouchSurface => ({ commands: PHONE_COMMANDS, removedFiles, ...(onTask === undefined ? {} : { draft: drafts.of(taskChat(inChild, onTask)), sends: drafts.sendsTo(taskChat(inChild, onTask)) }), ...(onTask === undefined || inChild !== undefined ? {} : { files: files?.of(taskChat(undefined, onTask)) }) }), [drafts, files, inChild, onTask, removedFiles]);
   const [looks, setLooks] = useState<Readonly<Record<string, PlanLook>>>(was?.looks ?? {});
   const setLook = useCallback((plan: string, look: PlanLook) => setLooks((now) => ({ ...now, [plan]: look })), []);
   const main = looks[MAIN_PLAN] ?? {};
@@ -236,7 +238,6 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
   gone.current = path.filter((id) => id === place.childId || gone.current.includes(id));
   const nameOf = (childId: string): string => tree.find(({ sessionId }) => sessionId === childId)?.title ?? host.childPlan(childId).getSnapshot().view?.child.title ?? 'Subplanner';
 
-  const connected = useConnected(transport);
   const [asked, setAsked] = useState(false);
   const failed = !host.showing && session.opening === undefined && Boolean(state.error);
   const holds = place.childId === undefined ? tasks : !host.showing ? [] : host.childPlan(place.childId).getSnapshot().view?.plan?.tasks ?? [];
@@ -259,7 +260,7 @@ export function PhoneApp({ host, transport, navigation, onSettings, onWaiting, k
   // Not before the session itself is there: until then the host is on a blank one, whose subplanners go with it.
   const { showing } = host;
   // Nobody knows how it goes on: what was at work is drawn as it was, with nothing that moves (phone.css).
-  const behind = !connected || session.behind || (at !== undefined && showing && host.childPlan(at).getSnapshot().behind);
+  const behind = outdated || (at !== undefined && showing && host.childPlan(at).getSnapshot().behind);
   useEffect(() => (at === undefined || !showing ? undefined : host.childPlan(at).subscribe(() => named((n) => n + 1))), [host, at, showing]);
 
   if (!host.showing) {

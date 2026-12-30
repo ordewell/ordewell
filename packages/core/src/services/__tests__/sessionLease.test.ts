@@ -120,6 +120,13 @@ describe('the session lease (ADR-0049)', () => {
     expect(second.planState).not.toBeNull();
   });
 
+  it.each([[[1]], [[0]], [[-5]], [[4242, 1.5]]])('takes no word from a lease that names runner groups no host could have: %j', (runnerGroups) => {
+    adopt(sessionOn(host({ id: 'host-a', pid: 37797, runnerGroups: () => runnerGroups })));
+    const second = sessionOn(host({ id: 'host-b', alive: () => false, groupAlive: () => true }));
+    adopt(second);
+    expect(second.planState).not.toBeNull();
+  });
+
   it('keeps refusing a takeover while runners the dead holder started still run, and names them', () => {
     adopt(sessionOn(host({ id: 'host-a', pid: 37797, runnerGroups: () => [4242, 4343] })));
     const groupsAlive = new Set([4343]);

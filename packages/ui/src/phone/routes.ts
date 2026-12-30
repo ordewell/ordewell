@@ -31,7 +31,7 @@ const SESSION_ROUTES = [
   'plans.checkpointApprove', 'plans.checkpointReject', 'plans.resolveConflict',
   'plans.converseMessage', 'plans.converseMessageNow', 'plans.queueMessage', 'plans.unqueueMessage', 'plans.cancelResend',
   'plans.compact', 'plans.retryCompact', 'approvals.decide',
-  'settings.get', 'settings.update', 'settings.subplannerNote', 'models.list', 'runners.list', 'runners.setEnabled', 'runners.judgePick', 'skills.list', 'workspaces.isolationPreview',
+  'settings.get', 'settings.update', 'settings.subplannerNote', 'settings.trailerNote', 'models.list', 'runners.list', 'runners.setEnabled', 'runners.judgePick', 'skills.list', 'workspaces.isolationPreview',
 ] as const satisfies readonly DaemonRouteId[];
 
 /** The app's own calls about the session on screen, held to it as the page's are: the page asks for a file to be shown, and is never given one. */

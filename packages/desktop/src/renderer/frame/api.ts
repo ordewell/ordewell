@@ -31,6 +31,8 @@ export interface SidebarSection {
    * Merge all stay below. `title` still names the section's region.
    */
   ownsHeading?: boolean;
+  /** Drawn under the scrolling sections, always in view and over none of them, as Changes' Merge all is. */
+  foot?: boolean;
   /** Icon buttons at the right of the section's header, such as Sessions' +. */
   actions?(): ReactNode;
   render(): ReactNode;

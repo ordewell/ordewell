@@ -58,9 +58,9 @@ export class AgentRefusedStart extends Error {
 }
 
 /**
- * A runner whose agent offers no way to take a saved session up again, found
- * only once it has said what it can: a Continue it was started for cannot
- * happen on it, now or later (ADR-0018 K1).
+ * A runner that cannot take the saved session up: its agent offers no way back
+ * into one, no longer has it, or keeps it for another folder. A Continue goes on
+ * as a fresh start of its task (ADR-0018 K1).
  */
 export class SessionNotResumable extends Error {
   constructor(message: string) {

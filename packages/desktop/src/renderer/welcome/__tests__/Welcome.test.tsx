@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { RUNNER_IDS } from '@ordewell/core/plan-utils';
 import { patient } from '@ordewell/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DaemonCallResult, DaemonStatus, OrdewellBridge, RecentWorkspace, TerminalEvent, TerminalOpenResult, TerminalOpenSpec } from '../../../shared/bridge';
+import type { DaemonCallResult, DaemonStatus, OrdewellBridge, RecentWorkspace, TerminalEvent, TerminalOpenResult, TerminalOpenSpec, UpdateCheckOutcome, UpdateState } from '../../../shared/bridge';
 import { Welcome } from '../../Welcome';
 
 vi.mock('../../views/terminal/xterm', async () => (await import('../../test/xtermMock')).fakeXtermModule());
@@ -71,6 +71,7 @@ function installBridge({ recents = [], routes = {}, platform = 'darwin' }: {
       unforgetWorkspace: vi.fn(() => Promise.resolve(recents)),
       rememberRecent: vi.fn(() => Promise.resolve()),
       openDroppedFolder: vi.fn(() => Promise.resolve({ ok: true })),
+      onMenuCommand: vi.fn(() => () => undefined),
       onRecentsChange: vi.fn((cb: () => void) => { recentsListeners.add(cb); return () => { recentsListeners.delete(cb); }; }),
     },
     daemon: {
@@ -131,6 +132,63 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('Welcome: Check for Updates… with no project open', () => {
+  const state = { current: '1.2.0', method: 'download' as const, updater: { phase: 'idle' as const } };
+
+  function withUpdates(outcome: UpdateCheckOutcome, found: Partial<UpdateState> = {}): { choose(command: string): void; update: Record<string, ReturnType<typeof vi.fn>> } {
+    const bridge = installBridge();
+    const chosen = new Set<(command: string) => void>();
+    bridge.app.onMenuCommand = vi.fn((cb: (command: string) => void) => { chosen.add(cb); return () => { chosen.delete(cb); }; });
+    const update = {
+      state: vi.fn(async () => ({ ...state, ...found })),
+      onChange: vi.fn(() => () => undefined),
+      check: vi.fn(async () => outcome),
+      download: vi.fn(async () => undefined),
+    };
+    Object.assign(window.ordewell, { update });
+    return { choose: (command) => act(() => { for (const cb of [...chosen]) cb(command); }), update };
+  }
+
+  it('says so when this is the latest version, as a project window does, and OK puts it away', async () => {
+    const { choose } = withUpdates({ kind: 'up-to-date' });
+    render(<Welcome status={CONNECTED} />);
+    choose('update.check');
+    expect(await screen.findByRole('heading', { name: "You're up to date" })).toBeInTheDocument();
+    expect(await screen.findByText('Ordewell 1.2.0 is the latest version.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(screen.queryByRole('heading', { name: "You're up to date" })).toBeNull());
+  });
+
+  it('offers a newer version it finds, and says when it could not look', async () => {
+    const newer = withUpdates({ kind: 'available', latest: '1.3.0' }, { latest: '1.3.0' });
+    const { unmount } = render(<Welcome status={CONNECTED} />);
+    newer.choose('update.check');
+    expect(await screen.findByRole('heading', { name: 'Ordewell 1.3.0 is available. You have 1.2.0.' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+    unmount();
+
+    const failing = withUpdates({ kind: 'failed', message: 'No answer from the server.' });
+    render(<Welcome status={CONNECTED} />);
+    failing.choose('update.check');
+    expect(await screen.findByText('No answer from the server.')).toBeInTheDocument();
+  });
+
+  it('stays quiet until asked, whatever is known and whatever else the menu runs', async () => {
+    const { choose, update } = withUpdates({ kind: 'up-to-date' }, { latest: '1.3.0' });
+    render(<Welcome status={CONNECTED} />);
+    await screen.findByText('Ordewell 0.4.0');
+    choose('layout.reset');
+    expect(update.check).not.toHaveBeenCalled();
+    expect(screen.queryByText(/is available/)).toBeNull();
+  });
+
+  it('answers at once in a window opened for the question', async () => {
+    withUpdates({ kind: 'up-to-date' });
+    render(<Welcome status={CONNECTED} checkUpdates />);
+    expect(await screen.findByRole('heading', { name: "You're up to date" })).toBeInTheDocument();
+  });
 });
 
 describe('Welcome: the hero and the footer', () => {
@@ -456,18 +514,6 @@ describe('Welcome: runners', () => {
     }
   });
 
-  it('says how to install an agent when there is none, and what to watch for someone just looking', async () => {
-    const bridge = installBridge({ routes: { 'runners.list': () => ok({ runners: [] }) } });
-    render(<Welcome status={CONNECTED} />);
-    const runners = section('Runners');
-    expect(await within(runners).findByText('curl -fsSL https://claude.ai/install.sh | bash')).toBeInTheDocument();
-    expect(within(runners).getByRole('button', { name: 'Copy the Claude Code install command' })).toBeInTheDocument();
-    expect((runners.querySelector('details.welcome-more') as HTMLDetailsElement).open).toBe(false);
-
-    fireEvent.click(within(runners).getByRole('link', { name: 'Watch the film' }));
-    expect(bridge.shell.openExternal).toHaveBeenCalledWith('https://ordewell.ai/#run');
-  });
-
   it('offers the sign-in command of a signed-out agent to copy', async () => {
     installBridge({ routes: { 'runners.list': () => ok(RUNNERS) } });
     render(<Welcome status={CONNECTED} />);
@@ -588,17 +634,46 @@ describe('Welcome: runners', () => {
     expect(await within(runners).findByRole('alert')).toHaveTextContent('The daemon refused the Custom endpoint.');
   });
 
-  it('lists every runner core ships when none is installed, each with its install page', async () => {
-    installBridge({ routes: { 'runners.list': () => ok({ runners: [] }) } });
+  it('offers two ways to start when nothing is installed, and every agent core ships behind the first', async () => {
+    const bridge = installBridge({ routes: { 'runners.list': () => ok({ runners: [] }) } });
     render(<Welcome status={CONNECTED} />);
     const runners = section('Runners');
-    await waitFor(() => expect(runners.querySelectorAll('[data-runner]')).toHaveLength(RUNNER_IDS.length));
-    fireEvent.click(within(runners).getByText(`More agents (${RUNNER_IDS.length})`));
-    // Antigravity CLI, DeepSeek Harness, Grok Build and Kimi Code have no colour of their own yet: each is named on the neutral badge.
+    await within(runners).findByRole('heading', { name: 'Ordewell needs a coding agent or an API key to start.' });
+    expect(within(runners).getAllByRole('button').map((button) => button.textContent)).toEqual(['Choose a coding agent', 'Add an API key']);
+    fireEvent.click(within(runners).getByRole('link', { name: 'Watch the film' }));
+    expect(bridge.shell.openExternal).toHaveBeenCalledWith('https://ordewell.ai/#run');
+    expect(runners).not.toHaveTextContent('Claude Code');
+
+    fireEvent.click(within(runners).getByRole('button', { name: 'Choose a coding agent' }));
     for (const name of ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'GitHub Copilot CLI', 'Qwen Code', 'Cline', 'Gemini CLI', 'Cursor', 'goose', 'Antigravity CLI', 'DeepSeek Harness', 'Grok Build', 'Kimi Code']) {
-      expect(within(runners).getByTitle(name)).toBeInTheDocument();
+      expect(within(runners).getByText(name)).toBeInTheDocument();
     }
-    expect(within(runners).getAllByRole('button', { name: 'Docs' })).toHaveLength(RUNNER_IDS.length);
+    fireEvent.click(within(runners).getByRole('button', { name: /^Codex/ }));
+    fireEvent.click(within(runners).getByRole('link', { name: 'Codex install guide' }));
+    expect(bridge.shell.openExternal).toHaveBeenCalledWith('https://github.com/openai/codex');
+  });
+
+  // Perplexity's key plans and adds no runner, so the runner list alone looks like no key at all.
+  it('does not ask for a key when the one set only plans, and still offers the agents', async () => {
+    installBridge({ routes: { 'runners.list': () => ok({ runners: [] }), 'models.list': () => ok({ providers: ['perplexity'] }) } });
+    render(<Welcome status={CONNECTED} />);
+    const runners = section('Runners');
+    expect(await within(runners).findByText(`More agents (${RUNNER_IDS.length})`)).toBeInTheDocument();
+    expect(within(runners).queryByRole('heading', { name: /^Ordewell needs/ })).toBeNull();
+    expect(within(runners).getByRole('button', { name: 'Set API key…' })).toBeInTheDocument();
+  });
+
+  it('still offers the two ways when the catalog names a provider whose runner the list does not have', async () => {
+    installBridge({ routes: { 'runners.list': () => ok({ runners: [] }), 'models.list': () => ok({ providers: ['openrouter'] }) } });
+    render(<Welcome status={CONNECTED} />);
+    expect(await within(section('Runners')).findByRole('button', { name: 'Choose a coding agent' })).toBeInTheDocument();
+  });
+
+  it('opens the key entry on Add an API key', async () => {
+    installBridge({ routes: { 'runners.list': () => ok({ runners: [] }) } });
+    render(<Welcome status={CONNECTED} />);
+    fireEvent.click(await within(section('Runners')).findByRole('button', { name: 'Add an API key' }));
+    expect(within(await screen.findByRole('dialog')).getByRole('combobox', { name: 'Provider' })).toBeInTheDocument();
   });
 
   it('shows skeleton runners until the daemon connects', () => {

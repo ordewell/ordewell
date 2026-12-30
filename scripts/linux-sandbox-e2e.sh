@@ -10,6 +10,9 @@
 # ORDEWELL_SANDBOX_SETUP=none installs nothing and changes no policy: the host
 # must already start bubblewrap. npm run test:changed runs it that way, and
 # whatever else this script is given goes to vitest.
+#
+# ORDEWELL_SANDBOX_SETUP=only sets the host up and runs no suite: CI's desktop
+# e2e job, whose app plans in the sandbox, runs it that way.
 set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
@@ -96,6 +99,10 @@ if [ "${ORDEWELL_SANDBOX_SETUP:-}" = none ]; then
   bwrap --ro-bind / / true
 else
   setup
+fi
+
+if [ "${ORDEWELL_SANDBOX_SETUP:-}" = only ]; then
+  exit 0
 fi
 
 ORDEWELL_REQUIRE_SANDBOX=1 npm run test:sandbox -w packages/core -- "$@"

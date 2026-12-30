@@ -28,7 +28,7 @@ vi.mock('@ordewell/core', async (original) => {
   return { ...actual, isDaemonRunning: async () => spawned.calls.length > 0 && Date.now() >= ready.at, isSea: () => sea.value };
 });
 
-import { daemonCommand, startDaemon, tuiDaemonOutlives } from '../daemon';
+import { daemonCommand, ensureDaemon, startDaemon, tuiDaemonOutlives } from '../daemon';
 import { handleWeb } from '../commands/web';
 import { loadEnvFile } from '../utils/env';
 import { globalEnvFile, writeEnvFileVars } from '@ordewell/core';
@@ -192,6 +192,28 @@ describe('a daemon start that takes a while', () => {
     expect(waiting[0]).toContain('port 5125');
     expect(waiting[0]).toMatch(/Its log: .+/);
     expect(lines.at(-1)).toContain('Server started on http://127.0.0.1:5125');
+  });
+
+  it('puts all of it on stderr for a command that only needs the daemon, whose stdout is its own', async () => {
+    vi.useFakeTimers();
+    ready.at = Date.now() + 8_000;
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const needed = ensureDaemon(5130);
+      await vi.advanceTimersByTimeAsync(9_000);
+      await needed;
+      const said = error.mock.calls.map(([line]) => String(line));
+      expect(said).toEqual([
+        expect.stringMatching(/^Server not running/),
+        expect.stringMatching(/^Still waiting/),
+        expect.stringMatching(/^Server started on http:\/\/127\.0\.0\.1:5130/),
+      ]);
+      expect(log).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
   });
 
   it('says nothing more when the daemon answers at once', async () => {

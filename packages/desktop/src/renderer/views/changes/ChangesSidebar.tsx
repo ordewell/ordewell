@@ -8,6 +8,7 @@ import type { FrameApi, Unregister } from '../../frame/api';
 import { SectionHead } from '../../frame/Sidebar';
 import { useDisclosure } from '../../frame/store';
 import { daemonHost, type DaemonHost } from '../../session/DaemonHost';
+import { primaryAction, RUN_ACTION_LABEL, runActions } from '../../session/primaryAction';
 import { useSession } from '../../session/useSession';
 import { useDaemonReturns } from '../../useDaemonReturns';
 import { all } from '../Stub';
@@ -395,7 +396,6 @@ export function ChangesList({ api, host }: { api: FrameApi; host: DaemonHost }):
   const gated = [...walkPlan(run.tasks)].filter(({ task }) => (task.mergeGate?.length ?? 0) > 0);
   const handoff = run.handoff ?? run.runMerge;
   const repos = handoff ? handoff.repos.map((r) => r.path) : [];
-  const mergeable = hasLanded(run);
 
   const heading = useId();
   const list = useId();
@@ -416,7 +416,7 @@ export function ChangesList({ api, host }: { api: FrameApi; host: DaemonHost }):
 
   return (
     <div className="changes" key={sessionId}>
-      {/* Review folds the task list alone: the whole run, the waits and Merge all are this sidebar's actions, never folded away. */}
+      {/* Review folds the task list alone: the whole run and the waits are this sidebar's own, never folded away. */}
       <SectionHead id={heading} title="Review" count={tasks.length} showZero={!reviewing} open={reviewing} onToggle={setReviewing} controls={list} />
       <div className="changes-search">
         <input
@@ -441,26 +441,33 @@ export function ChangesList({ api, host }: { api: FrameApi; host: DaemonHost }):
         </div>
       )}
       {handoff && repos.length > 0 && <RunGroup host={host} repos={repos} filter={filter} round={round} open={open} />}
-      {mergeable && (
-        <div className="changes-merge">
-          <Button variant="primary" icon={GitMerge} onClick={() => { void mergeAll(api, host); }}>Merge all…</Button>
-        </div>
-      )}
+    </div>
+  );
+}
+
+/** Apart from the lists above it: the sidebar's foot, in view however long they are. */
+function MergeRun({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.Element | null {
+  const { state } = useSession(host);
+  if (!hasLanded(state.run)) return null;
+  return (
+    <div className="changes-merge">
+      <Button variant="primary" icon={GitMerge} onClick={() => { void mergeAll(api, host); }}>Merge all</Button>
     </div>
   );
 }
 
 export function register(api: FrameApi): Unregister {
   const host = daemonHost(api.workspace);
-  // Review & Merge all's review step, and every Merge all behind the preflight (ADR-0062 G8).
+  // Every Merge all goes behind the preflight (ADR-0062 G8), and the run's diff is drawn here.
   host.setReviewer({ open: () => api.showActivity('changes'), mergeAll: () => mergeAll(api, host) });
   return all(
     api.registerSidebar({ activity: 'changes', id: 'review', title: 'Review', order: 10, ownsHeading: true, render: () => <ChangesList api={api} host={host} /> }),
-    // A palette entry only: the ⋯ menu's Merge all is the plan's, which follows the run's actions.
+    api.registerSidebar({ activity: 'changes', id: 'merge', title: 'Merge all', order: 100, ownsHeading: true, foot: true, render: () => <MergeRun api={api} host={host} /> }),
+    // For the palette while Merge all is the title bar's button, which the plan's own command leaves out.
     api.registerCommand({
       id: 'changes.mergeAll',
-      title: 'Merge all…',
-      enabled: () => !api.readOnly && !host.getSnapshot().readOnly && hasLanded(host.getSnapshot().state.run),
+      title: RUN_ACTION_LABEL.merge,
+      enabled: () => !api.readOnly && !host.getSnapshot().readOnly && primaryAction(runActions(host.getSnapshot().state)) === 'merge',
       run: () => { void mergeAll(api, host); },
     }),
     () => host.setReviewer(null),

@@ -22,102 +22,47 @@ const welcome = (over: Partial<TuiState> = {}): TuiState => initialState({ rows:
 const text = (state: TuiState): string => render(state).map(stripAnsi).join('\n');
 const flat = (state: TuiState): string => text(state).replace(/\s+/g, ' ');
 
-describe('the welcome repositories and branches', () => {
-  it('says it is checking while the launch read is on its way, and claims no repository yet', () => {
-    const out = text(welcome());
-
-    expect(out).toMatch(/^Repositories(\s|$)/m);
-    expect(out).toContain('Checking repositories…');
-    expect(out).not.toContain('No Git repository');
+describe('the welcome repositories', () => {
+  it('are not named while nothing in them is uncommitted, nor before they are read', () => {
+    const plain = text(welcome({ isolationPreview: preview('no-repo') }));
+    for (const isolationPreview of [undefined, null, preview('ready', [on('.', 'main')]), preview('failed', [], { error: 'git did not answer' }), preview('no-commits', [on('api', 'main')])]) {
+      expect(text(welcome({ isolationPreview }))).toBe(plain);
+    }
+    expect(plain).not.toMatch(/repositor|worktree|branch/i);
   });
 
-  it('says it is checking again during a refresh rather than keeping the last answer', () => {
-    const state = welcome({ isolationPreview: null });
-
-    expect(text(state)).toContain('Checking repositories…');
-  });
-
-  it('names the repository, its branch and the commit, and that code tasks get isolated worktrees', () => {
-    const out = text(welcome({ isolationPreview: preview('ready', [on('.', 'main')]) }));
-
-    expect(out).toMatch(/^Repositories(\s|$)/m);
-    expect(out).toContain('This workspace · on main (a1b2c3d)');
-    expect(out).toContain('Code tasks run in isolated git worktrees from the branches below.');
-  });
-
-  it('lists every repository of a group with its own branch or detached HEAD', () => {
-    const out = text(welcome({
-      isolationPreview: preview('ready', [
-        on('services/api', 'feature/x'),
-        { path: 'web', head: { kind: 'detached', commit: 'deadbee' }, dirty: false },
-        { path: 'libs/core', head: { kind: 'branch', branch: 'release/2.0', commit: 'c0ffee1' }, dirty: false },
-      ]),
-    }));
-
-    expect(out).toContain('services/api · on feature/x (a1b2c3d)');
-    expect(out).toContain('web · detached HEAD at deadbee');
-    expect(out).toContain('libs/core · on release/2.0 (c0ffee1)');
-  });
-
-  it('says plainly that tasks run in the workspace without isolated worktrees when there is no repository', () => {
-    const out = text(welcome({ isolationPreview: preview('no-repo') }));
-
-    expect(out).toContain('No Git repository detected. Tasks run in the workspace without isolated worktrees.');
-    expect(out).not.toContain('This workspace ·');
-  });
-
-  it('does not turn a failed read into no repository, and gives the reason', () => {
-    const out = flat(welcome({ isolationPreview: preview('failed', [], { error: 'git did not answer' }) }));
-
-    expect(out).toContain("Could not read the Git repositories just now, so Ordewell can't say yet whether code tasks get isolated worktrees.");
-    expect(out).toContain('git did not answer');
-    expect(out).not.toContain('No Git repository');
-  });
-
-  it.each<[IsolationPreview['status'], string]>([
-    ['git-missing', 'Git was not found, so tasks run in the workspace without isolated worktrees.'],
-    ['disabled', 'Worktree isolation is turned off, so tasks run in the workspace without isolated worktrees.'],
-    ['no-commits', 'No repository has a commit yet, so tasks run in the workspace without isolated worktrees.'],
-  ])('words %s as itself, not as no repository', (status, words) => {
-    const out = flat(welcome({ isolationPreview: preview(status, [on('api', 'main')]) }));
-
-    expect(out).toContain(words);
-    expect(out).not.toContain('No Git repository');
-  });
-
-  it('names the uncommitted changes and the start-time decision a dirty tree waits on', () => {
+  it('name where something is uncommitted, and nothing else about it', () => {
     const out = flat(welcome({
       isolationPreview: preview('dirty', [on('api', 'main', { dirty: true }), on('web', 'main')], { shared: ['web'] }),
     }));
 
-    expect(out).toContain('api · on main (a1b2c3d) · uncommitted changes to tracked files');
-    expect(out).toContain('web · on main (a1b2c3d)');
-    expect(out).toContain('A run asks how to start; with the supervisor at Act it starts from your last commit');
-    expect(out).toContain('Shared live between tasks: web');
+    expect(out).toContain('Uncommitted changes in api.');
+    // The clean one, each commit and what is shared are the plan's own card's to say.
+    expect(out).not.toMatch(/web|a1b2c3d|Shared live/);
   });
 
-  it('keeps a long repository name and branch whole in a narrow pane, inside its width', () => {
+  it('keep a long repository name and branch whole in a narrow pane, inside its width', () => {
     const cols = 32;
     const state = welcome({
       rows: 40,
       cols,
-      isolationPreview: preview('ready', [on('services/an-extraordinarily-long-repository-name', 'feature/a-very-long-branch-name')]),
+      isolationPreview: preview('dirty', [on('services/an-extraordinarily-long-repository-name', 'feature/a-very-long-branch-name', { dirty: true })]),
     });
 
     for (const line of render(state)) expect(width(line)).toBeLessThanOrEqual(cols);
     expect(text(state).replace(/\s+/g, '')).toContain('services/an-extraordinarily-long-repository-name');
-    expect(flat(state)).toContain('Code tasks run in isolated git worktrees');
+    expect(flat(state)).toContain('Uncommitted changes in');
   });
 
-  it('stays inside a short terminal with many repositories, and scrolls back to the isolation wording', () => {
-    const repos = Array.from({ length: 12 }, (_, i) => on(`services/svc-${i}`, 'main'));
-    const state = welcome({ rows: 8, cols: 32, isolationPreview: preview('ready', repos) });
+  it('stay inside a short terminal when there are many, and scroll back to what they are about', () => {
+    const repos = Array.from({ length: 12 }, (_, i) => on(`services/svc-${i}`, 'main', { dirty: true }));
+    const state = welcome({ rows: 8, cols: 32, isolationPreview: preview('dirty', repos) });
 
     expect(render(state)).toHaveLength(8);
     for (const line of render(state)) expect(width(line)).toBeLessThanOrEqual(32);
     const max = chatScrollMax(state);
     expect(max).toBeGreaterThan(0);
-    const reachable = Array.from({ length: max + 1 }, (_, scroll) => flat({ ...state, scroll })).some((frame) => frame.includes('Code tasks run in isolated git worktrees'));
+    const reachable = Array.from({ length: max + 1 }, (_, scroll) => flat({ ...state, scroll })).some((frame) => frame.includes('Uncommitted changes in'));
     expect(reachable).toBe(true);
   });
 });
@@ -163,5 +108,17 @@ describe('the welcome preview discards a stale read', () => {
     const next = reduce(welcome({ isolationPreview: preview('ready', [on('.', 'main')]) }), { type: 'daemonReconnected' });
 
     expect(next.effects).toEqual([{ type: 'loadIsolationPreview' }]);
+  });
+});
+
+describe('the welcome preview when the terminal comes back to the front', () => {
+  it('is read again with the last answer left on screen, and only on the start screen', () => {
+    const state = welcome({ isolationPreview: preview('dirty', [on('.', 'main', { dirty: true })]) });
+
+    const back = reduce(state, { type: 'windowFocused' });
+    expect(back.effects).toEqual([{ type: 'loadIsolationPreview', quiet: true }]);
+    expect(back.state).toBe(state);
+
+    expect(reduce(welcome({ sessionId: 's1' }), { type: 'windowFocused' }).effects).toEqual([]);
   });
 });

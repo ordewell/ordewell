@@ -1,7 +1,7 @@
 import type { AiProvider } from '../../interfaces/IConfig';
 import type { RunnerManifest } from '../../plugins/types';
 import type { KeySignInRoute } from '../signInHint';
-import type { TaskRunnerFlags } from './AgentAdapter';
+import type { FirstUseNotice, TaskRunnerFlags } from './AgentAdapter';
 import type { AcpToolCall } from './acpSchema';
 import { AcpAdapter } from './AcpAdapter';
 import { acpOrdewellBinding } from './acpOrdewell';
@@ -292,17 +292,22 @@ export interface AcpCatalogIds {
 }
 
 /**
- * Another build that answers to the agent's command, one none of its
- * restriction's recordings was made on. A restricted start refuses it where it
- * can tell, and only there: what it cannot identify starts as the agent would.
+ * Another build that answers to the agent's command, on which its restriction
+ * is not shown to hold. A restricted start refuses it, and refuses as well
+ * what it cannot tell from it: only a command that names itself as the build
+ * the restriction was recorded on is started.
  */
 export interface AcpUntestedBuild {
   /** Whether a file of this name, the one the command leads to with its links followed, is that build's. */
   file(name: string): boolean;
-  /** Whether the first line the command prints for `--version` is that build's; absent, the command is not asked. */
-  versionLine?(line: string): boolean;
-  /** What the refusal says after naming the start it refused, with a command `platform`'s shell takes. */
-  refusal(platform: NodeJS.Platform): string;
+  /** Whether a line the command prints for `--version` is that build's. */
+  versionLine(line: string): boolean;
+  /** Whether a line the command prints for `--version` is the recorded build's. */
+  testedLine(line: string): boolean;
+  /** Whether `initialize`'s `_meta` is the recorded build's: the process that will do the work, whatever the command led to when it was asked. */
+  testedAnswer(meta: Readonly<Record<string, unknown>> | null | undefined): boolean;
+  /** What the refusal says after naming the start it refused, with a command `platform`'s shell takes; `unclear` where nothing named the build. */
+  refusal(platform: NodeJS.Platform, found: 'untested' | 'unclear'): string;
 }
 
 /** Spawn-level controls that take the agent's own write, shell and web tools away. */
@@ -350,7 +355,7 @@ export interface AcpRestriction {
    * never runs on a config it failed open on (ADR-0060, R3).
    */
   check?: { args: readonly string[] };
-  /** A build of the command these controls were never checked on, which the start refuses before the agent runs. */
+  /** A build of the command these controls are not shown to hold on, which the start refuses before the agent runs. */
   untestedBuild?: AcpUntestedBuild;
   /**
    * The restricted start registers Ordewell's tools alone, so the agent's
@@ -534,6 +539,13 @@ export interface AcpProfile {
    * {@link instructions} is `meta`, stays the adapter's.
    */
   sessionMeta?(mcp: { name: string }): Record<string, unknown>;
+  /**
+   * The agent answers a resume from any folder and goes on in the one the
+   * session was made in, whatever `cwd` it is given: its `session/list` is
+   * asked first, and a session of another folder is not taken up. An agent
+   * that refuses such a resume, or moves the session, needs none of it.
+   */
+  sessionKeepsFolder?: true;
   instructions: AcpInstructionsRoute;
   /**
    * Absent: the agent takes Ordewell's server in `session/new` and must
@@ -575,6 +587,12 @@ export interface AcpProfile {
    * absent, a refusal's note reaches no agent. Never on an allow or a cancel.
    */
   refusalMeta?(note: string): Record<string, unknown>;
+  /**
+   * What a person is told once of the agent that answered, read from
+   * `initialize`'s `_meta`: for a command that may lead to another vendor's
+   * build, where the manifest's own `firstUseNotice` cannot know it.
+   */
+  firstUse?(meta: Readonly<Record<string, unknown>> | null | undefined): FirstUseNotice | null;
   /**
    * Answers to the agent's own requests by method, for an agent that holds a
    * turn until the client replies to one (Cursor's `cursor/ask_question`).

@@ -208,6 +208,8 @@ export const ANTIGRAVITY_CLI_PROFILE: AcpProfile = {
   instructions: { kind: 'prompt' },
   // agy loads an MCP server's tools lazily through `call_mcp_tool` unless the session names it eager here (eager-mcp.jsonl).
   sessionMeta: (mcp) => ({ antigravity: { eagerMcpServers: [mcp.name] } }),
+  // agy 1.5.22 answers a resume from another folder, and lists the session under its first one still.
+  sessionKeepsFolder: true,
   // `agy acp` has no model flag; its model and thinking level are config
   // options the adapter sets after `session/new`. Its permission switch is a
   // flag: agy's session modes other than `default` still ask about some

@@ -48,7 +48,7 @@
 .changes-counts { flex: none; margin-left: auto; font: var(--ow-type-code-small); font-variant-numeric: tabular-nums; }
 .changes-added { color: var(--ow-status-passed); }
 .changes-removed { color: var(--ow-status-failed); }
-.changes-merge { display: flex; padding: var(--ow-space-2) var(--ow-space-3) 0; }
+.changes-merge { display: flex; padding: var(--ow-space-2) var(--ow-space-3); }
 .changes-merge .ow-button { min-width: 0; }
 
 .changes-skeleton { padding: var(--ow-space-half) 0; }

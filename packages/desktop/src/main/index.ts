@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, Notification, shell, Tray } from 'electron';
+import { app, BrowserWindow, Menu, nativeImage, nativeTheme, Notification, Tray } from 'electron';
 import {
   augmentedPath,
   connectRemote,
@@ -40,13 +40,13 @@ import { shellName } from './terminal/shellChoice';
 import { TerminalHost, type PtySpawn } from './terminal/TerminalHost';
 import { openWordLink } from './terminal/wordLink';
 import { closePrompt, onLastWindowClosed, quitPrompt, restartIntoUpdate, restartPrompt, type QuitPrompt } from './lifecycle';
+import { showMessageBox } from './dialogs';
 import { droppedFolder } from './droppedFolder';
 import { launchAction, launchDataOf, OpenProjectsMemory, parseLaunchArgs, type LaunchData } from './launch';
-import { menuTemplate } from './menu';
+import { menuTemplate, runMenuCommand } from './menu';
 import { registerNewWindowEntries } from './osEntries';
 import { ProjectOpener } from './projectOpener';
 import { AttentionNotifier } from './notifications';
-import { completeMacInstall } from './installCompletion';
 import { StartupLog } from './startupLog';
 import { PrefsStore } from './prefs';
 import { RecentsStore } from './recents';
@@ -58,7 +58,7 @@ import { feedbackNoticeEnv } from './firstRunFeedback';
 import { UpdateService, versionCheckEnv } from './updates';
 import { lockSession, lockWebContents, registerAppScheme, serveRenderer } from './security';
 import { isRemoteKey, WindowManager } from './windows';
-import { osSurfacesAllowed, quietTestApp, suppressOsSurfaces } from './testWindows';
+import { bringForward, osSurfacesAllowed, quietTestApp, suppressOsSurfaces } from './testWindows';
 import { APP_ORIGIN } from '../shared/csp';
 
 // A dev URL is honoured only from a source checkout: a packaged app that read
@@ -215,7 +215,7 @@ async function main(): Promise<void> {
     confirmClose: (win) => {
       const prompt = closePrompt(terminalHost.busy(shellName, win.webContents.id));
       if (!prompt) return undefined;
-      return dialog.showMessageBox(win, {
+      return showMessageBox(win, {
         type: 'warning',
         message: prompt.message,
         detail: prompt.detail,
@@ -333,7 +333,22 @@ async function main(): Promise<void> {
       // Reopening a remote folder connects first, which the welcome window's picker does.
       recents: list.filter((entry) => entry.host === undefined),
       actions: {
-        command: (command) => { focused()?.webContents.send(EVENTS.menuCommand, command); },
+        command: (command) => {
+          const send = (win: BrowserWindow): void => { win.webContents.send(EVENTS.menuCommand, command); };
+          runMenuCommand(command, {
+            focused: focused(),
+            send,
+            openForUpdates: () => {
+              const open = wm.all()[0];
+              if (!open) {
+                wm.openWelcome({ checkUpdates: true });
+                return;
+              }
+              bringForward(open);
+              send(open);
+            },
+          });
+        },
         openFolder: () => { void projects.pick(focused()); },
         openRecent: (path) => { void projects.open(focused(), path); },
         clearRecents: () => {
@@ -417,7 +432,7 @@ async function main(): Promise<void> {
   });
 
   const ask = async (prompt: QuitPrompt): Promise<boolean> => {
-    const answer = await dialog.showMessageBox({
+    const answer = await showMessageBox(undefined, {
       type: 'warning',
       message: prompt.message,
       detail: prompt.detail,
@@ -518,14 +533,6 @@ async function main(): Promise<void> {
   late.launch = (data) => { void launch(data, false); };
 
   await launch(thisLaunch, true);
-  if (mac && app.isPackaged && osSurfacesAllowed() && app.isInApplicationsFolder()) {
-    void completeMacInstall({
-      bundle: dirname(dirname(dirname(app.getPath('exe')))),
-      receipt: join(userData, 'install-completion.json'),
-      show: async (options) => (await dialog.showMessageBox(options)).response,
-      trash: (path) => shell.trashItem(path),
-    }).catch((error: unknown) => { console.warn(`[install] ${error instanceof Error ? error.message : String(error)}`); });
-  }
   // The welcome window can paint while the user's login profile resolves.
   // Only the daemon and its runners need the resulting PATH.
   process.env.PATH = await resolvedPath;

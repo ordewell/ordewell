@@ -1657,7 +1657,7 @@ test('the visual tour', async () => {
     await expect(reviewToggle()).toHaveAttribute('aria-expanded', 'false');
     await expect(need(changes).getByRole('region', { name: /^Task #1/ })).toHaveCount(0);
     await expect(need(changes).getByRole('region', { name: 'Whole run vs base' })).toBeVisible({ timeout: 30_000 });
-    await expect(need(changes).getByRole('button', { name: 'Merge all…' })).toBeVisible();
+    await expect(need(changes).getByRole('button', { name: 'Merge all' })).toBeVisible();
   }, {
     restore: async () => {
       if (await reviewToggle().getAttribute('aria-expanded') === 'false') await reviewToggle().click();
@@ -2098,15 +2098,15 @@ test('the visual tour', async () => {
   };
 
   await answerRunnersWith(NONE_INSTALLED);
-  // Folded under how to install one; opened here so the install cards are measured too.
-  await welcome3.getByText(/^More agents/).click({ timeout: 60_000 }).catch(() => undefined);
-  await state(welcome3, 'welcome-none-installed', 'Welcome with no agent installed: how to install one, and every install card with More agents open', async () => {
-    await expect(welcome3.getByRole('button', { name: 'Copy the Claude Code install command' })).toBeVisible();
-    await expect(welcome3.locator('.welcome-runner[data-state="missing"]')).toHaveCount(RUNNER_IDS.length, { timeout: 60_000 });
-    await expect(welcome3.getByRole('button', { name: 'Docs' })).toHaveCount(RUNNER_IDS.length);
+  // Behind the first of the two ways to start; opened here so the longest state is measured.
+  await welcome3.getByRole('button', { name: 'Choose a coding agent' }).click({ timeout: 60_000 }).catch(() => undefined);
+  await welcome3.getByRole('button', { name: /^Kimi Code/ }).click().catch(() => undefined);
+  await state(welcome3, 'welcome-none-installed', 'Welcome with no agent installed: every agent to choose from, the last one chosen', async () => {
+    await expect(welcome3.locator('.agent-choice')).toHaveCount(RUNNER_IDS.length, { timeout: 60_000 });
+    await expect(welcome3.getByRole('button', { name: 'Copy the Kimi Code install command' })).toBeVisible();
     await expect(welcome3.locator('.welcome-recent[data-state="loading"]')).toHaveCount(0, { timeout: 30_000 });
   }, {
-    ensure: async () => { await welcome3.locator(`.welcome-runner[data-runner="${RUNNER_IDS[RUNNER_IDS.length - 1]}"]`).evaluate((el) => el.scrollIntoView({ block: 'end' })); },
+    ensure: async () => { await welcome3.locator('.agent-choice').last().evaluate((el) => el.scrollIntoView({ block: 'end' })); },
   });
 
   await answerRunnersWith(DETECTION_FAILED);
@@ -2145,8 +2145,9 @@ test('the visual tour', async () => {
   await state(win3, 'planner-signed-out', 'The planner\'s first screen with Codex and Qwen Code signed out', async () => {
     const page = need(win3);
     await page.getByRole('button', { name: 'New session' }).click();
-    await expect(page.locator('.planner-auth-row[data-runner="codex"]')).toBeVisible({ timeout: 60_000 });
-    await expect(page.locator('.planner-auth-row[data-runner="qwen-code"]')).toBeVisible();
+    // Neither plans, so the first screen says nothing of them: Settings, two states on, does.
+    await expect(page.locator('.empty-state').getByText(/^Planner: /)).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('.planner-auth-row')).toHaveCount(0);
     // The planners are drawn as soon as the runner list answers, but the model catalog answers
     // later. The setup panel that holds the model picker is closed in a short window and open in a
     // taller one, so the visible-text wait passes at the first size and a later size opens the panel

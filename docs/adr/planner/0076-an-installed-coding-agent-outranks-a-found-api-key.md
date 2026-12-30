@@ -72,10 +72,12 @@ vendor's key.
 Every host reads this one rule, so the daemon, the CLI, the terminal UI, the
 desktop app and VS Code agree. When a found key is passed over this way,
 `BaseConfig.unusedPlanningKey` names its vendor, the daemon's settings answer
-carries it (`unusedPlanningKey`), and each surface's first screen says once who
-plans, why, and where to change it, in core's one wording
+carries it (`unusedPlanningKey`), and each surface's first screen names who
+plans. Why the key does not, and where to change it, is one click away: the
+Planner block of Settings says it in core's wording
 (`describeUnusedPlanningKey`): "Planning with Claude Code. An OpenAI key was
-found and is not used for planning; /planner changes that."
+found and is not used for planning; /planner changes that." The terminal's
+`/planner` lists both.
 
 An API planner still has no default model. When one plans with none, because
 no agent is installed or the user chose it, the goal is still refused, and the
@@ -146,11 +148,12 @@ the desktop host's messages.
   first goal with no setup.
 - A user who wants an API planner while an agent is installed picks it with
   `/planner`, or saves a model for it; adding a key alone no longer switches.
-- The welcome's line is the one place a passed-over key is mentioned; a surface
-  that drops it leaves a user wondering why their key is idle.
+- A passed-over key is mentioned only where the planner is chosen; the first
+  screen says who plans, which is what a new user needs there.
 
 ## History
 
 - 2026-11-21 — accepted and implemented.
 - 2026-11-24 — detection's default skips an installed agent known to be signed out for one signed in or unchecked; the signed-out check reads that probe's verdicts, so a key takes over in production; the signed-out refusal names a signed-in agent and `/planner`.
 - 2026-12-14 — a `/planner` pick is the session's own and sets the default a new session starts from; `AI_PROVIDER` holds that default, no longer every session's planner (ADR-0085).
+- 2026-12-29 — the first screen names the planner and its model, and the passed-over key moved to where the planner is chosen.

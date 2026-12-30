@@ -24,14 +24,14 @@ export function ensureDir(dir: string): void {
  * file's bytes and the directory entry may still be only in the page cache. So
  * the file is synced before the rename and its directory after it (ADR-0081).
  */
-export function writeFileAtomic(filePath: string, content: string): void {
+export function writeFileAtomic(filePath: string, content: string, mode?: number): void {
   const dir = path.dirname(filePath);
   ensureDir(dir);
   // Same directory, so the rename stays on one filesystem; random, so the name
   // can never collide with another process writing the same file.
   const tempPath = path.join(dir, `.${path.basename(filePath)}.${randomUUID()}.tmp`);
   try {
-    const fd = fs.openSync(tempPath, 'wx');
+    const fd = fs.openSync(tempPath, 'wx', mode);
     try {
       fs.writeFileSync(fd, content);
       fs.fsyncSync(fd);
@@ -102,7 +102,7 @@ function isTrackedByGit(file: string): boolean {
   for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) delete env[key];
   try {
     execFileSync('git', [...NO_HOOKS, ...NO_REPO_COMMANDS, 'ls-files', '--error-unmatch', '--', path.basename(file)], {
-      cwd: path.dirname(file), env, stdio: 'ignore',
+      cwd: path.dirname(file), env, stdio: 'ignore', windowsHide: true,
     });
     return true;
   } catch {

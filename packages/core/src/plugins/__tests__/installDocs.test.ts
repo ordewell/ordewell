@@ -25,9 +25,11 @@ describe('the built-in runner catalog', () => {
     }
   });
 
-  // The vendor's own pages now install a unified CLI Ordewell has not been tested with, and its legacy
+  // The vendor's own pages now install a unified CLI on which Ordewell plans with neither, and its legacy
   // installers are raw shell scripts, so these two link the Ordewell section that gives the command.
-  it('links Cursor and Grok Build to the sections that give the tested installers', () => {
+  // DeepSeek Harness's own page only starts its web page, and never puts `dsh` on PATH.
+  it('links Cursor, Grok Build and DeepSeek Harness to the sections that give the tested installers', () => {
+    expect(RUNNER_INSTALL_DOCS['deepseek-harness']).toBe('https://github.com/ordewell/ordewell/blob/main/docs/planners-and-runners.md#deepseek-harness');
     expect(RUNNER_INSTALL_DOCS['cursor-agent']).toBe('https://github.com/ordewell/ordewell/blob/main/docs/planners-and-runners.md#supported-agents');
     expect(RUNNER_INSTALL_DOCS['grok-build']).toBe('https://github.com/ordewell/ordewell/blob/main/docs/planners-and-runners.md#grok-build');
   });

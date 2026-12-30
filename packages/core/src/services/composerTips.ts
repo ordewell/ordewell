@@ -1,32 +1,46 @@
-import { isProviderRunner } from './providerRunners';
+import type { DisplayBlock } from '../conversation/blocks';
+import { NOT_STARTED } from '../taskRow/status';
 
 /**
- * The tips an empty planner chat composer shows (#137), one table for every
- * surface so the TUI and the webview agree on the wording and how often each
- * comes round. A surface offers only the tips for the commands it answers.
+ * What an empty planner chat composer says (#137), one table for every surface
+ * so the TUI and the webview agree on the wording and how often each tip comes
+ * round. A surface offers only the tips for the commands it answers.
  */
 
-/** What a surface knows that decides whether a tip is news; a fact it leaves out is unknown. */
-export interface ComposerTipContext {
-  /**
-   * Whether a provider runner is set up: a provider's key, or Custom's
-   * endpoint. A key that serves the planner alone (Perplexity's) is not one.
-   */
-  providerKeySet?: boolean;
+/** Where a person stands, as far as the surface knows it. */
+export interface ComposerMoment {
+  /** A run has been merged here: tips are for someone who has seen what they tune. */
+  merged?: boolean;
+  /** The planner asked something, and the answer goes here. */
+  waiting?: boolean;
+  /** A plan is there and nothing of it has run ({@link planDrafted}): what is typed next changes it. */
+  planned?: boolean;
+  /** The merge is the last thing that happened (`RunView.whatNext`). */
+  whatNext?: boolean;
 }
 
 /**
- * The key tip's fact, one rule for every surface. Either list can be the first
- * to show a provider runner (ADR-0070): a configured provider that has one,
- * or the runner itself. That none is set up waits for both to have answered.
+ * Whether what is typed next answers the planner: the last thing said is a
+ * whole reply of its own. A usage line may follow it, and streaming text is no
+ * settled reply yet. A surface asks only while there is no plan.
  */
-export function keyTipContext(
-  providers: { ids: readonly string[]; known: boolean },
-  runners: { ids: readonly string[]; known: boolean },
-): ComposerTipContext {
-  if (providers.ids.some(isProviderRunner) || runners.ids.some(isProviderRunner)) return { providerKeySet: true };
-  return providers.known && runners.known ? { providerKeySet: false } : {};
+export function answersPlanner(blocks: readonly DisplayBlock[]): boolean {
+  const last = [...blocks].reverse().find((block) => block.type === 'message');
+  return last?.type === 'message' && last.role === 'planner' && !last.streaming;
 }
+
+interface DraftedTask { status: string; attempted?: boolean; subtasks?: readonly DraftedTask[] }
+
+/** Whether there is a plan and no task of it has ever run. */
+export function planDrafted(tasks: readonly DraftedTask[]): boolean {
+  const untouched = (task: DraftedTask): boolean => !task.attempted && NOT_STARTED.has(task.status) && (task.subtasks ?? []).every(untouched);
+  return tasks.length > 0 && tasks.every(untouched);
+}
+
+const INVITATION = 'Describe what you want to build, or type / for commands';
+const WHAT_NEXT = 'What next?';
+const CHANGE_THE_PLAN = 'Change the plan?';
+export const REPLY_TO_PLANNER = 'Reply to the planner';
 
 export interface ComposerTip {
   /** The built-in planner chat command the tip names, without its slash. */
@@ -35,16 +49,9 @@ export interface ComposerTip {
   weight: number;
   /** Short enough to fit after the prompt and caret on an 80-column terminal. */
   text: string;
-  /** Shown only while this holds of what the surface says; absent, always shown. */
-  when?: (context: ComposerTipContext) => boolean;
 }
 
 export const COMPOSER_TIPS: readonly ComposerTip[] = [
-  // A key is the way to the built-in runner (ADR-0070), so it is worth saying
-  // until one is set, and noise after. Only a surface that says none is set
-  // shows it: one that does not know offers nothing it might already have.
-  // First, so it is the first tip someone with no key sees.
-  { command: 'key-set', weight: 3, text: 'Tip: Add an API key with /key-set to run tasks on the built-in runner.', when: (context) => context.providerKeySet === false },
   // The per-runner model allowlist (ADR-0003) is the easiest command to miss.
   { command: 'allowlist', weight: 3, text: 'Tip: Use /allowlist to limit which models the planner assigns per runner.' },
   { command: 'planner', weight: 1, text: "Tip: Use /planner to pick the planner's harness, model and effort." },
@@ -82,13 +89,20 @@ export function tipCycle(tips: readonly ComposerTip[]): ComposerTip[] {
 
 /**
  * The tip for the `seq`-th time the composer has been empty, among those for
- * the commands the surface answers and whose `when` holds of `context`, or
- * null when none is left. The same `seq` and context always give the same
- * tip, so the surface decides when a new one shows by when it moves `seq` on,
- * and its rendering stays a function of state.
+ * the commands the surface answers, or null when none is left. The same `seq`
+ * always gives the same tip, so the surface decides when a new one shows by
+ * when it moves `seq` on, and its rendering stays a function of state.
  */
-export function composerTip(seq: number, answers: ReadonlySet<string>, context: ComposerTipContext = {}): string | null {
-  const cycle = tipCycle(COMPOSER_TIPS.filter((tip) => answers.has(tip.command) && (tip.when?.(context) ?? true)));
+export function composerTip(seq: number, answers: ReadonlySet<string>): string | null {
+  const cycle = tipCycle(COMPOSER_TIPS.filter((tip) => answers.has(tip.command)));
   if (cycle.length === 0) return null;
   return cycle[((seq % cycle.length) + cycle.length) % cycle.length].text;
+}
+
+/** The words in an empty composer: what to do there, the answer the planner waits for first, a change to a plan not yet run, and a tip only once a run has been merged. */
+export function composerPrompt(seq: number, answers: ReadonlySet<string>, { merged, waiting, planned, whatNext }: ComposerMoment): string {
+  if (waiting) return REPLY_TO_PLANNER;
+  if (planned) return CHANGE_THE_PLAN;
+  if (whatNext) return WHAT_NEXT;
+  return (merged && composerTip(seq, answers)) || INVITATION;
 }

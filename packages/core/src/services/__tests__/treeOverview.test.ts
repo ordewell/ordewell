@@ -42,7 +42,7 @@ async function treeOf(rootTasks: Task[], questions: Record<string, string> = {})
   };
   const seat = (sessionId: string, taskId: string, { tasks = [], working = false, waitsFor, questions: asked = {}, left = [], node = 'root/1' }: Seated = {}) => directory.seat({
     sessionId, taskId, title: `Hand over ${taskId}`,
-    working: () => working, refusal: () => null, view: () => ({ plan: null, run: {} as never }), hear: () => ({ ok: true, status: 'queued' }), checkpoints: () => Object.keys(asked), leftToPerson: () => left, node: () => node,
+    working: () => working, refusal: () => null, view: () => ({ plan: null, run: {} as never }), hear: () => ({ ok: true, status: 'queued' }), checkpoints: () => Object.keys(asked), leftToPerson: () => left, limits: () => null, node: () => node,
     control: async (id, control) => { stopped.push(control.kind === 'checkpoint' ? `${sessionId}/${id} ${JSON.stringify(control)}` : `${sessionId}/${id}`); return { ok: true, message: 'Done.' }; },
     tasks: () => tasks, waitsFor: () => waitsFor, question: (id) => asked[id],
   } satisfies SeatedChild);

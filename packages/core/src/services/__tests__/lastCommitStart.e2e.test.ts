@@ -30,7 +30,7 @@ function edit(root: string): void {
 const blocks = (messages: readonly SessionMessage[]) => messages.filter((m) => m.type === 'isolation_blocked');
 
 describe.skipIf(!hasGit)('a run started from the last commit', () => {
-  it('is offered beside the other two, runs on the committed files, and leaves staged, unstaged and untracked work as it was', async () => {
+  it('is offered beside running without isolation, runs on the committed files, and leaves staged, unstaged and untracked work as it was', async () => {
     const root = initRepo(tempDir(), TRACKED);
     edit(root);
     const before = theirs(root);
@@ -40,7 +40,7 @@ describe.skipIf(!hasGit)('a run started from the last commit', () => {
 
     expect(blocks(messages)).toEqual([expect.objectContaining({ reason: 'dirty', fromLastCommit: true })]);
     const again = await session.execute({ command: 'run_plan' }, USER);
-    expect(again.message).toBe('Nothing started: your checkout has uncommitted changes. Stash them, start from your last commit, or run without isolation.');
+    expect(again.message).toBe('Nothing started: your checkout has uncommitted changes. Start from your last commit, or run without isolation.');
     expect(theirs(root)).toEqual(before);
 
     await session.continueFromLastCommit();
@@ -190,11 +190,11 @@ describe.skipIf(!hasGit)('a run started from the last commit', () => {
     const { session, spawned, messages } = harness(dir, [change('t1', 1)], {});
     await session.execute({ command: 'run_plan' }, USER);
 
-    expect(blocks(messages)).toEqual([{ type: 'isolation_blocked', reason: 'dirty', repos: ['api'], message: 'Tracked files have uncommitted changes in api, so tasks cannot run in isolated worktrees. Stash them, or run this plan without isolation.' }]);
+    expect(blocks(messages)).toEqual([{ type: 'isolation_blocked', reason: 'dirty', repos: ['api'], message: 'Tracked files have uncommitted changes in api, so tasks cannot run in isolated worktrees. Commit or stash them and run again, or run this plan without isolation.' }]);
     await expect(session.continueFromLastCommit()).rejects.toThrow('a repository that has no commit yet');
     expect(spawned).toEqual([]);
-    // The other two still answer it.
-    await session.continueWithStash();
+    // The other still answers it.
+    await session.continueWithoutIsolation();
     await settledRun(session, 't1');
   });
 

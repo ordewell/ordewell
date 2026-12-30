@@ -263,12 +263,12 @@ describe('handleTui', () => {
     await vi.waitFor(() => expect(fakeTerminal.draw).toHaveBeenCalled());
     const frame = (fakeTerminal.draw.mock.calls.at(-1)![0] as string[]).join('\n');
     // eslint-disable-next-line no-control-regex
-    expect(frame.replace(/\x1b\[[0-9;]*m/g, '')).toMatch(/Autonomy\s+Guarded/);
+    expect(frame.replace(/\x1b\[[0-9;]*m/g, '')).toContain('What would you like to build?');
     expect(frame).not.toContain('Full');
     vi.unstubAllEnvs();
   });
 
-  describe('plan approval line on the first frame', () => {
+  describe('the autorun warning on the first frame', () => {
     let home: string;
     beforeEach(() => {
       home = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-tui-home-'));
@@ -289,29 +289,20 @@ describe('handleTui', () => {
       // eslint-disable-next-line no-control-regex
       (fakeTerminal.draw.mock.calls[0][0] as string[]).join('\n').replace(/\x1b\[[0-9;]*m/g, '');
 
-    it('shows Guarded on the first frame of a fresh install', async () => {
-      void handleTui([]);
-
-      await vi.waitFor(() => expect(fakeTerminal.draw).toHaveBeenCalled());
-      expect(firstFrame()).toMatch(/Autonomy\s+Guarded/);
-      expect(firstFrame()).not.toMatch(/Autonomy\s+Full/);
-    });
-
-    it('warns, and does not promise approval, when the saved settings have autorun on', async () => {
+    it('is there when the saved settings have autorun on', async () => {
       fs.writeFileSync(path.join(home, '.ordewell', 'settings.json'), JSON.stringify({ autorun: true }));
       void handleTui([]);
 
       await vi.waitFor(() => expect(fakeTerminal.draw).toHaveBeenCalled());
       expect(firstFrame()).toContain('Autorun is on');
-      expect(firstFrame()).not.toContain('Nothing runs until');
     });
 
-    it('promises approval when the saved settings have autorun off', async () => {
+    it('is not there when they have it off', async () => {
       fs.writeFileSync(path.join(home, '.ordewell', 'settings.json'), JSON.stringify({ autorun: false }));
       void handleTui([]);
 
       await vi.waitFor(() => expect(fakeTerminal.draw).toHaveBeenCalled());
-      expect(firstFrame()).toContain('Nothing runs until you run the plan.');
+      expect(firstFrame()).not.toContain('Autorun');
     });
 
     describe('attached to a daemon this TUI did not start', () => {
@@ -320,7 +311,7 @@ describe('handleTui', () => {
         (fakeTerminal.draw.mock.calls[index][0] as string[]).join('\n').replace(/\x1b\[[0-9;]*m/g, '');
       const lastFrame = (): string => frameAt(fakeTerminal.draw.mock.calls.length - 1);
 
-      it('says nothing about approval until the daemon reports its own autorun, then warns', async () => {
+      it('waits for the daemon to report its own autorun', async () => {
         // The daemon may read a different settings file than this process
         // does, so the local "off" must not be shown as the daemon's answer.
         fs.writeFileSync(path.join(home, '.ordewell', 'settings.json'), JSON.stringify({ autorun: false }));
@@ -340,13 +331,12 @@ describe('handleTui', () => {
         void handleTui(['--port', '4000']);
 
         await asked;
-        expect(firstFrame()).not.toContain('Nothing runs until');
         expect(firstFrame()).not.toContain('Autorun is on');
-        expect(lastFrame()).not.toContain('Nothing runs until');
+        expect(lastFrame()).not.toContain('Autorun is on');
 
         reply({ run: { autorun: true } });
         await warning;
-        expect(lastFrame()).not.toContain('Nothing runs until');
+        expect(lastFrame()).toContain('Autorun is on');
       });
 
       it('offers no Subplanners until that daemon says it offers them, whatever this shell would', async () => {
@@ -364,19 +354,6 @@ describe('handleTui', () => {
         vi.unstubAllEnvs();
       });
 
-      it('promises approval once the daemon reports autorun off', async () => {
-        daemon.ensureDaemonOwned.mockImplementation(async () => ({ port: 4000, owned: false }));
-        let painted!: () => void;
-        const approval = new Promise<void>((resolve) => { painted = resolve; });
-        fakeTerminal.draw.mockImplementation(() => {
-          if (lastFrame().includes('Nothing runs until you run the plan.')) painted();
-        });
-        apiClient.getSettings.mockImplementation(async () => ({ run: { autorun: false } }));
-        void handleTui(['--port', '4000']);
-
-        await approval;
-        expect(lastFrame()).toContain('Nothing runs until you run the plan.');
-      });
     });
   });
 
@@ -588,9 +565,18 @@ describe('handleTui', () => {
         leftDaemon.daemonHasLiveRun.mockImplementation(async () => true);
       });
 
-      it('quits without asking and stops it', async () => {
+      it('asks before a run is stopped with it, and stops both only when told to', async () => {
         await started();
         fakeTerminal.onKey!({ name: 'ctrl-c' });
+        await vi.waitFor(() => expect(frame()).toContain('Quitting stops the run.'));
+        fakeTerminal.onKey!({ name: 'enter' });
+        await vi.waitFor(() => expect(frame()).not.toContain('Quitting stops the run.'));
+        expect(exitSpy).not.toHaveBeenCalled();
+        expect(daemon.stopDaemon).not.toHaveBeenCalled();
+
+        fakeTerminal.onKey!({ name: 'ctrl-c' });
+        await vi.waitFor(() => expect(frame()).toContain('2. Stop the run'));
+        fakeTerminal.onKey!({ name: 'char', char: '2' });
         await exitedZero();
         expect(daemon.stopDaemon).toHaveBeenCalledWith(4000);
         expect(leftDaemon.findLeftDaemon).not.toHaveBeenCalled();
@@ -1067,8 +1053,6 @@ describe('handleTui', () => {
       expect([port, workspace, surface]).toEqual([remote.forwards[0].localPort, '/srv/app', 'tui']);
       expect([forwarded.hostPort, forwarded.token()]).toEqual([3742, 'remote-token']);
       expect(frame().split('\n')[0].trim()).toBe('On box · /srv/app');
-      // The server there says what its own settings are.
-      expect(frame()).toMatch(/Autonomy\s+Full/);
     });
 
     it('offers the skills of the folder there as commands', async () => {

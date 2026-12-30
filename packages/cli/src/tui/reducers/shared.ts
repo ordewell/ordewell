@@ -95,7 +95,7 @@ export type Effect =
   | { type: 'isolationDiscard'; sessionId: string; branch: string }
   | { type: 'isolationCleanup'; sessionId: string; branch: string }
   /** Replays a run a dirty tree parked; `stash` puts tracked changes aside first, `shared` runs in the working tree this once. */
-  | { type: 'isolationContinue'; sessionId: string; mode: 'stash' | 'last-commit' | 'shared' }
+  | { type: 'isolationContinue'; sessionId: string; mode: 'last-commit' | 'shared' }
   /** `watch`: the resolver may start now, and no stream is open to show it. */
   | { type: 'resolveConflict'; sessionId: string; taskId: string; watch?: true }
   | { type: 'closeSession'; sessionId: string }
@@ -153,8 +153,8 @@ export type Effect =
   | { type: 'loadRunners'; sessionId?: string }
   /** The enabled runners and the allowlist, as they are saved now: what flags a task and ticks a picker. */
   | { type: 'loadScope'; sessionId?: string }
-  /** A read-only look at this workspace's repositories, branches and isolation, for the welcome. */
-  | { type: 'loadIsolationPreview' }
+  /** A read-only look at this workspace's repositories, branches and isolation, for the welcome. `quiet`: the last answer stays on screen until this one. */
+  | { type: 'loadIsolationPreview'; quiet?: true }
   /** The session changed last in this workspace, for the start screen. */
   | { type: 'loadLastGoal' }
   /** Opens a child plan's own socket, then reads it (ADR-0055 D20). A child that has one keeps it. */
@@ -307,7 +307,7 @@ export type Action =
   | { type: 'revertPreviewed'; sessionId: string; taskId: string; preview: TaskRevertPreview }
   | { type: 'rewindTargetsLoaded'; targets: RewindTargetView[]; sessionId?: string; pick?: number }
   /** `sessionId` is whose list `enabled` is, null for the default: an answer about a session since left is dropped (ADR-0086). */
-  | { type: 'runnersLoaded'; runners: RunnerView[]; orchestratorModel?: string; sessionId?: string | null }
+  | { type: 'runnersLoaded'; runners: RunnerView[]; platform?: string; orchestratorModel?: string; sessionId?: string | null }
   /** The daemon opened `sessionId` with the runners toggled before it, so they are held no longer. */
   | { type: 'runnerPickTaken'; sessionId: string }
   | { type: 'runnerPickRefused'; changes: { runner: string; enabled: boolean }[] }
@@ -317,6 +317,8 @@ export type Action =
   /** A key was saved and its vendor now plans with no model: `/planner`'s model step for it. */
   | { type: 'pickPlannerModel'; provider: string }
   /** The welcome's repositories and branches: `read` is the request this answers, so an older one cannot land on a newer. */
+  /** The terminal's window came to the front. */
+  | { type: 'windowFocused' }
   | { type: 'isolationPreviewLoading'; read: number }
   | { type: 'isolationPreviewLoaded'; preview: IsolationPreview; read: number }
   | { type: 'isolationPreviewFailed'; message: string; read: number }

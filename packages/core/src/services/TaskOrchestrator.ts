@@ -35,7 +35,7 @@ import { taskPlacement } from './PlanTree';
 import { replacedReason } from './Replaces';
 import { andList, refusedAlike, refusedAlikeHold, refusedAlikeNotice, type ModeRefusal } from './modeRefusal';
 import { lostWaits, owedPark, parkPastUnrun, waitsOnTask } from './Parking';
-import { IsolationRunController, isRefused, type BlockedRunAnswer, type IsolationDecision, type IsolationStart } from './IsolationRunController';
+import { IsolationRunController, isRefused, type BlockedRunAnswer, type IsolationDecision, type IsolationRefused, type IsolationStart } from './IsolationRunController';
 import { completesTask, Landing, type LandingMessage, type LandingOutcome, type UnlandedOutcome } from './Landing';
 import { LimitPauses, type LimitWait, type ResumeNow } from './LimitPauses';
 import { TurnRetries, type RetryWait } from './TurnRetries';
@@ -66,7 +66,7 @@ import { sessionDataDir } from '../utils/sessionStore';
 import { landedOnOf } from './LandingLedger';
 import { tookInLine } from './mergeWording';
 import { inBranchRefusal, type RevertScope, type TaskRevertPreview } from './taskRevert';
-import type { RunMergeView, RunActivity } from './SessionMessage';
+import type { LimitReset, RunMergeView, RunActivity } from './SessionMessage';
 import { ScriptRunner } from './ScriptRunner';
 import { withChange, type StoredHandoff } from '../models/Handoff';
 import { userTaskHandoff } from '../models/DerivedHandoff';
@@ -77,7 +77,7 @@ import type { NodeBoard } from './Board';
 import { leasedIsolation, type RunChanges } from './leasedIsolation';
 import { LocalWorktreeLease } from './LocalWorktreeLease';
 import { MAX_WAITS_AT_ONCE, SlotPool, type PoolNode } from './SlotPool';
-import { StartLedger, type Offer, type QueuedStart } from './StartLedger';
+import { StartLedger, type Offer, type QueuedStart, type OwedContinue } from './StartLedger';
 import type { NodeBudget } from './TreeLedger';
 import type { RoomWait } from '../taskRow/status';
 import type { ExecutionBackend, LeaseRequest, ReservedLease } from './executionLease';
@@ -493,7 +493,8 @@ export class TaskOrchestrator {
    * told what happened to the task rather than edited by hand. Its drain
    * calls back here to judge and claim each; a tick starts what it carries.
    */
-  private readonly starts: StartLedger<Admitted> = new StartLedger<Admitted>({
+  private readonly starts: StartLedger<Admitted, RunOrigin> = new StartLedger<Admitted, RunOrigin>({
+    continues: (id, owed) => this.offerContinue(id, owed),
     queued: (id, start) => this.offerQueued(id, start),
     repair: (id, admission) => this.offerRepair(id, admission),
     resume: (id) => this.offerResume(id),
@@ -623,6 +624,7 @@ export class TaskOrchestrator {
       settled: (taskId) => this.afterVerdict(taskId),
       resume: (taskId, now) => this.resumeTask(taskId, now),
       limitFound: (runner, at) => deps.limitFound(runner, at),
+      announced: (runner, reset) => this.pool.limitAnnounced(runner, reset),
       retryAt: (taskId, why) => (this.retriesFailedTurns() ? this.turnRetries.nextTry(taskId, 'usage-limit', why) : null),
     });
 
@@ -674,6 +676,10 @@ export class TaskOrchestrator {
         branchRepairEnded: (taskId) => orchestrator.unawaited(orchestrator.retireBranchRepair(taskId, RESOLVER_NOT_NEEDED), 'Could not let go of a repair that is no longer needed'),
       },
       liveTasks: (): ReadonlySet<string> => orchestrator.liveTaskIds(),
+      continuable: (taskId) => {
+        const task = store.get(taskId);
+        return !!task && continuability(task).ok;
+      },
       landedOn: (taskId) => landedOnOf(taskId, store.allTasks),
       ...(options.sessionId ? { sessionId: options.sessionId } : {}),
       ...(options.actsForUser ? { actsForUser: options.actsForUser } : {}),
@@ -955,7 +961,7 @@ export class TaskOrchestrator {
    * admitted and not yet claimed, a force start queued behind its
    * dependencies, a conflict repair owed a slot or the end of a start hold,
    * a task that resumes on its own at its usage limit's reset, a start a
-   * dirty checkout parked for Stash and continue to replay, or a loop or a
+   * dirty checkout parked for the user's choice to replay, or a loop or a
    * delegated task's check carried on with no scheduler. A Stop is owed to it,
    * whether or not anything runs.
    * A carried loop a body task stopped starts nothing, so it is not here: see
@@ -1004,9 +1010,11 @@ export class TaskOrchestrator {
    * the scheduler drives, or a carried loop, with nothing at work or admitted,
    * no planner turn holding starts and no Merge all under way, and nothing that
    * moves unasked. Each is cheap until nothing is at work, so the readiness
-   * {@link movesUnasked} reads last is judged only then.
+   * {@link movesUnasked} reads last is judged only then. A start a dirty
+   * checkout turned away waits on them however it was asked for.
    */
   private get waitsOnUser(): boolean {
+    if (this.runs.blocked) return this.standsBut(new Set());
     return this.startsOnTick && this.admissions === 0 && this.startHolds === 0 && !this.merging && !this.movesUnasked;
   }
 
@@ -1603,9 +1611,24 @@ export class TaskOrchestrator {
     if (status === 'pending' || status === 'approved') this.starts.hold(taskId, GUARDED_HOLD, 'guarded');
   }
 
-  /** Whether the task's start was asked for and waits, behind its dependencies say. */
+  /** Whether the task's start was asked for and waits, behind its dependencies or for a slot, say. */
   startQueued(taskId: string): boolean {
-    return this.starts.queued.has(taskId);
+    return this.starts.queued.has(taskId) || this.starts.owesContinue(taskId);
+  }
+
+  /** Continue each task a restart cut as a slot is free for it, ahead of anything that has not begun (ADR-0081). */
+  oweContinues(owed: ReadonlyArray<{ id: string; message: string }>, origin: RunOrigin): void {
+    for (const { id, message } of owed) this.starts.oweContinue(id, { message, origin });
+  }
+
+  /** The run they were to go on in did not begin. */
+  dropContinues(taskIds: readonly string[]): void {
+    for (const id of taskIds) this.starts.dropContinue(id);
+  }
+
+  /** Whether a start of the task made now would find a slot. */
+  slotFree(taskId: string): boolean {
+    return !this.slotsFull(this.store.get(taskId));
   }
 
   /** Hold what the user stopped before a restart, which took the Stop's own hold with it: only their retry, continue or force start releases one. */
@@ -2000,7 +2023,7 @@ export class TaskOrchestrator {
         this.starts.hold(task.id, failure.hold, 'failed-start');
       }
       if (failure.leaves !== 'held' || !failure.preserveWorktree) {
-        await this.leases.letGo(task.id, { keep: failure.leaves === 'failed' && failure.keepWorktree, reason: 'spawn failed' });
+        await this.leases.letGo(task.id, { keep: failure.keepWorktree === true, reason: 'spawn failed' });
       }
       const { level, text, toastOnly } = failure.notice;
       if (toastOnly) this.notifications[level](text);
@@ -3167,7 +3190,7 @@ export class TaskOrchestrator {
 
   /** A start of this task waits in the queue, and starts with nobody asked once what holds it clears. */
   startQueuedFor(taskId: string): boolean {
-    return this.starts.queued.has(taskId);
+    return this.startQueued(taskId);
   }
 
   /**
@@ -3315,6 +3338,24 @@ export class TaskOrchestrator {
     if (this.leases.refusal(request) === null) return false;
     this.leases.reserve(request);
     return true;
+  }
+
+  /** An owed Continue, once a slot is free. One that can no longer be continued, as after an edit of its runner, is owed nothing. */
+  private offerContinue(id: string, owed: OwedContinue<RunOrigin>): Offer<() => Promise<void>> {
+    const task = this.store.get(id);
+    if (!task || this.attempts.has(id) || !continuability(task).ok) return 'ends';
+    if (this.slotsFull(task)) return 'full';
+    return {
+      start: async () => {
+        try {
+          await this.continueTask(id, owed.message, owed.origin);
+        } catch (err) {
+          // Another start took the slot while its run opened.
+          if (this.slotsFull(task)) this.starts.oweContinue(id, owed);
+          else this.tell('warn', `Task "${task.title}" was not continued: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      },
+    };
   }
 
   /** A kept resume, once the tree has room for it. One a cancel since left not waiting for its reset is owed nothing. */
@@ -3618,6 +3659,33 @@ export class TaskOrchestrator {
     return !this.movesBeside(asking);
   }
 
+  /**
+   * The usage limits this plan's tasks wait on, paused on one or kept by it
+   * from starting, once nothing else of it is at work or can start; null while
+   * something is. `below` answers for a task whose work is a plan of its own:
+   * the limits that plan stands still on, or null. A resume or a retry set for
+   * later is no work, however sure: what waits for one is what stands still.
+   */
+  limitsStoodOn(below: (taskId: string) => readonly LimitReset[] | null): LimitReset[] | null {
+    if (this.admissions > 0 || this.startHolds > 0 || this.merging || this.decisions > 0) return null;
+    const children: LimitReset[] = [];
+    for (const id of this.attempts.taskIds()) {
+      const under = below(id);
+      if (!under || under.length === 0) return null;
+      children.push(...under);
+    }
+    if (this.store.allTasks.some((task) => this.repairWait(task.id) === 'slot')) return null;
+    if (this.isScheduling && this.refusedStart === null && !this.deps.nodeRefusal?.() && this.readyNow().length > 0) return null;
+    const held = this.store.allTasks.flatMap((task) => {
+      if (pausedOnLimit(task)) return [this.store.resolveTaskRunner(task)];
+      // Another plan of the tree found the limit: this task never ran into it, and only it keeps the task from starting.
+      if (task.status !== 'pending' && task.status !== 'approved') return [];
+      const waits = this.startWaits(task);
+      return this.scheduledRun && waits.every(({ kind }) => kind === 'usage-limit') ? waits.flatMap((wait) => (wait.kind === 'usage-limit' ? [wait.runner] : [])) : [];
+    });
+    return [...held.map((runner) => ({ runner, resetsAt: this.pool.announcedReset(runner)?.toISOString() ?? null })), ...children];
+  }
+
   private movesBeside(waiting: ReadonlySet<string>): boolean {
     if (this.decisions > 0 || this.attempts.taskIds().some((id) => !waiting.has(id)) || this.runHeld || this.owesUnasked || this.store.allTasks.some(resumesOnItsOwn)) return true;
     if (!this.isScheduling) return false;
@@ -3652,7 +3720,7 @@ export class TaskOrchestrator {
       // The run a stopped loop settled is gone by the time a retry resumes it.
       if (!this.isScheduling) this.openRun('loop');
       const decision = decidesIsolation(this.attempts.nextKind(id)) ? await this.runs.decide(() => this.tick(person), consent(id)) : 'checkout';
-      if (isRefused(decision)) return this.refuseScheduledRun(decision.refused);
+      if (isRefused(decision)) return this.refuseScheduledRun(decision);
       if (decision === 'blocked' || decision === 'interrupted' || decision === 'closed') continue;
       if (!this.startsOnTick) return;
       if (!this.stillReady(id)) continue;
@@ -3665,14 +3733,24 @@ export class TaskOrchestrator {
     }
   }
 
+  private runRefusal: IsolationRefused | null = null;
+
+  /** Why the run was refused as it decided, once: who asked for it takes this before and after, so no older refusal is read as theirs. */
+  takeRunRefusal(): IsolationRefused | null {
+    const refusal = this.runRefusal;
+    this.runRefusal = null;
+    return refusal;
+  }
+
   /**
    * A run git could not commit in ends before it claims anything, rather than
    * waiting armed on the user: Start would find it still scheduling and do
    * nothing, where ended it asks git again. What already runs (an ops task,
    * which needs no worktree) goes on; only the scheduler stops.
    */
-  private refuseScheduledRun(refusal: string): void {
-    this.notifications.error(refusal);
+  private refuseScheduledRun(refusal: IsolationRefused): void {
+    this.runRefusal = refusal;
+    this.notifications.error(refusal.refused);
     if (this.isScheduling) this.transition({ type: 'stop' });
     this.emit('onTaskChanged');
   }
@@ -4001,9 +4079,8 @@ export class TaskOrchestrator {
   }
 
   /**
-   * Replay the start a dirty tree turned away. `stash` puts the user's tracked
-   * changes on the git stash first, so the run isolates; `last-commit` isolates
-   * it from committed HEAD and leaves those changes alone; `shared` runs this one
+   * Replay the start a dirty tree turned away. `last-commit` isolates
+   * it from committed HEAD and leaves the user's changes alone; `shared` runs this one
    * run in the workspace root, knowingly; `reread` reads the tree again, which
    * may turn the start away again.
    */

@@ -1,11 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { EventEmitter } from 'events';
 import { execFileSync, spawn, type ChildProcess } from 'child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { delimiter, join } from 'path';
 import { pathToFileURL } from 'url';
-import { killTree, spawnInOwnGroup, watchedRunnerGroups, type KillTreeDeps } from '../processTree';
+import { killTree, processAlive, spawnInOwnGroup, watchedRunnerGroups, type KillTreeDeps } from '../processTree';
 
 class FakeChild extends EventEmitter {
   killed = false;
@@ -449,6 +449,69 @@ describe('onHostTeardown', () => {
     try {
       expect(await firstPid(h.proc)).toBe(0);
     } finally {
+      h.done();
+    }
+  });
+});
+
+describe('a Windows host\'s exit', () => {
+  const inHost = (body: string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ordewell-exit-'));
+    writeFileSync(join(dir, 'host.mts'), [
+      `import { spawn } from 'node:child_process';`,
+      `import { spawnInOwnGroup } from ${JSON.stringify(pathToFileURL(join(__dirname, '..', 'processTree.ts')).href)};`,
+      ...body,
+    ].join('\n'));
+    const start = (env: NodeJS.ProcessEnv = process.env) => spawn(process.execPath, ['--experimental-strip-types', '--no-warnings', join(dir, 'host.mts')], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+    return { dir, start, done: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10 }) };
+  };
+
+  posixIt('forces the tree of each runner still running, and of no other', async () => {
+    const h = inHost([
+      `const sleep = () => spawnInOwnGroup(() => spawn('sleep', ['30'], { stdio: 'ignore' }), 'win32');`,
+      `const [ended, kept, other] = [sleep(), sleep(), sleep()];`,
+      `ended.once('exit', () => { console.log(kept.pid, other.pid); process.exit(0); });`,
+      `ended.kill();`,
+    ]);
+    try {
+      // Answers as `taskkill` would, by ending what it was named.
+      writeFileSync(join(h.dir, 'taskkill'), '#!/bin/sh\necho "$@" > "$(dirname "$0")/asked"\nkill "$2" "$4"\n');
+      chmodSync(join(h.dir, 'taskkill'), 0o755);
+      const host = h.start({ ...process.env, PATH: [h.dir, process.env.PATH].join(delimiter) });
+      let pids = '';
+      host.stdout.on('data', (chunk: Buffer) => { pids += chunk.toString(); });
+      await new Promise((resolve) => host.once('close', resolve));
+      const [kept, other] = pids.trim().split(' ');
+      expect(existsSync(join(h.dir, 'asked'))).toBe(true);
+      expect(readFileSync(join(h.dir, 'asked'), 'utf8').trim()).toBe(`/pid ${kept} /pid ${other} /T /F`);
+    } finally {
+      h.done();
+    }
+  });
+
+  // The `plain` one is what Windows does on its own: it ends the shell with the host, and leaves what the shell started.
+  it.skipIf(process.platform !== 'win32').each([['plain', true], ['in a tree of ours', false]])('what a hidden shell started, %s: outlives the host is %s', async (how, outlives) => {
+    const h = inHost([
+      `const start = () => spawn(\`"\${process.execPath}" "\${import.meta.dirname}\\\\server.js"\`, { shell: true, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });`,
+      `const shell = ${how === 'plain' ? 'start()' : 'spawnInOwnGroup(start)'};`,
+      `shell.stdout.once('data', (pid) => { process.stdout.write(pid, () => process.exit(0)); });`,
+    ]);
+    let server: number | undefined;
+    try {
+      writeFileSync(join(h.dir, 'server.js'), 'console.log(process.pid); setInterval(() => {}, 1000);');
+      const host = h.start();
+      const gone = new Promise((resolve) => host.once('exit', resolve));
+      server = await firstPid(host);
+      await gone;
+      if (outlives) {
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        expect(processAlive(server)).toBe(true);
+      } else {
+        const pid = server;
+        await vi.waitFor(() => expect(processAlive(pid)).toBe(false));
+      }
+    } finally {
+      if (server !== undefined && processAlive(server)) process.kill(server);
       h.done();
     }
   });

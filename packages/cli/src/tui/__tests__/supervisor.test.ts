@@ -27,14 +27,6 @@ describe('run settings in the TUI (ADR-0030)', () => {
     expect(frame(plan())).not.toMatch(/G Merge at gates|W Supervisor/);
   });
 
-  it('lists them in the welcome screen\'s Setup block, with the commands that change them', () => {
-    const welcome = frame(loaded(initialState({ rows: 40, cols: 120 }), { supervisorLevel: 'act', autorun: true }));
-
-    expect(welcome).toMatch(/Autonomy\s+Guarded\s*\n/);
-    expect(welcome).toMatch(/Run\s+supervisor Act · auto-merge off · autorun on\s+\/settings/);
-    expect(welcome).not.toMatch(/Research/);
-  });
-
   it('shows them on the status line, and the run\'s own level where it differs', () => {
     expect(frame(plan())).toContain('● Guarded · supervisor Watch');
     expect(frame(loaded(plan(), { supervisorLevel: 'act', mergeAtGatesAutomatically: true, autorun: true }))).toContain('● Guarded · supervisor Act · auto-merge · autorun');

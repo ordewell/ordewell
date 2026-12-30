@@ -43,6 +43,7 @@ import { refusedRunLine, savedRunFault } from './savedRunCheck';
 import { describeMergeResult, repairedLanded } from './mergeResultNotice';
 import type { ChildSessionPlace } from '../utils/sessionStore';
 import { quotedList } from '../utils/quotedList';
+import { gitConfigNotice, type GitConfigChange } from './gitConfigWatch';
 import { changedReposOf, handoffOf, layoutOf, PrepareFailedError, SELF_REPO, taskIsolationsOf } from './isolationRecord';
 import { branchRepairOf, hasLedgeredLanding, hasReverted, keepLandedOn, landedTaskOf, landedWork, landingsOf, revertReach } from './LandingLedger';
 import type { LandingSubject } from './landingMessage';
@@ -51,7 +52,7 @@ import { handoffBranchName } from './mergeWording';
 import { declaredWrites, type IsolatedExecution } from './plannerModes';
 import { PlanEditError } from './PlanEditError';
 import { SessionHeldError } from './sessionLease';
-import { workspaceRepoGroup } from './repoGroup';
+import { hasGitEntry, workspaceRepoGroup } from './repoGroup';
 import { InstallWatch } from './sharedInstall';
 import { truthy } from './FirstRunFeedback';
 import type { SkillLayout } from './taskSkills';
@@ -86,6 +87,8 @@ export type IsolationStart = IsolationDecision | IsolationRefused | 'blocked' | 
  */
 export interface IsolationRefused {
   readonly refused: string;
+  /** The same for a person who has just read `refused` as a notice. */
+  readonly brief: string;
 }
 
 export function isRefused(start: IsolationStart | 'checkout'): start is IsolationRefused {
@@ -93,7 +96,7 @@ export function isRefused(start: IsolationStart | 'checkout'): start is Isolatio
 }
 
 /** How the user lets a start a dirty tree turned away go on: each for this run only, and for its whole group. */
-export type BlockedRunAnswer = 'stash' | 'last-commit' | 'shared';
+export type BlockedRunAnswer = 'last-commit' | 'shared';
 
 const DECISION_CLOSED = 'The isolation decision changed or closed before this attempt could start.';
 
@@ -195,6 +198,8 @@ export interface IsolationRunControllerDeps {
    * the user mid-attempt.
    */
   liveTasks: () => ReadonlySet<string>;
+  /** Whether a Continue could take the task up in its saved session (ADR-0018 K1). */
+  continuable?: (taskId: string) => boolean;
   /** What a task depends on now, directly or not, read as it lands: the plan may let go of that later, and a revert may not (ADR-0054). */
   landedOn: (taskId: string) => readonly string[];
   /**
@@ -348,6 +353,14 @@ export class IsolationRunController {
   private readonly stateRoot: string | undefined;
   private readonly listener: IsolationRunListener;
   private readonly liveTasks: () => ReadonlySet<string>;
+  private readonly continuable: (taskId: string) => boolean;
+  /**
+   * The tasks an adopted run was left with at work whose saved session a
+   * Continue could take up, until the prune has kept their records: that
+   * session may be tied to its folder, which is named after the run. Not one
+   * that landed: the ledger speaks for it, and its run may be spent.
+   */
+  private interrupted: ReadonlySet<string> = new Set();
   private readonly landedOn: IsolationRunControllerDeps['landedOn'];
   private readonly sessionId: () => string;
   private readonly actsForUser: () => boolean;
@@ -389,7 +402,7 @@ export class IsolationRunController {
   private blockedStart: (() => Promise<void>) | null = null;
   /** How many starts it has turned away; a replay can be turned away again in the same run. */
   private turnedAway = 0;
-  /** The dirty repos behind {@link blockedStart}, for the stash notice. */
+  /** The dirty repos behind {@link blockedStart}. */
   private blockedRepos: string[] = [];
   /** {@link blockedStart} could go on from the last commit: no repo's uncommitted work would be shared live. */
   private lastCommitOffered = false;
@@ -409,6 +422,9 @@ export class IsolationRunController {
   /** The releases in flight on each record, which a spawn ended meanwhile waits out before it asks. */
   private readonly reaching = new WeakMap<IsolationTaskRecord, Promise<unknown>>();
 
+  /** The attempts whose agent can write a repository's shared git config, each with where it runs. */
+  private readonly configWatched = new WeakMap<object, { title: string; repos: { path: string; root: string }[] }>();
+
   constructor(deps: IsolationRunControllerDeps) {
     this.isolation = deps.isolation;
     this.config = deps.config;
@@ -417,6 +433,7 @@ export class IsolationRunController {
     this.stateRoot = deps.stateRoot;
     this.listener = deps.listener;
     this.liveTasks = deps.liveTasks;
+    this.continuable = deps.continuable ?? (() => false);
     this.landedOn = deps.landedOn;
     this.sessionId = deps.sessionId ?? (() => '');
     this.actsForUser = deps.actsForUser ?? (() => false);
@@ -459,7 +476,7 @@ export class IsolationRunController {
   /** The open run executes in worktrees. */
   get isolating(): boolean { return this.mode === 'isolated' && this.run !== null; }
 
-  /** A run is waiting on the user to stash, to start from their last commit or to go on without isolation. */
+  /** A run is waiting on the user to start from their last commit or to go on without isolation. */
   get blocked(): boolean { return this.blockedStart !== null; }
 
   /** The parked start can go on from the last commit. */
@@ -711,9 +728,16 @@ export class IsolationRunController {
     this.merged = this.run ? null : mergedRun ?? null;
     this.sawLandedMerge = false;
     const run = this.run;
+    const interrupted = new Set(Object.values(run?.tasks ?? {})
+      .filter((r) => r.status === 'active' && run?.landings?.[r.taskId] === undefined && this.continuable(r.taskId)).map((r) => r.taskId));
+    this.interrupted = interrupted;
+    const recovering = this.recoverGitConfig();
     if (!run) return foreign ? 'changed' : 'unchanged';
+    // Ahead of the prune, which commits what a worktree holds.
+    if (recovering) await recovering;
+    if (this.run !== run) return 'unchanged';
     try {
-      const pruned = await this.isolation.pruneOrphans(run);
+      const pruned = await this.isolation.pruneOrphans(run, interrupted);
       // Never silently: work kept back from the sweep has to be named, or the
       // user has a worktree they do not know about and a task that looks done.
       for (const task of pruned.kept) {
@@ -722,6 +746,8 @@ export class IsolationRunController {
       this.report(pruned);
     } catch (err) {
       this.tell('warn', `Could not prune leftover worktrees: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      if (this.interrupted === interrupted) this.interrupted = new Set();
     }
     if (this.run !== run) return 'unchanged';
     const found = await this.findLanded(run);
@@ -858,10 +884,9 @@ export class IsolationRunController {
   }
 
   /**
-   * Go on with the start a dirty tree turned away. `stash` puts the user's
-   * tracked changes on the git stash first, so the run isolates; `last-commit`
+   * Go on with the start a dirty tree turned away. `last-commit`
    * isolates this one run from each repo's committed HEAD, as a run at Act
-   * does, and leaves those changes where they are; `shared` runs
+   * does, and leaves the user's changes where they are; `shared` runs
    * this one run in the workspace root, knowingly; `reread` does nothing to the
    * tree, so the replay asks about it again (ADR-0053). Returns the parked start
    * for the caller to replay; null when nothing was parked.
@@ -869,17 +894,7 @@ export class IsolationRunController {
   async continueBlocked(how: BlockedRunAnswer | 'reread'): Promise<(() => Promise<void>) | null> {
     const resume = this.blockedStart;
     if (!resume) return null;
-    if (how === 'stash') {
-      const repos = this.blockedRepos;
-      // Parked until the stash succeeds: one that throws leaves the user their choice.
-      await this.isolation.stash(this.workspaceRoot());
-      // Said even when an interrupt came meanwhile: the changes are stashed either way.
-      this.tell('info', repos.length > 0
-        ? `Stashed your uncommitted changes in ${repos.join(', ')}: \`git stash pop\` in each brings them back.`
-        : 'Stashed your uncommitted changes: `git stash pop` brings them back.');
-      if (this.blockedStart !== resume) return null;
-      this.blockedStart = null;
-    } else if (how === 'last-commit') {
+    if (how === 'last-commit') {
       // Parked still: the user has the other answers.
       if (!this.lastCommitOffered) throw new PlanEditError(NO_LAST_COMMIT);
       this.blockedStart = null;
@@ -1662,7 +1677,7 @@ export class IsolationRunController {
     if (interrupted()) return ended();
     if (refusal) {
       this.fromLastCommit = false;
-      return { refused: `No task was started, since Ordewell commits each task's work as it lands: ${refusal}. Start again once git can commit.` };
+      return this.refuse(`No task was started, since Ordewell commits each task's work as it lands: ${refusal}. Start again once git can commit.`, 'git has no name and address to commit with here.');
     }
     if (!decision.continuing) {
       try {
@@ -1698,10 +1713,13 @@ export class IsolationRunController {
   /** The choice goes with the start it was made for: the next one asks again. */
   private refuseLastCommit(why: string): IsolationRefused {
     this.fromLastCommit = false;
-    const refused = lastCommitRefused(why);
-    // The scheduler tells only the notifications of a start it is refused, which a daemon has none of.
+    return this.refuse(lastCommitRefused(why), 'the run cannot start from your last commit.');
+  }
+
+  /** The scheduler tells only the notifications of a start it is refused, which a daemon has none of. */
+  private refuse(refused: string, brief: string): IsolationRefused {
     this.listener.notice('error', refused);
-    return { refused };
+    return { refused, brief };
   }
 
   private begin(mode: 'isolated' | 'shared'): void {
@@ -1733,11 +1751,11 @@ export class IsolationRunController {
    * not one that reverted the tasks it had: a retry starts from its tip
    * (ADR-0054). A record that names a child holds a code root, on a path that
    * child's own run is tied to, whether or not a Stop has yet taken it off
-   * `active` (ADR-0055 D17).
+   * `active` (ADR-0055 D17). So does one of a task {@link interrupted}.
    */
   private continuableRun(root: string): IsolationRun | null {
     const run = this.run;
-    return run && run.workspaceRoot === root && (hasReverted(run) || hasLedgeredLanding(run) || Object.values(run.tasks).some((r) => r.status !== 'active' || r.childSession)) ? run : null;
+    return run && run.workspaceRoot === root && (hasReverted(run) || hasLedgeredLanding(run) || Object.values(run.tasks).some((r) => r.status !== 'active' || r.childSession || this.interrupted.has(r.taskId))) ? run : null;
   }
 
   /**
@@ -1780,7 +1798,7 @@ export class IsolationRunController {
     for (const record of Object.values(run.tasks)) {
       if (live.has(record.taskId) || record.childSession || (record.continuationWork?.length ?? 0) > 0) return false;
       if (record.status === 'merged') continue;
-      if (record.status !== 'active') return false;
+      if (record.status !== 'active' || this.interrupted.has(record.taskId)) return false;
       if (await this.isolation.holdsUnlandedWork(run, record).catch(() => true)) return false;
     }
     return true;
@@ -1875,6 +1893,61 @@ export class IsolationRunController {
    */
   checkInstallsAfter(taskId: string): void {
     this.checkInstalls(taskId);
+  }
+
+  /**
+   * `attempt` is about to run an agent where the repositories' own git config
+   * is in its reach, in a worktree as in the shared root: what is there now is
+   * held for its end ({@link settleGitConfig}).
+   */
+  watchGitConfig(attempt: object, title: string): void {
+    const watch = this.isolation.configWatch;
+    if (!watch) return;
+    const run = this.isolating ? this.run : null;
+    const repos = run ? [...this.repoRoots, ...run.shared.map((repo) => ({ path: repo, root: path.join(run.workspaceRoot, repo) })).filter((shared) => hasGitEntry(shared.root))] : this.reposByFiles();
+    watch.begin(repos.map((repo) => repo.root), attempt);
+    this.configWatched.set(attempt, { title, repos });
+  }
+
+  /** A call of the attempt's agent, whose arguments show what it set there itself. */
+  noteConfigCall(attempt: object, args: unknown): void {
+    if (this.configWatched.has(attempt)) this.isolation.configWatch?.noteCall(attempt, args);
+  }
+
+  /**
+   * The attempt's agent is done: before its work lands, so Ordewell's own
+   * commits carry the user's identity, one it changed is put back, and what
+   * changed is told. Answers what its task's result says of it; null at once
+   * where nothing changed, or for an attempt settled already.
+   */
+  settleGitConfig(attempt: object): Promise<string | null> | null {
+    const watching = this.configWatched.get(attempt);
+    const watch = this.isolation.configWatch;
+    if (!watching || !watch) return null;
+    this.configWatched.delete(attempt);
+    const ended = watch.end(watching.repos.map((repo) => repo.root), attempt);
+    return ended && ended.then((changes) => this.tellGitConfig(`While task "${watching.title}" ran`, watching.repos, changes));
+  }
+
+  /** The same for the tasks of a process that died before they ended, as a session opens here. */
+  private recoverGitConfig(): Promise<unknown> | null {
+    const repos = this.reposByFiles();
+    const recovered = this.isolation.configWatch?.recover(repos.map((repo) => repo.root));
+    return recovered ? recovered.then((changes) => this.tellGitConfig('Before this session opened', repos, changes)).catch(() => undefined) : null;
+  }
+
+  private tellGitConfig(when: string, repos: readonly { path: string; root: string }[], changes: readonly GitConfigChange[]): string | null {
+    const notices = changes.map((change) => {
+      const repo = repos.find(({ root }) => root === change.root)?.path ?? SELF_REPO;
+      return gitConfigNotice(when, change, repo === SELF_REPO ? "your repository's git config" : `the git config of \`${repo}\``);
+    });
+    for (const notice of notices) this.tell('warn', notice);
+    return notices.length > 0 ? notices.join('\n') : null;
+  }
+
+  private reposByFiles(): { path: string; root: string }[] {
+    const root = this.workspaceRoot();
+    return workspaceRepoGroup(root, this.listedRepos()).map((repo) => ({ path: repo, root: path.join(root, repo) }));
   }
 
   /** `workspaceRepos`; a host's hand-made config may leave it out, which names none, as when it is empty. */

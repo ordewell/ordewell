@@ -83,12 +83,13 @@ versions you can install and their release notes.
    it passes or reaches its round limit.
 5. **Your call on autonomy.** By default you run the plan, answer
    checkpoints and merge. Turn on autorun, automatic merging and an Act
-   supervisor, and it runs and merges on its own; a merge conflict leaves your
-   tree untouched and waits for you.
+   supervisor, and it runs and merges on its own; a merge conflict it
+   cannot repair leaves your tree untouched and waits for you.
 
 ## Features
 
 <table>
+  <tr><td><b>Big goals</b></td><td>Your planner can hand a large part of a goal to a planner of its own, with a plan you can open. On by default; at its token limit, each stops and asks you. See <a href="https://ordewell.ai/docs#nested-plans">nested plans</a>.</td></tr>
   <tr><td><b>More than code</b></td><td>Plan read-only research, operations and consented scripts alongside code tasks.</td></tr>
   <tr><td><b>Run controls</b></td><td>Watch tasks live, review their reports and choose whether to automate execution or merging.</td></tr>
   <tr><td><b>Worktree isolation</b></td><td>Run code tasks in separate git worktrees, then review and merge their changes. A worktree keeps changes apart, not access: see <a href="SECURITY.md#what-a-tasks-agent-can-reach">what a task's agent can reach</a> and <a href="https://ordewell.ai/docs#isolation">isolation and handoff</a>.</td></tr>
@@ -141,7 +142,8 @@ npm install -g ordewell
 installer's options, such as another folder or uninstalling, run
 `curl -fsSL https://ordewell.ai/install.sh | sh -s -- --help`.
 
-**On Windows**, install with npm. [Git for Windows](https://gitforwindows.org/)
+**On Windows**, install with npm. If PowerShell says running scripts is disabled,
+type `npm.cmd` and `ordewell.cmd`, or use Command Prompt. [Git for Windows](https://gitforwindows.org/)
 is required. The terminal UI runs natively; its mouse and paste need Node.js
 22.17 or newer. See the [platform notes](https://ordewell.ai/docs#platforms).
 
@@ -193,7 +195,7 @@ for scripting.
 From an MCP client such as Cursor or Zed, see [Ordewell over MCP](docs/mcp.md).
 To start or follow runs on another machine over SSH, see [remote control](docs/remote.md).
 
-Tried it? [Tell us how your first run went](https://github.com/ordewell/ordewell/discussions/115).
+Using Ordewell? [Tell us what you run with it](https://github.com/ordewell/ordewell/discussions/987).
 
 ## How it works
 
@@ -225,6 +227,7 @@ If Codex's sandbox cannot start on your machine, see
 [troubleshooting](docs/troubleshooting.md). For the experimental container mode,
 off in published versions, see [running tasks in containers](docs/containers.md).
 Use `ordewell traces on` to send run traces to a local receiver. See [local trace export](docs/telemetry.md).
+To keep agents working on a server that stays on, see [run Ordewell on a small server](docs/server.md).
 
 ## Contributing
 

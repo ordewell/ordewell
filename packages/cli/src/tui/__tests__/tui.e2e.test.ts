@@ -237,7 +237,7 @@ describe('TUI end to end', () => {
     const h = harness();
     await vi.waitFor(() => {
       expect(h.screen()).toContain('deepseek/deepseek-v4-flash');
-      expect(h.screen()).toContain('OpenCode');
+      expect(h.screen()).toMatch(/Planner: \S/);
     });
     expect(h.daemon.mocks.getRunners).toHaveBeenCalled();
     expect(h.daemon.mocks.getSettings).toHaveBeenCalled();

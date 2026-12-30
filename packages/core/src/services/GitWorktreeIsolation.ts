@@ -2,6 +2,7 @@ import { changeNames, landedFiles, placedLandings, readLandedDiff, readTaskDiff,
 import { randomBytes } from 'crypto';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import type { IConfig } from '../interfaces/IConfig';
 import type {
@@ -59,6 +60,7 @@ import { CHECKOUT_LOCK, takeCheckouts } from './checkoutTurn';
 import { integrationGoneNotice } from './mergeResultNotice';
 import { asPlumbing, cleanEnv, CONFLICTS_STAY, defaultExecFile, filtersOff, git, inEnglish, isAncestor, mergeDriversOff, OWN_MERGE, plainDiff, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
 import { IsolationLocks } from './isolationLocks';
+import { GitConfigWatch } from './gitConfigWatch';
 import { IDENTITY_FIX, identityRefusal, lacksIdentity } from './gitIdentity';
 import { bootstrap, installDirs, isDefaultLink, isEnvFile, lexists, LINKED_ARTIFACTS, listDir, SetupCommandError } from './worktreeBootstrap';
 import { linkPath, mirrorDir, unlinkLink } from './worktreeLink';
@@ -577,6 +579,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   private readonly warn: (message: string) => void;
 
   private readonly gitInvoker: GitInvoker;
+  readonly configWatch: GitConfigWatch;
   private readonly locks = new IsolationLocks();
   private waiting: QueuedMerge[] = [];
   private draining = false;
@@ -586,6 +589,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     // A folder may come with its own `.git`, whose config names commands: none of them runs for Ordewell's bookkeeping.
     const exec = asPlumbing(inEnglish(deps.execFileImpl ?? defaultExecFile));
     this.gitInvoker = { exec: deps.noHooks ? withoutHooks(exec) : exec, resolvePath: this.resolvePath };
+    this.configWatch = new GitConfigWatch(this.gitInvoker);
     this.platform = deps.platform ?? process.platform;
     this.unlink = deps.unlink ?? unlinkLink;
     this.mintRunId = deps.mintRunId ?? (() => randomBytes(4).toString('hex'));
@@ -660,8 +664,8 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    */
   async preview(workspaceRoot: string): Promise<IsolationPreview> {
     try {
-      const [group, empty] = await Promise.all([this.previewGroup(workspaceRoot), isEmptyFolder(workspaceRoot)]);
-      return empty ? { ...group, emptyFolder: true } : group;
+      const [group, empty, code] = await Promise.all([this.previewGroup(workspaceRoot), isEmptyFolder(workspaceRoot), holdsCode(workspaceRoot)]);
+      return { ...group, ...(empty ? { emptyFolder: true } : {}), ...(code ? { code: true } : {}) };
     } catch (err) {
       return { status: 'failed', repos: [], shared: [], error: err instanceof Error ? err.message : String(err) };
     }
@@ -821,14 +825,6 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       if (value) paths.add(value.replace(/\/+$/, ''));
     }
     return paths;
-  }
-
-  async stash(workspaceRoot: string): Promise<void> {
-    const scan = await this.scanGroup(workspaceRoot);
-    for (const repoPath of await this.committedRepos(workspaceRoot, 'paths' in scan ? scan.paths : [SELF_REPO])) {
-      const root = repoRootOf(workspaceRoot, repoPath);
-      if (await this.trackedChanges(root)) await this.git(root, ['stash', 'push', '-m', 'ordewell: stashed before an isolated run']);
-    }
   }
 
   startRun(workspaceRoot: string, stateRoot?: string): Promise<IsolationRun> {
@@ -1615,7 +1611,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     }));
   }
 
-  pruneOrphans(run: IsolationRun): Promise<IsolationPruneResult> {
+  pruneOrphans(run: IsolationRun, continuable: ReadonlySet<string> = new Set()): Promise<IsolationPruneResult> {
     const fault = this.recordRefusal(run);
     if (fault) return Promise.resolve({ kept: [], preserved: [], refused: [fault] });
     return this.inTurn(() => this.admin(stateRootOf(run), async () => {
@@ -1641,6 +1637,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
           if (await this.holdsUnlandedWork(run, record)) {
             record.status = 'kept';
             kept.push({ taskId: record.taskId, order: record.order, title: record.title });
+          } else if (continuable.has(record.taskId)) {
+            // Empty, but the folder its saved session belongs to, named after this run: kept as a stopped attempt's is, so a Continue finds both.
+            record.status = 'kept';
           } else {
             absorbRemoval(removal, await this.removeTask(run, record, { dropRecord: true }));
           }
@@ -4188,6 +4187,33 @@ async function isEmptyFolder(dir: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|html?|s?css|py|ipynb|rb|php|go|rs|java|kts?|scala|clj|swift|mm?|cc?|cpp|cxx|hh?|hpp|cs|fs|vb|dart|exs?|erl|hs|ml|lua|r|jl|pl|sh|bash|zsh|ps1|sql|tf|sol|zig|nim)$/i;
+const FETCHED = new Set(['node_modules', 'vendor', 'venv', 'target', 'dist', 'build', '__pycache__']);
+const CODE_LOOK_ENTRIES = 3000;
+
+/**
+ * Whether a source file lies in `root`: the top first, then folder by folder,
+ * up to a number of entries that keeps the first screen quick. The home folder,
+ * or one that holds it, is read at its top alone: macOS asks the person about
+ * Documents, Photos and other apps' data as each is opened.
+ */
+async function holdsCode(root: string): Promise<boolean> {
+  const fromHome = path.relative(realDir(root), realDir(os.homedir()));
+  const holdsHome = fromHome.split(path.sep)[0] !== '..' && !path.isAbsolute(fromHome);
+  const folders = [root];
+  let left = CODE_LOOK_ENTRIES;
+  for (let dir = folders.shift(); dir !== undefined; dir = folders.shift()) {
+    try {
+      for await (const entry of await fs.promises.opendir(dir)) {
+        if (left-- <= 0) return false;
+        if (entry.isFile() && SOURCE_FILE.test(entry.name)) return true;
+        if (!holdsHome && entry.isDirectory() && !entry.name.startsWith('.') && !FETCHED.has(entry.name)) folders.push(path.join(dir, entry.name));
+      }
+    } catch { /* A folder that cannot be read shows no code. */ }
+  }
+  return false;
 }
 
 /** The preview alone, for a surface that shows isolation without ever running it. */

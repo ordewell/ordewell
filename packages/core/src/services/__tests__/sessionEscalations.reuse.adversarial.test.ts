@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeConfig, FakeRunnerSession, makeSession, taskOf, testWorkspace } from './sessionTestKit';
-import { FakeWorktreeIsolation } from '../../testing';
+import { DIRTY_CHECKOUT, FakeWorktreeIsolation } from '../../testing';
 import { createTask, type LegacyPlanState, type Task } from '../../models/Task';
 import type { IRunner } from '../../interfaces/IRunner';
 import type { NotifyRun } from '../escalationNotifier';
@@ -130,17 +130,17 @@ describe('adversarial: every other way a task comes back to a wait', () => {
     await vi.waitFor(() => expect(env.told().filter((id) => id.startsWith('merge-gate'))).toEqual([first, second]));
   });
 
-  it('tells a stash replay the dirty checkout turned away again, and refuses the answer to the first', async () => {
+  it('tells a replay the dirty checkout turned away again, and refuses the answer to the first', async () => {
     const isolation = new FakeWorktreeIsolation();
-    isolation.availability = { active: false, reason: 'dirty' };
-    // Something wrote to the checkout again before the replay looked at it.
-    vi.spyOn(isolation, 'stash').mockResolvedValue();
+    isolation.availability = DIRTY_CHECKOUT;
     const env = setup(isolation);
     env.load([task('t1', 1)]);
     await env.start();
     const first = env.ids()[0];
+    // A repository shared live was written to before the replay looked at the checkout, so it cannot start there after all.
+    isolation.availability = { active: false, reason: 'dirty' };
 
-    expect(await env.session.answerEscalation(first, 'stash')).toMatchObject({ ok: true });
+    expect(await env.session.answerEscalation(first, 'from-last-commit')).toMatchObject({ ok: true });
     await vi.waitFor(() => expect(env.session.escalations().map((e) => e.kind)).toEqual(['blocked-run']));
     const second = env.ids()[0];
 

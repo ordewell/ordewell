@@ -229,3 +229,53 @@ describe('withFileLock — Windows refusing a lock whose removal is still pendin
     expect(unlinks).toBe(1);
   });
 });
+
+/** A lock whose date is ahead of this clock: its holder died and the clock was then set back, or it is another machine's. */
+describe('withFileLock — a lock dated in the future', () => {
+  let dir: string;
+  let file: string;
+  let lock: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ordewell-file-lock-'));
+    file = path.join(dir, 'devices.json');
+    lock = `${file}.lock`;
+  });
+
+  afterEach(() => {
+    beforeOpen = undefined;
+    opens = 0;
+    unlinks = 0;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  function lockDatedAhead(token: string): void {
+    fs.writeFileSync(lock, token);
+    const ahead = new Date(Date.now() + 3_600_000);
+    fs.utimesSync(lock, ahead, ahead);
+  }
+
+  it('takes over one nobody has touched for as long as a dead holder is waited for', () => {
+    lockDatedAhead('dead:1');
+
+    expect(withFileLock(file, () => 'swapped', 'save the devices')).toBe('swapped');
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it('leaves one whose holder is alive, however far ahead it is dated', () => {
+    lockDatedAhead('live:1');
+    // The holder lets go at the eighth open, a few hundred milliseconds in.
+    let lasted = false;
+    beforeOpen = () => {
+      if (opens !== 8) return;
+      lasted = fs.existsSync(lock) && fs.readFileSync(lock, 'utf8') === 'live:1';
+      fs.rmSync(lock, { force: true });
+    };
+
+    withFileLock(file, () => 'swapped', 'save the devices');
+
+    expect(lasted).toBe(true);
+    // The one removal is this caller freeing its own lock.
+    expect(unlinks).toBe(1);
+  });
+});

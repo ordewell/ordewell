@@ -133,6 +133,7 @@ function Runners({ host, state, off }: { host: PhoneSessionHost; state: HostStat
   });
   const on = new Set(runnersOn(state));
   const choices = runnerChoicesOf(state);
+  const checkedIds = [...new Set([...on, ...Object.keys(asked)])].filter((id) => asked[id] ?? on.has(id));
   const flip = (id: string, enabled: boolean): void => {
     setAsked((current) => ({ ...current, [id]: enabled }));
     void host.handle({ type: 'setRunnerEnabled', runnerId: id, enabled, requestId: requestId() }).finally(() => {
@@ -148,12 +149,14 @@ function Runners({ host, state, off }: { host: PhoneSessionHost; state: HostStat
         const choice = choices[runner.id];
         const blocked = choice?.blocksNewChoice === true;
         const checked = asked[runner.id] ?? on.has(runner.id);
+        // Never emptied from here, as the chat's pills: with no runner on, no task could be assigned.
+        const last = checked && checkedIds.length === 1;
         return (
           <SwitchField
             key={runner.id} label={runner.displayName} checked={checked}
             // One that cannot run may still be switched off.
-            disabled={off || runner.id in asked || (blocked && !checked)}
-            hint={blocked ? `${choice.text ?? 'Not available'}. Set it up on the computer.` : choice?.text}
+            disabled={off || runner.id in asked || (blocked && !checked) || last}
+            hint={blocked ? `${choice.text ?? 'Not available'}. Set it up on the computer.` : last ? 'The only runner on: switch another on first.' : choice?.text}
             onChange={(enabled) => { flip(runner.id, enabled); if (enabled) note.picked(runner.id); }}
           />
         );

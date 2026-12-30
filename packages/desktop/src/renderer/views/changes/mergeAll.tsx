@@ -2,9 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { AlertTriangle, Check, GitMerge } from 'lucide-react';
 import { AgentSettingsBadge, Badge, Icon } from '@ordewell/ui/design';
 import type { RunTask } from '@ordewell/core';
-import type { ConfirmationRequest } from '@ordewell/ui/host';
 import type { FrameApi } from '../../frame/api';
-import { confirmWith } from '../../session/ConfirmDialog';
+import { confirmWith, type WindowConfirmation } from '../../session/ConfirmDialog';
 import { callDaemon, messageOf } from '../../session/daemon';
 import type { DaemonHost } from '../../session/DaemonHost';
 import { parsePreflight, preflightModel, repoName, stashPlan, type PreflightChoice, type PreflightRow } from './preflight';
@@ -21,7 +20,7 @@ export function opsRunning(tasks: readonly RunTask[]): string[] {
   return tasks.filter((t) => t.ops && t.status === 'in_progress').map((t) => `#${t.order} "${t.title}"`);
 }
 
-export type Ask = (request: ConfirmationRequest<PreflightChoice>, body: JSX.Element) => Promise<PreflightChoice | null>;
+export type Ask = (request: WindowConfirmation<PreflightChoice>, body: JSX.Element) => Promise<PreflightChoice | null>;
 
 function Repos({ rows }: { rows: PreflightRow[] }): JSX.Element {
   return (
@@ -31,8 +30,9 @@ function Repos({ rows }: { rows: PreflightRow[] }): JSX.Element {
           <div className="changes-preflight-line">
             <Icon icon={GitMerge} size={16} />
             <span className="changes-preflight-landing">Lands on <strong>{row.branch}</strong> in {repoName(row.repo)}</span>
-            {row.overlap.length === 0 && <Badge tone="passed" icon={Check}>clean</Badge>}
+            {row.overlap.length === 0 && !row.elsewhere && <Badge tone="passed" icon={Check}>clean</Badge>}
           </div>
+          {row.elsewhere && <p className="changes-preflight-warning"><Icon icon={AlertTriangle} size={16} />Your checkout is on {row.elsewhere} now. Check out {row.branch} first: until then nothing is merged.</p>}
           {row.overlap.length > 0 && (
             <>
               <p className="changes-preflight-warning"><Icon icon={AlertTriangle} size={16} />Your uncommitted changes touch files this merge changes:</p>
@@ -56,7 +56,10 @@ async function restore(api: FrameApi, stashes: Array<{ repo: string; sha: string
       const answer = await callDaemon('git.stashPop', {}, { workspace: api.workspace, repo, stash: sha });
       if (answer.warning) said.push(answer.warning);
     } catch (error) {
-      said.push(`${repoName(repo)}: ${messageOf(error)} Your changes are kept in stash ${sha.slice(0, 12)}.`);
+      const message = messageOf(error);
+      const stash = sha.slice(0, 12);
+      // The daemon names the stash itself; a lost connection or an older daemon does not.
+      said.push(`${repoName(repo)}: ${message}${message.includes(stash) ? '' : ` Your changes are kept in stash ${stash}.`}`);
     }
   }
   return said;
@@ -116,9 +119,25 @@ async function stageOverlap(api: FrameApi, plan: Array<{ repo: string; paths: st
  * anything moves. A Stash sets aside only those files, under the message the
  * daemon gave, and the stash is restored by its own sha after the merge. The
  * answer is for the session the preflight was read for: once another is on
- * screen, nothing is stashed or merged for it.
+ * screen, nothing is stashed or merged for it. `shown` is false where `ask`
+ * answers with no dialog, so nothing is taken as told to the person.
  */
-export async function mergeAll(api: FrameApi, host: DaemonHost, ask: Ask = confirmWith): Promise<void> {
+export async function mergeAll(api: FrameApi, host: DaemonHost, ask: Ask = confirmWith, shown = true): Promise<void> {
+  const { sessionId } = host;
+  const open = asking.get(host) ?? new Set<string>();
+  if (open.has(sessionId)) return;
+  asking.set(host, open.add(sessionId));
+  try {
+    await askAndMerge(api, host, ask, shown);
+  } finally {
+    open.delete(sessionId);
+  }
+}
+
+/** The sessions whose Merge all is being asked or carried out, by window: a second press, from any button, asks nothing more. */
+const asking = new WeakMap<DaemonHost, Set<string>>();
+
+async function askAndMerge(api: FrameApi, host: DaemonHost, ask: Ask, shown: boolean): Promise<void> {
   const { sessionId } = host;
   const left = () => host.sessionId !== sessionId;
   let model;
@@ -137,9 +156,16 @@ export async function mergeAll(api: FrameApi, host: DaemonHost, ask: Ask = confi
     return;
   }
 
-  const choice = await ask(model.request, <Repos rows={model.rows} />);
+  const offersMerge = model.request.choices.some(({ id }) => id !== 'commit');
+  const trailer = shown && offersMerge ? await host.trailerDisclosure() : undefined;
+  if (left()) return;
+  const detail = [model.request.detail, trailer].filter(Boolean).join('\n\n');
+  const choice = await ask({ ...model.request, ...(detail ? { detail } : {}), link: { id: 'review', label: 'See the changes' } }, <Repos rows={model.rows} />);
   switch (choice) {
     case null:
+      return;
+    case 'review':
+      api.showActivity('changes');
       return;
     case 'commit':
       await stageOverlap(api, plan);
@@ -189,7 +215,7 @@ export async function stashAndMerge(api: FrameApi, host: DaemonHost): Promise<vo
       if (offered.includes('merge')) return 'merge';
       api.showBanner({ id: 'changes.mergeAll', tone: 'warning', title: 'Stash and merge is not offered now', body: request.detail ?? request.message });
       return null;
-    });
+    }, false);
   } finally {
     setStashMerging(host, false);
   }

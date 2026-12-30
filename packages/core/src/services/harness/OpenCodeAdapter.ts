@@ -4,12 +4,12 @@ import { randomBytes } from 'crypto';
 import { isCredentialVariable } from './credentialEnv';
 import type { NativeShellLauncher } from '../sandbox/nativeShellLauncher';
 import { ProcessLifecycle } from './ProcessLifecycle';
-import { commandFailed, OpenCodeV2 } from './OpenCodeV2';
+import { belongsElsewhere, commandFailed, OpenCodeV2 } from './OpenCodeV2';
 import { openCodeCompaction, openCodeInputLimited } from './openCodeCompaction';
 import { taskCompactAtOf } from '../taskCompactWindow';
 import { OPENCODE_CONFIG_VARIABLE, OPENCODE_ORDEWELL, OPENCODE_PLANNER_ENV, OPENCODE_READ_ONLY_PERMISSION, leaseGateway, withSurfaceOff, withoutParentOrdewell } from './openCodeOrdewell';
 import { envValue } from '../../utils/shellPath';
-import { awaitAttach, MCP_ATTACH_TIMEOUT_MS, type AttachState } from './ordewellBinding';
+import { awaitAttach, MCP_ATTACH_TIMEOUT_MS, SessionNotResumable, type AttachState } from './ordewellBinding';
 import { taskCompletionContract, type McpClientConfig } from '../mcp';
 import type { ProjectMcpServer } from './repoConfig';
 import { hunksOf, markedLines } from './fileDiff';
@@ -525,6 +525,7 @@ export class OpenCodeAdapter extends ProcessLifecycle implements TaskModeAgentAd
     if (version !== null) {
       this.v2 = new OpenCodeV2({
         version,
+        cwd: this.deps.placement?.cwd ?? opts.cwd,
         nativeShell: this.nativeShell?.prefix ?? null,
         request: (method, path, body, signal, timeoutMs) => this.request(method, path, body, signal, timeoutMs),
         json: (method, path, body, signal, timeoutMs) => this.json(method, path, body, signal, timeoutMs),
@@ -542,8 +543,10 @@ export class OpenCodeAdapter extends ProcessLifecycle implements TaskModeAgentAd
     // A resume id names a session on disk, not on this process — so it is
     // checked rather than trusted.
     if (opts.resumeSessionId) {
-      const existing = await this.json<{ id?: string }>('GET', `/session/${opts.resumeSessionId}`).catch(() => null);
-      if (existing?.id) {
+      const existing = await this.json<{ id?: string; directory?: unknown }>('GET', `/session/${opts.resumeSessionId}`).catch(() => null);
+      // From 1.15 a prompt runs in the folder the session was made in, and is a 500 once that is gone.
+      const elsewhere = belongsElsewhere(existing?.directory, this.deps.placement?.cwd ?? opts.cwd);
+      if (existing?.id && !elsewhere) {
         this.sessionId = existing.id;
         // A resumed session already holds assistant messages. Without a
         // baseline, a recovery poll would accept one of those as this turn's
@@ -553,11 +556,10 @@ export class OpenCodeAdapter extends ProcessLifecycle implements TaskModeAgentAd
         return;
       }
       // A stale planner session degrades to a fresh one (T4), which the
-      // caller reseeds from Ordewell's own transcript. A task's continue
-      // without its session would run the message against none of the work
-      // it continues, so it fails instead.
+      // caller reseeds from Ordewell's own transcript. A task's continue is
+      // its caller's to start afresh, with the task's own prompt.
       if (opts.kind === 'task') {
-        throw new Error(`OpenCode could not resume session ${opts.resumeSessionId}: the server does not know it.`);
+        throw new SessionNotResumable(`OpenCode could not resume session ${opts.resumeSessionId}: ${elsewhere ? 'it belongs to another folder' : 'the server does not know it'}.`);
       }
     }
     const created = await this.json<{ id?: string }>('POST', '/session', { title: SESSION_TITLE[this.role] });

@@ -15,6 +15,9 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
   private _viewDisposables: { dispose(): unknown }[] = [];
   private _onMessage = new vscode.EventEmitter<WebviewToHost>();
   readonly onMessage = this._onMessage.event;
+  private _onShown = new vscode.EventEmitter<void>();
+  /** The view is back in front of another one of the side bar, such as Source Control; the window's focus did not move. */
+  readonly onShown = this._onShown.event;
   /**
    * The session as the webview draws it, assembled the way a daemon client
    * assembles it from frames: every session event goes through `view.receive`,
@@ -49,6 +52,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     };
     this._viewDisposables.push(
       webviewView.webview.onDidReceiveMessage((msg: WebviewToHost) => this._onMessage.fire(msg)),
+      webviewView.onDidChangeVisibility(() => { if (webviewView.visible) this._onShown.fire(); }),
       // Posting to a disposed webview throws; a later resolve replaces the view
       // before this fires, so only the current one may clear the slot.
       webviewView.onDidDispose(() => { if (this._view === webviewView) this.releaseView(); }),

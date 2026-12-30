@@ -21,6 +21,11 @@ export interface SessionMeta {
    * it, from the data dir: no save writes it.
    */
   trimmedAt?: string;
+  /**
+   * Set while its run holds landed work the user's branch lacks, by the run's
+   * own record; absent otherwise. A listing adds it: no save writes it.
+   */
+  unmerged?: true;
 }
 
 export interface SessionData {

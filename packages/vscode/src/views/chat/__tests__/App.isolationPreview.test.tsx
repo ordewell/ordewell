@@ -5,18 +5,13 @@ import type { IsolationPreview } from '@ordewell/core';
 import App from '../App';
 import { hostBridge, post } from './hostBridge';
 
-const notice = () => document.querySelector('.isolation-notice');
-// Name, head and commit are separate elements in the card; the row reads in that order.
-const rows = () => [...document.querySelectorAll('.isolation-repo')].map((r) => {
-  const part = (sel: string) => r.querySelector(sel)?.textContent ?? '';
-  return [part('.isolation-repo-name'), part('.isolation-repo-head'), part('.isolation-repo-commit')].filter(Boolean).join(' ');
-});
+const notice = () => document.querySelector('[data-note="uncommitted"]');
 const preview = (branch: string): IsolationPreview => ({
-  status: 'ready', shared: [], repos: [{ path: '.', head: { kind: 'branch', branch, commit: 'a1b2c3d' }, dirty: false }],
+  status: 'dirty', shared: [], repos: [{ path: '.', head: { kind: 'branch', branch, commit: 'a1b2c3d' }, dirty: true }],
 });
 
 /** The startup view as the host drives it, on a window that can plan. */
-describe('the startup view\'s repositories and branches', () => {
+describe('the startup view\'s uncommitted changes', () => {
   beforeEach(() => {
     render(<App />);
     hostBridge();
@@ -29,28 +24,28 @@ describe('the startup view\'s repositories and branches', () => {
     expect(document.querySelector('textarea')).not.toBeNull();
   });
 
-  it('shows what the host found, and the current branch replaces an old one', () => {
+  it('shows uncommitted changes the host found, and the current branch replaces an old one', () => {
     post({ type: 'isolationPreview', preview: preview('main') });
-    expect(rows()).toEqual(['This workspace on main a1b2c3d']);
+    expect(notice()?.textContent).toBe('Uncommitted changes on main.');
 
     post({ type: 'isolationPreview', preview: preview('feature/x') });
-    expect(rows()).toEqual(['This workspace on feature/x a1b2c3d']);
+    expect(notice()?.textContent).toBe('Uncommitted changes on feature/x.');
   });
 
-  it('withdraws the old branch while the host re-reads, claiming neither a repository nor none', () => {
+  it('withdraws the line while the host re-reads', () => {
     post({ type: 'isolationPreview', preview: preview('main') });
 
     post({ type: 'isolationPreview', preview: null });
 
-    expect(notice()?.textContent).toBe('Checking repositories…');
+    expect(notice()).toBeNull();
     expect(document.body.textContent).not.toContain('main');
-    expect(document.body.textContent).not.toContain('No Git repository');
   });
 
-  it('says no repository only when the host found none', () => {
+  it('says nothing of a folder with nothing uncommitted', () => {
+    post({ type: 'isolationPreview', preview: { ...preview('main'), status: 'ready' } });
+    expect(notice()).toBeNull();
     post({ type: 'isolationPreview', preview: { status: 'no-repo', repos: [], shared: [] } });
-
-    expect(notice()?.textContent).toContain('No Git repository detected. Tasks run in the workspace without isolated worktrees.');
+    expect(notice()).toBeNull();
   });
 
   it('survives a new session: the repositories belong to the workspace', () => {
@@ -59,12 +54,12 @@ describe('the startup view\'s repositories and branches', () => {
     post({ type: 'restoreChat' });
     post({ type: 'setState', state: 'empty' });
 
-    expect(rows()).toEqual(['This workspace on main a1b2c3d']);
+    expect(notice()?.textContent).toBe('Uncommitted changes on main.');
   });
 });
 
 describe('the first screen when nothing can plan', () => {
-  it('shows the same repositories, since a window with no agent yet still has a workspace', () => {
+  it('leaves the repositories to the screen after it, since nothing can run from here', () => {
     render(<App />);
     hostBridge();
     post({ type: 'setConfiguredProviders', providers: [] });
@@ -73,6 +68,9 @@ describe('the first screen when nothing can plan', () => {
     post({ type: 'isolationPreview', preview: preview('main') });
 
     expect(document.querySelector('.get-started')).not.toBeNull();
-    expect(rows()).toEqual(['This workspace on main a1b2c3d']);
+    expect(notice()).toBeNull();
+
+    post({ type: 'setConfiguredProviders', providers: ['openrouter'] });
+    expect(notice()?.textContent).toBe('Uncommitted changes on main.');
   });
 });

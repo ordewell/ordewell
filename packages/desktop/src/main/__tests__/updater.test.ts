@@ -183,7 +183,32 @@ describe('UpdateController when enabled', () => {
     expect(updater.quitAndInstall).not.toHaveBeenCalled();
     await controller.download();
     void controller.install();
-    await vi.waitFor(() => expect(updater.quitAndInstall).toHaveBeenCalledWith(true, true));
+    await vi.waitFor(() => expect(updater.quitAndInstall).toHaveBeenCalledTimes(1));
+  });
+
+  it('installs with its progress in sight on Windows, where it takes minutes, and unseen elsewhere', async () => {
+    for (const [platform, silent] of [['win32', false], ['linux', true], ['darwin', true]] as const) {
+      const updater = port({}, '1.4.0');
+      const controller = new UpdateController({ enabled: true, packaged: true, load: () => updater, log: vi.fn(), platform });
+      await controller.download();
+      void controller.install();
+      await vi.waitFor(() => expect(updater.quitAndInstall).toHaveBeenCalledWith(silent, true));
+    }
+  });
+
+  it('stays open on Windows where the downloaded installer is gone, says so, and can download it again', async () => {
+    const gone = path.join(__dirname, 'no-such-installer.exe');
+    const updater = port({ downloadUpdate: vi.fn(async () => [gone]) }, '1.4.0');
+    const controller = new UpdateController({ enabled: true, packaged: true, load: () => updater, log: vi.fn(), platform: 'win32' });
+    await controller.download();
+    await controller.install();
+    expect(updater.quitAndInstall).not.toHaveBeenCalled();
+    expect(controller.status()).toEqual({ phase: 'error', message: expect.stringContaining('installer is gone') });
+
+    vi.mocked(updater.downloadUpdate).mockResolvedValue([__filename]);
+    await controller.download();
+    void controller.install();
+    await vi.waitFor(() => expect(updater.quitAndInstall).toHaveBeenCalledTimes(1));
   });
 
   it('gives up on an install that has not quit the app in time, and says so', async () => {

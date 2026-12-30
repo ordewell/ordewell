@@ -1,19 +1,17 @@
 import React from 'react';
-import type { GlobalRunSettings, LastGoal } from '@ordewell/core';
-import { SUPERVISOR_LEVEL_LABEL } from '@ordewell/core/plan-utils';
-import { useDelegationOffered } from '../delegationOffered';
-import type { IsolationPreview } from '@ordewell/core';
-import IsolationNotice from './IsolationNotice';
+import type { IsolationPreview, LastGoal, SupervisorLevel } from '@ordewell/core';
+import { EXAMPLES_LEAD, uncommittedNotice } from '@ordewell/core/plan-utils';
 import LastGoalRow from './LastGoalRow';
-import PlanApprovalNote, { type HostRunSettings } from './PlanApprovalNote';
+import { UnaskedWarning } from './PlanApprovalNote';
 import PlannerLoginAction from './PlannerLogin';
 import { CopyCommandButton } from '../../design/agentReady';
+import { useHeldPlace } from '../heldPlace';
 
 export interface SignedOutPlannerRow {
   /** The runner whose login the row's action runs; also the key of its pending and failure state. */
   runner: string;
   label: string;
-  /** The agent's way in, worded by core's one sign-in hint (ADR-0052); absent, the row says only that it is signed out. */
+  /** The agent's way in, worded by core's one sign-in hint (ADR-0052), for a row with no `onLogIn`; absent, the row says only that it is signed out. */
   hint?: string;
   onLogIn?: () => void;
   /** The login is the agent's setup for a key Ordewell reads, not a sign-in, and is named so. */
@@ -25,61 +23,45 @@ export interface SignedOutPlannerRow {
 }
 
 interface EmptyStateProps {
+  /** Something is in the composer: nothing on the page may move until it is empty again. */
+  typing?: boolean;
   /** The session of this folder changed last; `goal` is null while it is read and where there is none. */
   last?: { goal: LastGoal | null; onOpen: (sessionId: string) => void };
   onLoadSession?: () => void;
-  /** The user's autonomy level and run settings (ADR-0030); absent until the host sends them. */
-  runSettings?: HostRunSettings | null;
+  /** Who plans and with which model: "Claude Code · Opus 5". */
+  planner?: string;
+  /** A plan starts unasked, which is said before a goal is typed. */
+  autorun?: boolean;
+  /** Agents work without permission prompts, which is said there too. */
+  autonomous?: boolean;
   /**
-   * Every coding agent whose own status command says it is signed out, the
-   * active planner first. Each row's login runs that agent's own terminal
+   * The coding agents to sign in to: the planner in effect, or, while none is
+   * ready, every signed-out one. Each row's login runs that agent's own terminal
    * login; the other two are its progress and the reason it did not finish.
    */
   signedOut?: SignedOutPlannerRow[];
   /** No agent is ready, so signing in is the next step and leads the screen. */
   signInFirst?: boolean;
-  /** The repositories and branches the host found; see {@link IsolationNotice}. */
+  /** What the host found in the folder. Only uncommitted changes are said here; the plan's own card says the rest. */
   isolationPreview?: IsolationPreview | null;
-  /**
-   * Which planner is active and why, when a found key is not used for
-   * planning because the detected agent plans (ADR-0076), worded by core.
-   */
-  plannerNote?: string;
-  /** Goals to try, each of which only fills the composer. `hidden` once the user writes a goal of their own. */
-  examples?: { goals: readonly string[]; onChoose: (goal: string) => void; hidden: boolean };
+  /** Decides what a run does about those changes; absent until the host has sent the settings. */
+  supervisorLevel?: SupervisorLevel;
+  /** Goals to try, each of which only fills the composer. They stay while the user types. */
+  examples?: { goals: readonly string[]; onChoose: (goal: string) => void };
 }
 
-/** One Setup row: what is set, and the command that changes it. */
-function SetupRow({ label, value, command, warn }: { label: string; value: React.ReactNode; command: string; warn?: boolean }) {
-  return (
-    <div className="empty-state-setup-row">
-      <span className="empty-state-setup-label">{label}</span>
-      <span className={`empty-state-setup-value${warn ? ' warn' : ''}`}>{value}</span>
-      <code className="empty-state-setup-command command-token">{command}</code>
-    </div>
-  );
-}
-
-function RunValue({ run }: { run: GlobalRunSettings }) {
-  const offered = useDelegationOffered();
-  const level = `supervisor ${SUPERVISOR_LEVEL_LABEL[run.supervisorLevel]}`;
-  return (
-    <>
-      {run.supervisorLevel === 'act' ? <span className="warn">{level}</span> : level}
-      {` · auto-merge ${run.mergeAtGatesAutomatically ? 'on' : 'off'} · `}
-      {run.autorun ? <span className="warn">autorun on</span> : 'autorun off'}
-      {offered && run.delegationTokens > 0 && ' · subplanners on'}
-    </>
-  );
-}
-
-/** The hint past the agent's name, which the row sets apart; the hint always opens with it. */
+/**
+ * What the row says past the agent's name, which it sets apart; the hint always
+ * opens with it. Beside a button that is the way in, only what is wrong.
+ */
 function afterLabel(row: SignedOutPlannerRow): string {
-  const said = row.hint ?? `${row.label} is not signed in.`;
+  const said = (row.onLogIn ? undefined : row.hint) ?? `${row.label} is not signed in.`;
   return said.startsWith(row.label) ? said.slice(row.label.length) : ` ${said}`;
 }
 
-export default function EmptyState({ last, onLoadSession, runSettings, signedOut, signInFirst, isolationPreview, plannerNote, examples }: EmptyStateProps) {
+export default function EmptyState({ typing = false, last, onLoadSession, planner, autorun, autonomous, signedOut, signInFirst, isolationPreview, supervisorLevel, examples }: EmptyStateProps) {
+  const { short, ...place } = useHeldPlace(typing);
+  const uncommitted = uncommittedNotice(isolationPreview, supervisorLevel);
   const signIns = signedOut && signedOut.length > 0 && (
     <div className="planner-auth-rows" role="status" aria-live="polite">
       {signedOut.map((row) => (
@@ -92,7 +74,7 @@ export default function EmptyState({ last, onLoadSession, runSettings, signedOut
             {row.failure
               ? <span className="planner-auth-failure" title={row.failure}>{row.failure}</span>
               : (
-                <span className="planner-auth-warning-text">
+                <span className="planner-auth-warning-text" title={row.onLogIn && row.hint}>
                   <span className="planner-auth-warning-agent">{row.label}</span>
                   {afterLabel(row)}
                 </span>
@@ -114,7 +96,7 @@ export default function EmptyState({ last, onLoadSession, runSettings, signedOut
     </div>
   );
   return (
-    <div className="empty-state">
+    <div className={`empty-state${short ? ' short' : ''}`} {...place}>
       <div className="empty-state-logo">
         <svg width="55" height="55" viewBox="0 0 512 512" fill="none">
           <path stroke="currentColor" strokeWidth="26" strokeLinecap="round" strokeLinejoin="round" d="M72 142C190 142 232 256 336 256" />
@@ -159,38 +141,26 @@ export default function EmptyState({ last, onLoadSession, runSettings, signedOut
       </div>
       <div className="empty-state-hero">
         <h2>What would you like to build?</h2>
-        <p className="empty-state-lead">Describe your goal.</p>
-        <p className="empty-state-support">
-          Ordewell researches your codebase and writes a plan.
-        </p>
+        {planner && <p className="empty-state-planner">Planner: {planner}</p>}
       </div>
-      {last?.goal && <LastGoalRow last={last.goal} onOpen={last.onOpen} />}
       {signInFirst && signIns}
-      <PlanApprovalNote runSettings={runSettings} />
-      {/* The approval note's margin-note look: it explains a working state, it warns of nothing. */}
-      {plannerNote && (
-        <div className="plan-approval-note planner-key-note" role="note">
-          <p className="plan-approval-text">{plannerNote}</p>
-        </div>
-      )}
-      <IsolationNotice preview={isolationPreview} />
-      {/* Hidden, not removed: the screen is centred, so a list that went would move it under someone typing. */}
       {examples && examples.goals.length > 0 && (
-        <div className={`empty-state-examples${examples.hidden ? ' hidden' : ''}`} role="group" aria-label="Example goals">
-          <p className="empty-state-examples-lead">Or edit an example</p>
+        <div className="empty-state-examples" role="group" aria-label="Example goals">
+          <p className="empty-state-examples-lead">{EXAMPLES_LEAD}</p>
           {examples.goals.map((goal) => (
             <button type="button" className="empty-state-example" key={goal} onClick={() => examples.onChoose(goal)}>{goal}</button>
           ))}
         </div>
       )}
-      {runSettings && (
-        <div className="empty-state-setup">
-          <SetupRow label="Autonomy" value={runSettings.autonomous ? 'Full' : 'Guarded'} warn={runSettings.autonomous} command="/settings" />
-          <SetupRow label="Run" value={<RunValue run={runSettings.run} />} command="/settings" />
+      {!signInFirst && signIns}
+      <UnaskedWarning autorun={autorun} autonomous={autonomous} />
+      {uncommitted && (
+        <div className="plan-approval-note" data-note="uncommitted">
+          <p className="plan-approval-text">{uncommitted}</p>
         </div>
       )}
-      {!signInFirst && signIns}
-      {onLoadSession && (
+      {last?.goal && <LastGoalRow last={last.goal} onOpen={last.onOpen} />}
+      {onLoadSession && last?.goal && (
         <button className="load-session-btn" onClick={onLoadSession}>
           Load Previous Session
         </button>

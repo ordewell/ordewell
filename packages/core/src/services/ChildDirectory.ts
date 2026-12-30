@@ -6,7 +6,7 @@ import type { Escalation } from './escalations';
 import type { TaskLogLocation } from '../utils/taskLogStore';
 import type { TreeLedger, TreeNode } from './TreeLedger';
 import { CHILD_PLAN_ENDED } from './childPlanText';
-import { surfacePlan, type ChildControlOutcome, type ChildMessageOutcome, type ChildPlanEntry, type ChildPlanView, type ChildTaskControl, type SessionMessage, type SessionNotice } from './SessionMessage';
+import { surfacePlan, type ChildControlOutcome, type ChildMessageOutcome, type ChildPlanEntry, type ChildPlanView, type ChildTaskControl, type LimitReset, type SessionMessage, type SessionNotice } from './SessionMessage';
 import { nodeText, parsePlanPath } from '../models/Handoff';
 import { EMPTY_RUN, reduceRun } from './runView';
 import { goneTaskText, type TaskNumbers } from './TaskNumbers';
@@ -42,6 +42,8 @@ export interface SeatedChild {
   waitsFor(): string | undefined;
   /** What a task of its plan asks at a checkpoint now. */
   question(taskId: string): string | undefined;
+  /** The usage limits its plan stands still on, those of the plans below it too; null while something of it is at work. */
+  limits(): readonly LimitReset[] | null;
   /** Its tasks waiting at a checkpoint now, each one {@link ChildPlanHandle.control} can answer. */
   checkpoints(): string[];
   /** Those its own planner leaves to a person (ADR-0053). */
@@ -150,11 +152,16 @@ export class ChildDirectory {
     this.telling = true;
     setImmediate(() => {
       this.telling = false;
-      const now = JSON.stringify([...this.seats.values()].map((child) => [child.sessionId, child.working(), child.refusal(), child.checkpoints(), child.leftToPerson()]));
+      const now = JSON.stringify([...this.seats.values()].map((child) => [child.sessionId, child.working(), child.refusal(), child.checkpoints(), child.leftToPerson(), child.limits()]));
       if (now === this.told) return;
       this.told = now;
       for (const listener of [...this.listeners]) listener();
     });
+  }
+
+  /** See {@link SeatedChild.limits}; null for a child with no Session, which none of this holds up. */
+  limitsOf(sessionId: string): readonly LimitReset[] | null {
+    return this.seats.get(sessionId)?.limits() ?? null;
   }
 
   /** Called as what {@link list} would answer may have moved. */

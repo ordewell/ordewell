@@ -28,20 +28,40 @@ export function describeUnusedPlanningKey(agent: PlannerBackendId, vendor: AiPro
   return `Planning with ${RUNNER_LABELS[agent] ?? agent}. ${article} ${found} was found and is not used for planning; ${pickPlanner} changes that.`;
 }
 
-/** One coding agent a first screen offers to install, with the command its vendor documents. */
-export interface AgentInstallRoute {
+/** All a surface says at first where nothing can plan; the two ways in follow it. */
+export const NEEDS_AGENT_OR_KEY = 'Ordewell needs a coding agent or an API key to start.';
+
+/** One agent of the list a person chooses from, with what choosing it shows. */
+export interface AgentInstallChoice {
   runner: RunnerId;
   label: string;
-  command: string;
   /** The vendor's own setup page, for every other way in and for the sign-in. */
   docs: string;
+  /** What it needs to run, in a few words. */
+  account: string;
+  /** What to know before choosing it. */
+  note?: string;
+  /** Absent where only the guide says how. */
+  command?: string;
+  /** What the command itself needs first. */
+  needs?: string;
+  /** What is left to do once it is installed. */
+  next: string;
 }
 
-/** How to install a coding agent on `platform`, for a first screen with nothing that can plan. */
-export function agentInstallRoutes(platform: 'posix' | 'windows'): AgentInstallRoute[] {
-  return RUNNER_CATALOG.flatMap(({ id, label, installers, installDocs }) => (
-    installers ? [{ runner: id, label, command: installers[platform], docs: installDocs }] : []));
+/** Every supported agent and how to install it on `platform`, in picker order. */
+export function agentInstallChoices(platform: 'posix' | 'windows'): AgentInstallChoice[] {
+  return RUNNER_CATALOG.map(({ id, label, account, note, installers, installDocs, plansOnKey }) => {
+    const command = installers?.[platform];
+    return {
+      runner: id,
+      label,
+      account,
+      ...(note ? { note } : {}),
+      ...(command ? { command } : {}),
+      ...(command?.startsWith('npm ') ? { needs: 'Needs Node.js.' } : {}),
+      docs: installDocs,
+      next: plansOnKey ? 'Then add its API key in Ordewell.' : 'Then start it once in a terminal and sign in if it asks.',
+    };
+  });
 }
-
-/** Ordewell has no sign-in of its own for an agent: the agent's first run asks. */
-export const AGENT_SIGN_IN_NOTE = 'Signing in happens in the agent itself: run claude or codex once in a terminal and follow its sign-in prompt.';

@@ -499,8 +499,7 @@ describe('the task editors by task type', () => {
     ['handleTaskSkills', ['1', 'none'], { skills: [] }, 'Task #1 has no skills attached.'],
     ['handleTaskOps', ['5', 'on'], { ops: true }, 'Task #5 is an ops task: it runs in your checkout once the work it depends on is merged.'],
     ['handleTaskOps', ['1', 'off'], { ops: false }, 'Task #1 is a change task: it runs in its own worktree.'],
-    // A subplanner has a runner, a model and an effort of its own.
-    ['handleTaskRunner', ['4', 'codex'], { assignedRunner: 'codex' }, 'Task #4 runner set to codex: its model, effort and mode were re-picked for it.'],
+    // A subplanner has a model and an effort of its own to set; the daemon takes no runner for it by hand.
     ['handleTaskModel', ['4', 'sonnet'], { assignedModel: MODEL }, 'Task #4 model set to Sonnet.'],
     ['handleTaskEffort', ['4', 'high'], { assignedModel: MODEL }, 'Task #4 thinking effort set to high.'],
     ['handleTaskMode', ['4', 'plan'], { taskMode: 'plan' }, 'Task #4 mode set to Plan.'],
@@ -520,6 +519,7 @@ describe('the task editors by task type', () => {
     ['handleTaskEffort', ['2', 'high'], 'A script task runs no model, so it has no thinking effort.'],
     ['handleTaskMode', ['2', 'plan'], 'A script task runs no model, so it has no mode.'],
     ['handleTaskOps', ['3', 'on'], 'Only an AI task can be an ops task: a manual task already runs outside any worktree.'],
+    ['handleTaskRunner', ['4', 'codex'], 'A subplanner\'s runner is not set by hand: ask the planner to move this task.'],
     ['handleTaskOps', ['1.1', 'on'], 'A subtask runs with its parent; make the parent an ops task instead.'],
   ])('%s %j is refused and sends nothing', async (handler, args, line) => {
     expect(await edit(handler, args)).toEqual({ stdout: '', stderr: line, exitCode: 1, sent: [] });
@@ -528,7 +528,7 @@ describe('the task editors by task type', () => {
   it.each([
     ['1', '#1 Implement is a change task: it runs in its own worktree.'],
     ['3', '#3 Sign off is a change task: it runs in its own worktree.'],
-    ['4', '#4 Move the API is a change task: it runs in its own worktree.'],
+    ['4', 'A delegated task is neither a change nor an ops task: the tasks its subplanner plans are.'],
     ['5', '#5 Deploy is an ops task: it runs in your checkout once the work it depends on is merged.'],
   ])('task-ops %s with no value says what the task is', async (ref, line) => {
     const { stdout, sent } = await edit('handleTaskOps', [ref]);
@@ -536,13 +536,21 @@ describe('the task editors by task type', () => {
     expect(sent).toEqual([]);
   });
 
+  it('task-runner on a subplanner with no value shows its runner and offers no change', async () => {
+    const { stdout, exitCode, sent } = await edit('handleTaskRunner', ['4']);
+    expect(stdout).toContain('* claude-code');
+    expect(stdout).toContain('A subplanner\'s runner is not set by hand: ask the planner to move this task.');
+    expect(stdout).not.toContain('Usage:');
+    expect({ exitCode, sent }).toEqual({ exitCode: null, sent: [] });
+  });
+
   const SCRIPT_IS_OPS = 'A script task is an ops task already: it runs in your checkout.';
 
   it.each<[Handler, string[], string]>([
     ['handleTaskOps', ['2', 'on'], SCRIPT_IS_OPS],
     ['handleTaskOps', ['2', 'off'], SCRIPT_IS_OPS],
-    ['handleTaskOps', ['4', 'on'], 'Only an AI task can be an ops task: a manual task already runs outside any worktree.'],
-    ['handleTaskOps', ['4', 'off'], 'Only an AI task can be an ops task: a manual task already runs outside any worktree.'],
+    ['handleTaskOps', ['4', 'on'], 'A delegated task is neither a change nor an ops task: the tasks its subplanner plans are.'],
+    ['handleTaskOps', ['4', 'off'], 'A delegated task is neither a change nor an ops task: the tasks its subplanner plans are.'],
     ['handleTaskSkills', ['2', 'none'], 'A script task runs no model, so it takes no skills.'],
   ])('%s %j is refused in the words of the TUI', async (handler, args, line) => {
     expect(await edit(handler, args)).toEqual({ stdout: '', stderr: line, exitCode: 1, sent: [] });

@@ -18,7 +18,7 @@ developers who build it.
 | `project.yml` | The Xcode project, for [XcodeGen](https://github.com/yonaskolb/XcodeGen). `Ordewell.xcodeproj`, both `Info.plist`s and the extension's entitlements are generated from it and never committed. The app's entitlements are two files, of which a build takes one (*Notifications*, below). |
 | `App/` | The SwiftUI app: the computers list, a computer's sessions, one session, the QR scanner, the code to type and pairing, demo mode and settings, with the icon and the privacy manifest. |
 | `Push/` | The Notification Service Extension, `ai.ordewell.app.push`: it opens a notice before iOS shows it. |
-| `store/` | The App Store page: one file for each of its fields, and its pictures (*The App Store page*, below). |
+| `store/` | The App Store page: one file for each of its fields, its pictures, and the video for App Review (*The App Store page*, below). |
 | `screenshots/` | What takes those pictures: a UI test that walks the demo, and the frame around each. |
 | `OrdewellKit/` | A SwiftPM package with everything testable without a UI. It builds for iOS and macOS, so `swift test` runs with no iOS SDK. |
 
@@ -347,7 +347,8 @@ on iOS 18 and iOS 26.
 ## Send a build to TestFlight
 
 `.github/workflows/ios-testflight.yml` builds the app from `main`, with its
-session page, signs it in Apple's cloud and uploads it. It starts only by hand:
+session page, signs it in Apple's cloud and uploads it. A release that changed the app
+starts it (*Update the app*, below), and so can you:
 
 ```sh
 gh workflow run ios-testflight.yml --ref main
@@ -428,7 +429,44 @@ node scripts/app-store.mjs --upload    # makes App Store Connect the same; submi
 
 ### Update the app
 
-With the key above, and no step on Apple's website:
+Nobody has to: once a release is out, `.github/workflows/app-store-update.yml` compares
+what goes into the app with the version Apple has. If it changed, it builds the released
+commit, submits it, and Apple releases it once it is approved. All a release needs is
+`store/whats-new.txt`: what changed in the app since the version in the store, in English,
+the page's one language.
+
+The run's summary says what it did. It ends green and sends nothing when nothing in the
+app changed, and when a version is with Apple already, which it leaves alone. It ends red
+when the app changed and `whats-new.txt` still says what Apple's version said: write it
+and merge it to `main`.
+
+Once a day it looks again, with `main`'s page, and sends what had to wait: for a version
+under review to come out, or for its What's New. What still needs a person is a warning
+there, not a failure. Sooner, or only to see what it would do, which changes nothing at
+Apple:
+
+```sh
+gh workflow run app-store-update.yml --ref main
+gh workflow run app-store-update.yml --ref main -f check=true
+```
+
+A run that failed says how things are at Apple and what to do; rerunning its failed jobs
+goes on from there. A version Apple turned down is a person's: read why in App Store
+Connect, answer or cancel the submission there, put it right on `main`, and start it by hand.
+
+It needs, once, beside what the TestFlight build needs, a GitHub environment named
+`app-store`, whose deployment branches are the branch `main` and nothing else: no tags,
+since whoever can push one could then reach the key. The workflow refuses to start otherwise.
+Leave it without a required reviewer, who would be asked at every release. Its
+**environment** secrets, never repository ones, are the App Manager key above:
+
+| Secret | What |
+|---|---|
+| `APP_MANAGER_KEY` | The text of the `.p8` file, its BEGIN and END lines included |
+| `APP_MANAGER_KEY_ID` | The key's id |
+| `APP_MANAGER_ISSUER_ID` | The issuer id above the list of team keys |
+
+The same by hand, with the key above and no step on Apple's website:
 
 1. Write in `store/whats-new.txt` what changed in the app since the version in the
    store, in English, the page's one language. Run `--check`, and merge it to `main`.
@@ -448,10 +486,13 @@ the build to App Review, only when App Store Connect holds exactly this page. Ap
 then releases it once it is approved. Without `--release-after-approval`, on all three,
 an approved version waits until a person releases it on the website.
 
+A new version starts with the last one's page, but without the video the review notes
+name. `--upload` attaches `store/review-video.mp4`, and nothing is submitted unless Apple
+holds that very file, by its size and checksum.
+
 The script leaves alone what is set once and stays: the price (free) and the countries,
 which are all but China mainland, where Apple asks for declarations and filings on AI
-content and encrypted messages; and the video that the review notes name, attached to
-the review information.
+content and encrypted messages.
 
 Apple's website alone takes the rest, once: the app record with its bundle id, the EU
 trader status, the name, phone and email for App Review, and the privacy answers. Those are: *Device ID*, for *App Functionality*,

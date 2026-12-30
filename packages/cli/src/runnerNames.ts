@@ -15,8 +15,6 @@ function plannerManifests() {
   return manifests().filter((m) => planners.includes(m.name));
 }
 
-const or = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`);
-
 /**
  * Runner ids in picker order, as a comma-separated list: the coding agents one
  * by one, then the built-in runner's, which are one per API provider and listed
@@ -37,9 +35,4 @@ export function plannerIdList(): string {
 /** The ids of the runners that can plan, as a `|`-separated choice, as a usage line writes one. */
 export function plannerIdChoice(): string {
   return plannerManifests().map((m) => m.name).join('|');
-}
-
-/** The display names of the runners that can plan, as "A, B or C". */
-export function plannerNamesOr(): string {
-  return or(plannerManifests().map((m) => m.displayName));
 }

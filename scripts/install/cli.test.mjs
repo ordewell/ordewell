@@ -586,7 +586,7 @@ describe('cli.sh', { skip: process.platform === 'win32' ? 'a POSIX sh installer;
     it('comes before Next, and Next runs the full path, when the folder is not on PATH', () => {
       const result = install([], { env: { SHELL: '/bin/zsh' } });
       const out = result.stdout;
-      assert.ok(out.indexOf('is not on your PATH') >= 0 && out.indexOf('is not on your PATH') < out.indexOf('Next:'), out);
+      assert.ok(out.indexOf('is not on your PATH') >= 0 && out.indexOf('is not on your PATH') < out.indexOf('Start it'), out);
       assert.match(out, new RegExp(`cd /path/to/your-project && ${escaped(result.target)}/ordewell`));
       assert.doesNotMatch(out, /&& ordewell/);
     });
@@ -772,7 +772,7 @@ describe('cli.sh', { skip: process.platform === 'win32' ? 'a POSIX sh installer;
       assert.equal(result.stdout.match(/hash -r/g)?.length, 1, result.stdout);
     });
 
-    it('closes the output with the notice, after what it found about git and the coding agents', () => {
+    it('closes the output with the notice, after the next step', () => {
       const npmBin = npmInstall();
       const home = scratch('home');
       const target = join(home, 'bin');
@@ -780,9 +780,9 @@ describe('cli.sh', { skip: process.platform === 'win32' ? 'a POSIX sh installer;
       const result = install([], { home, target, shims: [commands({ git: 'echo "git version 2.43.0"', claude: 'true' })], env: { PATH: [target, linux(), toolbox, npmBin].join(delimiter) } });
       assert.equal(result.status, 0, result.stderr);
       const heading = result.stdout.indexOf(LATER_HEADING);
-      assert.ok(heading > result.stdout.indexOf('git: 2.43 found.'), result.stdout);
-      assert.ok(heading > result.stdout.indexOf('Coding agents found: Claude Code (claude).'), result.stdout);
-      assert.ok(result.stdout.indexOf('git: ') > result.stdout.indexOf('Installed ordewell'), result.stdout);
+      const next = result.stdout.indexOf('Start it in your project');
+      assert.ok(heading > next, result.stdout);
+      assert.ok(next > result.stdout.indexOf('Installed ordewell'), result.stdout);
       assert.match(result.stdout, /hash -r +# or open a new terminal\n$/);
     });
 
@@ -841,9 +841,7 @@ describe('cli.sh', { skip: process.platform === 'win32' ? 'a POSIX sh installer;
       assert.match(result.stdout, /is not on your PATH/);
       assert.match(result.stdout, new RegExp(`${escaped(FIRST_HEADING)}\\nIt comes first on your PATH: ${npmBin}/ordewell\\n`));
       // Both things to act on close the output, after what it found about git and the agents.
-      const agents = result.stdout.indexOf('No coding agent was found');
-      assert.ok(agents > result.stdout.indexOf('git: '), result.stdout);
-      assert.ok(result.stdout.indexOf('is not on your PATH') > agents, result.stdout);
+      assert.ok(result.stdout.indexOf('is not on your PATH') > result.stdout.indexOf('git was not found'), result.stdout);
       assert.ok(result.stdout.indexOf(FIRST_HEADING) > result.stdout.indexOf('is not on your PATH'), result.stdout);
     });
 
@@ -856,89 +854,65 @@ describe('cli.sh', { skip: process.platform === 'win32' ? 'a POSIX sh installer;
   describe('what it reports about git', () => {
     const git = (output) => commands({ git: `echo "${output}"` });
 
-    it('says git is optional when it is missing, and still succeeds', () => {
+    it('says what goes without git when it is missing, and still succeeds', () => {
       const result = install();
       assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stdout, /git: not found\. It is optional/);
-      assert.match(result.stdout, /without worktrees/);
-      assert.match(result.stdout, /2\.38 or newer is recommended/);
-      assert.match(result.stdout, /isolated worktrees, delegated tasks and Merge all/);
+      assert.match(result.stdout, /\ngit was not found\. Without it, tasks run directly in your folder\. git 2\.38 or newer is recommended\.\n/);
     });
 
-    it('says an old git is older than the recommended 2.38, and still succeeds', () => {
+    it('says an old git leaves some features out, and still succeeds', () => {
       for (const output of ['git version 2.30.2', 'git version 2.37.9', 'git version 1.9.1']) {
         const result = install([], { shims: [git(output)] });
         assert.equal(result.status, 0, result.stderr);
-        assert.match(result.stdout, /git: \d\.\d+ is older than the recommended 2\.38/, output);
+        assert.match(result.stdout, /git \d\.\d+ works, but some features need 2\.38 or newer\./, output);
       }
     });
 
-    it('is content with 2.38 and newer, however the version is written', () => {
-      for (const [output, shown] of [['git version 2.38.0', '2.38'], ['git version 2.43.0', '2.43'], ['git version 2.39.3 (Apple Git-145)', '2.39'], ['git version 3.0.1', '3.0']]) {
+    it('says nothing of 2.38 and newer, however the version is written, nor of one it cannot read', () => {
+      for (const output of ['git version 2.38.0', 'git version 2.43.0', 'git version 2.39.3 (Apple Git-145)', 'git version 3.0.1', 'something unexpected']) {
         const result = install([], { shims: [git(output)] });
-        assert.match(result.stdout, new RegExp(`git: ${shown.replace('.', '\\.')} found\\.`), output);
-        assert.doesNotMatch(result.stdout, /older than/);
+        assert.equal(result.status, 0, result.stderr);
+        assert.doesNotMatch(result.stdout, /^git/m, output);
       }
-    });
-
-    it('says so when it cannot read the version', () => {
-      const result = install([], { shims: [git('something unexpected')] });
-      assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stdout, /git: found, but its version could not be read/);
     });
   });
 
-  describe('what it reports about coding agents', () => {
-    it('lists the supported agents it finds on PATH, by the commands the runners use', () => {
-      const all = commands({ claude: 'true', codex: 'true', opencode: 'true', pi: 'true', copilot: 'true', qwen: 'true', cline: 'true', gemini: 'true', 'cursor-agent': 'true' });
-      const result = install([], { shims: [all] });
+  describe('its last lines', () => {
+    const git = { git: 'echo "git version 2.43.0"' };
+    const said = (result) => result.stdout.slice(result.stdout.indexOf('\n', result.stdout.indexOf('Installed ordewell')) + 1);
+    /** With the install folder on PATH, as after the line it prints for that has been run. */
+    const onPath = (table) => {
+      const home = scratch('home');
+      const target = join(home, 'bin');
+      return install([], { home, target, env: { PATH: [target, commands(table), linux(), toolbox].join(delimiter) } });
+    };
+
+    it('say what is missing with no agent, the two ways to it and the demo, and recommend no agent', () => {
+      const result = onPath(git);
       assert.equal(result.status, 0, result.stderr);
-      assert.match(
-        result.stdout,
-        /Coding agents found: Claude Code \(claude\), Codex \(codex\), OpenCode \(opencode\), Pi \(pi\), GitHub Copilot CLI \(copilot\), Qwen Code \(qwen\), Cline \(cline\), Gemini CLI \(gemini\), Cursor \(cursor-agent\)\./,
-      );
-      assert.doesNotMatch(result.stdout, /No coding agent was found/);
+      assert.equal(said(result), [
+        '',
+        'Ordewell needs a coding agent or an API key to start.',
+        'Start it in your project, then type /planner to choose an agent or /key-set to add a key:',
+        '  cd /path/to/your-project && ordewell',
+        'Just looking? ordewell demo',
+        '',
+      ].join('\n'));
     });
 
-    it('lists only the ones present', () => {
-      const result = install([], { shims: [commands({ codex: 'true', somethingelse: 'true' })] });
-      assert.match(result.stdout, /Coding agents found: Codex \(codex\)\./);
-      assert.doesNotMatch(result.stdout, /Claude Code \(claude\)/);
-    });
-
-    // First-run audit F2, F8: an agent is one of two routes, and each ends somewhere.
-    it('says none was found and names both routes, an agent with its install command or an API key, without failing the install', () => {
-      const result = install();
-      assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stdout, /No coding agent was found on PATH\. Ordewell plans with a coding agent or with an API key\./);
-      assert.match(result.stdout, /A coding agent, installed and signed in: Claude Code \(claude\), Codex \(codex\)/);
-      assert.match(result.stdout, /Claude Code: +curl -fsSL https:\/\/claude\.ai\/install\.sh \| bash\n/);
-      assert.match(result.stdout, /Codex: +curl -fsSL https:\/\/chatgpt\.com\/codex\/install\.sh \| sh\n/);
-      assert.match(result.stdout, /Signing in happens in the agent itself: run claude or codex once and follow its sign-in prompt\./);
-      assert.match(result.stdout, /Or an API key: run \/key-set inside ordewell, then pick the planner model\./);
-      assert.doesNotMatch(result.stdout, /is required/);
-      assert.ok(existsSync(join(result.target, 'ordewell')));
-    });
-
-    it('with an agent found, still names the key as the other route, and does not call the agent required', () => {
-      const result = install([], { shims: [commands({ codex: 'true' })] });
-      assert.match(result.stdout, /Coding agents found: Codex \(codex\)\.\nOrdewell plans with one of them, signed in \(run it once to sign in\), or with an API key \(\/key-set inside ordewell\)\./);
-      assert.doesNotMatch(result.stdout, /is required/);
-    });
-
-    it('says what Gemini CLI needs wherever it names it, and only there', () => {
-      const note = /Gemini CLI needs a paid Gemini API key, Vertex AI or a Gemini Code Assist Standard or Enterprise licence; Google stopped serving free, AI Pro and AI Ultra accounts on 2026-06-18\./;
-      assert.match(install().stdout, note);
-      assert.match(install([], { shims: [commands({ gemini: 'true' })] }).stdout, note);
-      assert.doesNotMatch(install([], { shims: [commands({ codex: 'true' })] }).stdout, note);
-    });
-
-    it('prints the next step: change to your project and run ordewell', () => {
-      for (const shims of [[], [commands({ claude: 'true' })]]) {
-        const result = install([], { shims });
-        assert.match(result.stdout, new RegExp(`Next: change to your project and run ordewell by its full path[^\\n]*:\\n {2}cd /path/to/your-project && ${escaped(result.target)}/ordewell\\n`));
-        assert.ok(result.stdout.indexOf('Next: ') > result.stdout.indexOf('git: '), result.stdout);
+    it('are the one command left to run with an agent, whichever Ordewell can plan with', () => {
+      const manifests = resolve('packages/core/src/plugins/builtin');
+      const all = readdirSync(manifests).filter((file) => file.endsWith('.manifest.ts'))
+        .flatMap((file) => /^ {2}runner: \{ command: '([^']+)'/m.exec(readFileSync(join(manifests, file), 'utf8'))?.[1] ?? []);
+      assert.ok(all.length >= 14, String(all));
+      for (const agent of all) {
+        assert.equal(said(onPath({ ...git, [agent]: 'true' })), '\nStart it in your project:\n  cd /path/to/your-project && ordewell\n', agent);
       }
+    });
+
+    it('name the binary by its whole path while its folder is not on PATH', () => {
+      const result = install([], { shims: [commands(git)] });
+      assert.match(result.stdout, new RegExp(`\\n {2}cd /path/to/your-project && ${escaped(result.target)}/ordewell\\nJust looking\\? ${escaped(result.target)}/ordewell demo\\n$`));
     });
 
     it('does not install an agent or git', () => {

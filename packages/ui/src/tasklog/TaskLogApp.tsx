@@ -9,7 +9,7 @@ import { AddFiles, DraftFiles, useFileDraft } from '../chat/components/FileDraft
 import { withoutSent } from '../chat/fileDraft';
 import { useFollowOutput } from '../chat/followOutput';
 import { ReadBackSign, useReadBack } from '../chat/readBack';
-import { ATTACHED_FILES_HEADING, contextMeterText, contextMeterTitle, hasAccountLimits, taskActivity } from '@ordewell/core/plan-utils';
+import { aheadOfDraft, ATTACHED_FILES_HEADING, contextMeterText, contextMeterTitle, hasAccountLimits, taskActivity } from '@ordewell/core/plan-utils';
 import { RemoveAttachmentsContext } from '../chat/removeAttachments';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, patchedBlocks, type PatchedView } from '../shared/conversationPatch';
 import type { HostToTaskLog, TaskLogStatus } from '../shared/taskLogProtocol';
@@ -89,6 +89,8 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, 
   const kept = draft ?? touch?.draft;
   const [text, setText] = useDraftText(kept);
   useEffect(() => { if (kept) bridge.keepIn?.(kept); }, [bridge, kept]);
+  const sends = touch?.sends;
+  useEffect(() => { if (sends) bridge.keepSent?.(sends); }, [bridge, sends]);
   const { draft: files, view: fileView } = useFileDraft(touch?.files);
   // The person's own messages, counted: each is gone to.
   const [sent, setSent] = useState(0);
@@ -168,6 +170,10 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, 
         case 'attachmentsRemoved':
           if (namedAtRef.current !== undefined) touch?.removedFiles?.add(namedAtRef.current);
           setRemovedAt(namedAtRef.current);
+          break;
+        case 'giveBack':
+          setText((current) => aheadOfDraft(msg.draft, current));
+          if (msg.attachments) files?.give(msg.attachments);
           break;
         case 'showError':
           setLoading(false);

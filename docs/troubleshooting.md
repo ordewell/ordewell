@@ -341,7 +341,7 @@ merge automatically on, it looks again by itself and merges once they are gone.
 
 - **Desktop:** press **Stash and merge**. It is beside the merge gate in Needs
   you and in the planner's list of what waits on you, on the stopped notice,
-  and in **Merge all…**. It sets aside only the overlapping files, in each
+  and in **Merge all**. It sets aside only the overlapping files, in each
   repository that has them, merges, then offers **Restore my changes**. A later
   Stash and merge adds its stash to that offer, and Restore my changes gives
   them all back, the oldest first. If they cannot be put back as they were, the
@@ -766,7 +766,7 @@ closed: a task that was running is shown as interrupted.
 Reopening the session does not start anything by itself. In the terminal UI,
 type `/resume-run`; from a shell, run `ordewell resume-run [session]` (the last
 session if you name none). In the desktop app, click **Resume run** on the
-**Restored from disk** banner; in VS Code, click **Resume run** in the
+**This run is not finished** banner; in VS Code, click **Resume run** in the
 notification after the window reloads, or run **Ordewell: Resume Run** from the
 Command Palette. It lands work that was owed, continues the tasks it cut off in
 their saved sessions, starts what is left, and says each part.
@@ -845,6 +845,19 @@ ordewell sessions restore --list              # how each session file will open
 ordewell sessions restore <file> --dry-run    # what the copy holds; changes nothing
 ordewell sessions restore <file>              # put it back, once you confirm
 ```
+
+A session planned on another machine opens in full in one step, with no copy to
+restore, when you have its fingerprint from there:
+
+```bash
+ordewell sessions fingerprint <id>                               # where it was planned
+ordewell sessions take-over <file> --approved <fingerprint>      # here; then `ordewell run`
+```
+
+A file that is not the plan you approved is refused. To see what differs, save
+`ordewell sessions fingerprint <id> --json` there and pass it as `--parts`. Take
+the fingerprint from somewhere you trust, never from beside the file: an agent
+that can write the file can write that too.
 
 Restore only a conversation that is yours: its approvals then count as yours.
 The file it replaces is kept beside it as `<file>.before-restore-<hash>`. Close

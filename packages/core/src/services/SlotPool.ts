@@ -51,6 +51,11 @@ export function waitsRefusal(live: number): string | null {
   return live < MAX_WAITS_AT_ONCE ? null : `${live} scripts that only wait outside the checkout are already running, the most at once. Wait for one to finish, or stop one first.`;
 }
 
+/** Why a start has no slot: `live` take them all. */
+export function slotsFullRefusal(live: number, of: 'tree' | 'session'): string {
+  return `${live} ${live === 1 ? 'task is' : 'tasks are'} already running, the most this ${of} runs at once. Wait for one to finish, or stop one first.`;
+}
+
 /**
  * One pool of slots across a tree (ADR-0055 D18, ADR-0058 S4), the root's and
  * shared by every Session under it: the Parallel limit over the tree's working
@@ -87,6 +92,7 @@ export class SlotPool {
   private taken: (() => void) | null = null;
   /** When the tree was held on a usage limit, oldest first and never overlapping. */
   private readonly holds: { from: number; to: number }[] = [];
+  private readonly announced = new Map<string, Date>();
   private readonly limits = new ResetWaits(() => {
     for (const node of this.nodes) void node.tick();
   });
@@ -121,7 +127,7 @@ export class SlotPool {
     if (request.role === 'wait') return waitsRefusal(this.waits);
     if (request.role === 'planner') return this.turnRefusal(node);
     if (SLOTLESS.has(request.role) || !this.full) return null;
-    return `${this.slotsTaken} ${this.slotsTaken === 1 ? 'task is' : 'tasks are'} already running, the most this ${this.shared ? 'tree' : 'session'} runs at once. Wait for one to finish, or stop one first.`;
+    return slotsFullRefusal(this.slotsTaken, this.shared ? 'tree' : 'session');
   }
 
   /**
@@ -201,6 +207,21 @@ export class SlotPool {
         if (this.shared) for (const kept of this.keptWaits.splice(0)) void kept.tick().catch(() => undefined);
       },
     };
+  }
+
+  /**
+   * `runner` hit its limit and said it resets at `reset`, or gave no time,
+   * which leaves one still ahead standing: the account is the same. Kept apart
+   * from the waits, which end a margin later or at a guess.
+   */
+  limitAnnounced(runner: string, reset: Date | null): void {
+    if (reset) this.announced.set(runner, reset);
+    else if ((this.announced.get(runner)?.getTime() ?? 0) <= Date.now()) this.announced.delete(runner);
+  }
+
+  /** When `runner` said its limit resets, in this tree. */
+  announcedReset(runner: string): Date | undefined {
+    return this.announced.get(runner);
   }
 
   /**

@@ -73,7 +73,6 @@ export type EscalationOptionId =
   | 'merge-all'
   | 'resolve-conflict'
   | 'start-resolver'
-  | 'stash'
   | 'from-last-commit'
   | 'run-without-isolation'
   | 'switch-mode'
@@ -124,8 +123,8 @@ export interface Escalation {
   resolver?: string;
   /**
    * For `blocked-run`, the repositories whose tracked changes turned the run
-   * away, `.` for the workspace's own: what Stash and continue stashes, so a
-   * card can list each one's changes (ADR-0062 G9).
+   * away, `.` for the workspace's own, so a card can list each one's changes
+   * (ADR-0062 G9).
    */
   repos?: string[];
   /**
@@ -730,7 +729,6 @@ export function escalations(input: EscalationInput): Escalation[] {
     reason: dirtyStartReason(named, run.blocked.fromLastCommit),
     repos: [...run.blocked.repos],
     options: [
-      { id: 'stash', label: 'Stash and continue' },
       ...(run.blocked.fromLastCommit ? [{ id: 'from-last-commit' as const, label: 'Start from my last commit' }] : []),
       { id: 'run-without-isolation', label: 'Run without isolation' },
     ],
@@ -860,7 +858,6 @@ export function escalationAct(escalation: Escalation, option: EscalationOptionId
     case 'merge-all': return command({ command: 'merge_all', pastChecks: true, besideOps: true });
     case 'resolve-conflict': return { kind: 'resolve-conflict', task };
     case 'start-resolver': return command({ command: 'run_task', task: escalation.resolver ?? '' });
-    case 'stash': return { kind: 'continue-run', how: 'stash' };
     case 'from-last-commit': return { kind: 'continue-run', how: 'last-commit' };
     case 'run-without-isolation': return { kind: 'continue-run', how: 'shared' };
     // A plan edit and retries, with no one command behind them: the Session carries it out as the user's.

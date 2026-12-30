@@ -86,25 +86,30 @@ export function revertConfirmation(preview: { tasks: readonly RevertPreviewTask[
   );
 }
 
-export type IsolationBlockedChoice = 'stash' | 'last_commit' | 'shared_root' | 'cancel';
+export type IsolationBlockedChoice = 'last_commit' | 'shared_root' | 'cancel';
+
+/** Each way on, with what it does to the user's edits. */
+const BLOCKED_CHOICES: { [C in IsolationBlockedChoice]: ConfirmationChoice<C> & { does: string } } = {
+  last_commit: { id: 'last_commit', label: 'Start from my last commit', does: 'your edits stay as they are, and the agents do not see them.' },
+  shared_root: { id: 'shared_root', label: 'Run without isolation', does: 'the agents work in your checkout, on top of your edits.' },
+  cancel: { id: 'cancel', label: 'Cancel', does: 'nothing starts, and your edits stay as they are.' },
+};
 
 /**
- * A dirty tree parked an isolated run. Stashing changes the user's real tree,
- * so the question names the alternatives rather than offering only a yes.
- * `fromLastCommit` is the daemon's word that the run can start there: an older
- * one, and a repository whose edits tasks would share live, leave the other two.
+ * A dirty tree parked an isolated run. The first choice is the one a host
+ * highlights, so it is one that cannot touch the user's edits: their last
+ * commit, or, where the run cannot start there, starting nothing.
+ * `fromLastCommit` is the daemon's word that it can: an older one, and a
+ * repository whose edits tasks would share live, leave the other two.
  */
 export function isolationBlockedConfirmation(message: string, fromLastCommit = false): ConfirmationRequest<IsolationBlockedChoice> {
+  const { last_commit, shared_root, cancel } = BLOCKED_CHOICES;
+  const offered = fromLastCommit ? [last_commit, shared_root, cancel] : [cancel, shared_root];
   return {
     kind: 'isolation_blocked',
     message,
-    ...(fromLastCommit ? { detail: 'Start from my last commit: your edits stay as they are, and the agents do not see them.' } : {}),
-    choices: [
-      { id: 'stash', label: 'Stash and continue' },
-      ...(fromLastCommit ? [{ id: 'last_commit' as const, label: 'Start from my last commit' }] : []),
-      { id: 'shared_root', label: 'Run without isolation' },
-      { id: 'cancel', label: 'Cancel' },
-    ],
+    detail: offered.map(({ label, does }) => `${label}: ${does}`).join('\n'),
+    choices: offered.map(({ id, label }) => ({ id, label })),
   };
 }
 
@@ -135,9 +140,20 @@ export function discardRunConfirmation(): ConfirmationRequest<'discard'> {
 }
 
 /** The user's own uncommitted changes (ADR-0062 G3): the files shown are echoed back with the action. */
-export function discardChangesConfirmation(files: readonly string[]): ConfirmationRequest<'discard'> {
-  const what = files.length === 1 ? files[0]! : `${files.length} files`;
-  return yes('discard_changes', `Discard the changes to ${what}?`, 'discard', 'Discard', files.join('\n'));
+export function discardChangesConfirmation(
+  files: readonly string[],
+  takes: { staged: number; added: number } = { staged: 0, added: 0 },
+): ConfirmationRequest<'discard'> {
+  const one = files.length === 1;
+  const what = one ? files[0]! : `${files.length} files`;
+  // What goes beyond the unstaged edits the person is looking at.
+  const also = [
+    takes.staged > 0 && (one ? 'Its staged version goes too.'
+      : `${takes.staged} also ${takes.staged === 1 ? 'loses its staged version' : 'lose their staged versions'}.`),
+    takes.added > 0 && (one ? 'It is staged as new, so it is deleted.'
+      : `${takes.added} ${takes.added === 1 ? 'is staged as new and is' : 'are staged as new and are'} deleted.`),
+  ].filter(Boolean);
+  return yes('discard_changes', [`Discard the changes to ${what}?`, ...also].join(' '), 'discard', 'Discard', files.join('\n'));
 }
 
 /**

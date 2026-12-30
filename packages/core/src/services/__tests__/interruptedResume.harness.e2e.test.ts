@@ -7,6 +7,8 @@ import { createWorktreeIsolation } from '../GitWorktreeIsolation';
 import { LeaseHost } from '../sessionLease';
 import { RUN_SETTINGS_DEFAULTS } from '../SettingsService';
 import { StructuredRunner } from '../StructuredRunner';
+import { McpAttachTimeout, RunnerStartupExit, SessionNotResumable } from '../harness/ordewellBinding';
+import type { RunnerSpawnOptions } from '../AbstractRunner';
 import { createTask, type LegacyPlanState } from '../../models/Task';
 import type { Session } from '../createSession';
 import { fakeConfig, pathWithFake, patient, removeDir } from '../../testing';
@@ -72,12 +74,22 @@ function said(log: string): Said[] {
   return existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as Said) : [];
 }
 
-function session(root: string): Session {
+/** The real runner, with a word to say before each start: a start that fails as a real one can. */
+class Gated extends StructuredRunner {
+  constructor(private readonly before: (opts: RunnerSpawnOptions) => void) { super(); }
+  override async spawn(opts: RunnerSpawnOptions) {
+    this.before(opts);
+    return super.spawn(opts);
+  }
+}
+
+function session(root: string, slots = 2, told: string[] = [], before: (opts: RunnerSpawnOptions) => void = () => {}): Session {
   return makeSession({
-    runner: new StructuredRunner(),
+    onNotice: ({ message }) => { told.push(message); },
+    runner: new Gated(before),
     isolation: createWorktreeIsolation({ resolvePath: async () => process.env.PATH ?? '', config: fakeConfig({ worktreeIsolation: true }) }),
     workspaceRoot: () => root, saveSession, openTaskLog, leaseHost: new LeaseHost(), sessionId: 'session-root',
-    config: fakeConfig({ maxParallelSessions: 2, aiProvider: 'claude-code' }),
+    config: fakeConfig({ maxParallelSessions: slots, aiProvider: 'claude-code' }),
     settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off' } }),
   });
 }
@@ -124,23 +136,176 @@ describe('a task Ordewell stopped under', () => {
     expect(landed).toEqual(expect.arrayContaining(['half-done.txt', 'fake-claude-output.txt']));
   });
 
-  it('is refused in words that point to a fresh retry when its agent cannot resume a session', async () => {
+  // Some runners keep a session under the folder it was made in (OpenCode answers a prompt from another one with 404), and the folder is named
+  // after the run: the run has to go on, also where Resume run starts what had not begun before it continues what the restart cut.
+  it('is continued in the same folder when it had written nothing yet, with the run it was in', async () => {
+    process.env.PATH = fakesFirst();
+    const state = tempDir();
+    const log = join(state, 'said.jsonl');
+    process.env.FAKE_CLAUDE_STATE = state;
+    process.env.FAKE_CLAUDE_LOG = log;
+    const root = repo();
+
+    const first = session(root, 1);
+    const tasks = [
+      createTask({ id: 't1', order: 1, title: 'Write the notes', prompt: cue({ untilFile: join(state, 'never') }), assignedRunner: 'claude-code' }),
+      createTask({ id: 't2', order: 2, title: 'Write the index', prompt: cue({ write: { 'index.txt': 'index' } }), assignedRunner: 'claude-code' }),
+    ];
+    first.loadPlan({ tasks, runners: ['claude-code'], status: 'approved', generatedAt: '2026-11-10T10:00:00.000Z' } as unknown as LegacyPlanState, 'the goal', root, { sessionId: 'session-root' });
+    await first.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(said(log)).toHaveLength(1), { timeout: patient(20_000), interval: 50 });
+    const [{ sessionId: runnerSession }] = said(log);
+    const { id: run, tasks: { t1: { workspace: folder } } } = first.planState!.isolation!.run;
+    let reloaded!: NonNullable<ReturnType<typeof loadSession>>;
+    await vi.waitFor(() => {
+      reloaded = loadSession('session-root', root)!;
+      expect(reloaded.plan.tasks.find((t) => t.id === 't1')).toMatchObject({ status: 'failed', runnerSessionId: runnerSession });
+    }, { timeout: patient(10_000), interval: 100 });
+    first.destroy();
+    await first.gone;
+
+    const second = session(root);
+    second.loadPlan(reloaded.plan, reloaded.meta.goal, root, { sessionId: 'session-root' });
+    const outcome = await second.execute({ command: 'resume_run' }, { kind: 'user' });
+
+    expect(outcome).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(said(log).filter((line) => line.sessionId === runnerSession)).toHaveLength(2), { timeout: patient(20_000), interval: 50 });
+    expect(second.planState!.isolation!.run.id).toBe(run);
+    expect(second.planState!.isolation!.run.tasks.t1.workspace).toBe(folder);
+    await vi.waitFor(() => expect(second.planTasks.map((t) => t.status)).toEqual(['completed', 'completed']), { timeout: patient(20_000), interval: 100 });
+  });
+
+  it('starts afresh by itself, on the files it had written, when its agent cannot resume a session', async () => {
     process.env.PATH = fakesFirst();
     process.env.FAKE_ACP_NO_RESUME = '1';
     const root = repo();
 
-    const first = session(root);
+    const told: string[] = [];
+    const first = session(root, 2, told);
     const task = createTask({ id: 't1', order: 1, title: 'Write the notes', prompt: '<fake-acp>{"write":{"notes.txt":"notes"}}</fake-acp>', assignedRunner: 'copilot-cli' });
     first.loadPlan({ tasks: [task], runners: ['copilot-cli'], status: 'approved', generatedAt: '2026-11-10T10:00:00.000Z' } as unknown as LegacyPlanState, 'the goal', root, { sessionId: 'session-root' });
     await first.execute({ command: 'run_plan' }, { kind: 'user' });
     await vi.waitFor(() => expect(first.planTasks.find((t) => t.id === 't1')).toMatchObject({ status: 'completed' }), { timeout: patient(5_000), interval: 100 });
 
+    const sessionBefore = first.planTasks.find((t) => t.id === 't1')!.runnerSessionId;
     await first.execute({ command: 'retry_task', task: 't1', from: 'session', message: 'One more line, please.' }, { kind: 'user' });
 
-    await vi.waitFor(() => expect(first.planTasks.find((t) => t.id === 't1')?.status).toBe('failed'), { timeout: patient(20_000), interval: 100 });
-    const t1 = first.planTasks.find((t) => t.id === 't1')!;
-    expect(t1.outputSummary?.reviewReason).toBe('Could not continue task "Write the notes": GitHub Copilot CLI cannot resume a saved session. Retry starts it afresh.');
-    // Kept, it would only offer the same Continue to fail again.
-    expect(t1.runnerSessionId).toBeUndefined();
+    await vi.waitFor(() => expect(first.planTasks.find((t) => t.id === 't1')).toMatchObject({ status: 'completed', attemptUsage: [{ attempt: 1 }, { attempt: 2 }] }), { timeout: patient(20_000), interval: 100 });
+    expect(told).toContain('GitHub Copilot CLI could not continue task "Write the notes" in its saved session, so it starts afresh; files it had written are kept.');
+    // The new session is the one a later Continue is offered.
+    expect(first.planTasks.find((t) => t.id === 't1')!.runnerSessionId).not.toBe(sessionBefore);
+  });
+
+  /** Tasks at work that an Ordewell which then dies leaves behind, each with half a file written; and what the next one reads. */
+  async function cutOff(ids: string[], waiting: string[] = []) {
+    process.env.PATH = fakesFirst();
+    const state = tempDir();
+    const log = join(state, 'said.jsonl');
+    process.env.FAKE_CLAUDE_STATE = state;
+    process.env.FAKE_CLAUDE_LOG = log;
+    const root = repo();
+    const go = join(state, 'go');
+    const first = session(root, ids.length);
+    const tasks = [...ids, ...waiting].map((id, i) => createTask({ id, order: i + 1, title: id, prompt: cue({ untilFile: go, write: { [`${id}.txt`]: id } }), assignedRunner: 'claude-code' }));
+    first.loadPlan({ tasks, runners: ['claude-code'], status: 'approved', generatedAt: '2026-11-10T10:00:00.000Z' } as unknown as LegacyPlanState, 'the goal', root, { sessionId: 'session-root' });
+    await first.execute({ command: 'run_plan' }, { kind: 'user' });
+    await vi.waitFor(() => expect(said(log)).toHaveLength(ids.length), { timeout: patient(20_000), interval: 50 });
+    for (const id of ids) writeFileSync(join(first.planState!.isolation!.run.tasks[id].workspace, `half-${id}.txt`), 'half');
+    let reloaded!: NonNullable<ReturnType<typeof loadSession>>;
+    await vi.waitFor(() => {
+      reloaded = loadSession('session-root', root)!;
+      for (const id of ids) expect(reloaded.plan.tasks.find((t) => t.id === id)?.runnerSessionId).toBeTruthy();
+    }, { timeout: patient(10_000), interval: 100 });
+    first.destroy();
+    await first.gone;
+    const reopen = (slots: number, told: string[], before?: (opts: RunnerSpawnOptions) => void): Session => {
+      const next = session(root, slots, told, before);
+      next.loadPlan(reloaded.plan, reloaded.meta.goal, root, { sessionId: 'session-root' });
+      return next;
+    };
+    const landed = (s: Session) => git(root, 'ls-tree', '-r', '--name-only', s.planState!.isolation!.run.repos[0].integrationBranch).split('\n');
+    return { root, go, reopen, landed };
+  }
+  const resume = (s: Session) => s.execute({ command: 'resume_run' }, { kind: 'user' });
+
+  // The start that takes a refused session's place can fail as any other: the user has just been told that the files are kept.
+  it.each<[string, () => Error]>([
+    ['exits as it starts', () => new RunnerStartupExit('boom')],
+    ['never connects to Ordewell', () => new McpAttachTimeout('The ordewell server never connected')],
+    ['cannot be spawned', () => new Error('spawn EAGAIN')],
+    ['is at its usage limit', () => new Error("You've hit your limit · resets 3pm (UTC)")],
+  ])('keeps its files and a way on where the fresh start after a refused session %s', async (_how, err) => {
+    const { go, reopen, landed } = await cutOff(['t1']);
+    writeFileSync(go, '');
+    let fresh = 0;
+    const second = reopen(2, [], (opts) => {
+      if (opts.resumeSessionId) throw new SessionNotResumable('It belongs to another folder.');
+      if (++fresh === 1) throw err();
+    });
+
+    expect(await resume(second)).toMatchObject({ ok: true, payload: { result: { continued: [], started: [], left: [{ id: 't1', kind: 'continue' }] } } });
+    expect(await second.execute({ command: 'retry_task', task: 't1', from: 'session', message: 'Go on.' }, { kind: 'user' })).toMatchObject({ ok: true });
+
+    await vi.waitFor(() => expect(second.planTasks[0].status).toBe('completed'), { timeout: patient(20_000), interval: 100 });
+    expect(landed(second)).toEqual(['README.md', 'half-t1.txt', 't1.txt']);
+  });
+
+  it.each<[string, () => Error]>([
+    ['never connects to Ordewell', () => new McpAttachTimeout('The ordewell server never connected')],
+    ['cannot be spawned', () => new Error('spawn EAGAIN')],
+  ])('says it is left, not continued, where its runner %s, and the next Resume run goes on in the same session and files', async (_how, err) => {
+    const { go, reopen, landed } = await cutOff(['t1']);
+    writeFileSync(go, '');
+    const asked: (string | undefined)[] = [];
+    const second = reopen(2, [], (opts) => {
+      asked.push(opts.resumeSessionId);
+      if (asked.length === 1) throw err();
+    });
+
+    const first = await resume(second);
+    expect(first).toMatchObject({ ok: true, payload: { result: { continued: [], left: [{ id: 't1', kind: 'continue' }] } } });
+    expect(first.message).not.toContain('Continuing');
+    expect(await resume(second)).toMatchObject({ ok: true, payload: { result: { continued: [{ id: 't1' }], left: [] } } });
+
+    await vi.waitFor(() => expect(second.planTasks[0].status).toBe('completed'), { timeout: patient(20_000), interval: 100 });
+    expect(asked[1]).toBe(asked[0]);
+    expect(landed(second)).toContain('half-t1.txt');
+  });
+
+  it('goes on before what never started, and one past the limit goes on by itself as a place frees', async () => {
+    const { go, reopen, landed } = await cutOff(['c1', 'c2', 'c3'], ['n1', 'n2']);
+    const order: string[] = [];
+    const second = reopen(2, [], (opts) => {
+      order.push(`${opts.taskId}${opts.resumeSessionId ? ' continued' : ' started'}`);
+      const more = opts.resumeSessionId ? cue({ untilFile: go, write: { [`${opts.taskId}.txt`]: 'done' } }) : '';
+      opts.prompt += more;
+      if (opts.standing) opts.standing.prompt += more;
+    });
+
+    const outcome = await resume(second);
+
+    expect(outcome).toMatchObject({ ok: true, payload: { result: { continued: [{ id: 'c1' }, { id: 'c2' }], queued: [{ id: 'c3' }], left: [] } } });
+    expect(outcome.message).toContain('"c3" continues next, once one ends.');
+    expect(order).toEqual(['c1 continued', 'c2 continued']);
+    // Asked again, it has nothing more to do and drops nothing.
+    expect(await resume(second)).toMatchObject({ payload: { result: { continued: [], started: [], left: [] } } });
+
+    writeFileSync(go, '');
+    await vi.waitFor(() => expect(second.planTasks.map((t) => t.status)).toEqual(['completed', 'completed', 'completed', 'completed', 'completed']), { timeout: patient(30_000), interval: 100 });
+    expect(order.slice(0, 3)).toEqual(['c1 continued', 'c2 continued', 'c3 continued']);
+    expect(order.slice(3).sort()).toEqual(['n1 started', 'n2 started']);
+    expect(landed(second)).toEqual(expect.arrayContaining(['half-c1.txt', 'half-c2.txt', 'half-c3.txt', 'c1.txt', 'c2.txt', 'c3.txt', 'n1.txt', 'n2.txt']));
+  });
+
+  it('takes up one past the limit by itself where nothing else is left to run', async () => {
+    const { go, reopen } = await cutOff(['c1', 'c2']);
+    const second = reopen(1, [], (opts) => {
+      const more = cue({ untilFile: go, write: { [`${opts.taskId}.txt`]: 'done' } });
+      opts.prompt += more;
+      if (opts.standing) opts.standing.prompt += more;
+    });
+    expect(await resume(second)).toMatchObject({ payload: { result: { continued: [{ id: 'c1' }], queued: [{ id: 'c2' }], left: [] } } });
+    writeFileSync(go, '');
+    await vi.waitFor(() => expect(second.planTasks.map((t) => t.status)).toEqual(['completed', 'completed']), { timeout: patient(20_000), interval: 100 });
   });
 });

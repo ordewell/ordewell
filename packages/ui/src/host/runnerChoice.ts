@@ -85,7 +85,9 @@ export class HeldRunnerList {
     this.stage = 'released';
     return [...this.switches]
       .filter(([id, enabled]) => carried?.get(id) !== enabled)
-      .map(([id, enabled]) => ({ id, enabled }));
+      .map(([id, enabled]) => ({ id, enabled }))
+      // Switch-ons first: written one at a time, and the daemon refuses to switch off the last runner on.
+      .sort((a, b) => Number(b.enabled) - Number(a.enabled));
   }
 
   /** The window left the session unsent: its switches go with it. One the daemon holds already keeps taking them. */

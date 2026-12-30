@@ -73,14 +73,16 @@ export interface StartOptions {
   /** A TUI's private daemon, which watches the TUI that starts it. */
   tui?: boolean;
   quiet?: boolean;
+  /** Where the start's notes go. Stdout, for the command whose own result they are. */
+  say?: (msg: string) => void;
   cwd?: string;
   platform?: NodeJS.Platform;
 }
 
 /**
  * Whether a TUI's daemon keeps its run going without the TUI (ADR-0084 M7).
- * Not on Windows: detached there it has no console, and every runner it starts
- * would open a console window of its own.
+ * Not on Windows: a daemon with no console opened a window for every runner it
+ * started. They are hidden now, but a run without its TUI is untried there.
  */
 export function tuiDaemonOutlives(platform: NodeJS.Platform = process.platform): boolean {
   return platform !== 'win32';
@@ -90,7 +92,7 @@ export async function startDaemon(port: number = DEFAULT_PORT, opts?: StartOptio
   // A raw-mode full-screen client cannot afford stray writes to stdout: they
   // land inside the frame it is painting. `quiet` is for a revive that happens
   // while the TUI is on screen, not for startup, where the messages are useful.
-  const say = opts?.quiet ? () => {} : (msg: string) => console.log(msg);
+  const say = opts?.quiet ? () => {} : opts?.say ?? ((msg: string) => console.log(msg));
   if (await isDaemonRunning(port)) {
     say(`Server already running on http://127.0.0.1:${port}`);
     return;
@@ -213,7 +215,8 @@ export async function ensureDaemonOwned(
   } else {
     note(`Server not running. Starting daemon on port ${p}...`);
   }
-  await startDaemon(p, opts);
+  // The command wants the daemon only as a means: stdout is its own, and with `--json` one document.
+  await startDaemon(p, { ...opts, say: note });
   return { port: p, owned: true };
 }
 

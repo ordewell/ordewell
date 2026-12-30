@@ -16,8 +16,8 @@ import {
 } from './checkoutData';
 import { onCheckoutChange, notifyCheckoutChange } from './checkoutEvents';
 import {
-  canAmend, changedPaths, checkoutRepoLabel, liveLandingBranch, pathsToStage,
-  type CheckoutFile, type RepoCheckout,
+  backSince, discardTakes, canAmend, changedPaths, checkoutRepoLabel, liveLandingBranch, pathsToStage,
+  type CheckoutFile, type CheckoutStatus, type RepoCheckout,
 } from './checkoutModel';
 import { checkoutDiffTabId, checkoutDiffTitle } from './checkoutTabs';
 import { fetchRepo, popStash, pullBranch, pushBranch, stashChanges, type GitContext } from '../git/gitActions';
@@ -54,6 +54,7 @@ function useCheckout(api: FrameApi): { loaded: Loaded | undefined; refresh(): Pr
   const [loaded, setLoaded] = useState<Loaded>();
   const reading = useRef(false);
   const queued = useRef(false);
+  const seen = useRef('');
 
   const refresh = useCallback(async (): Promise<void> => {
     if (reading.current) { queued.current = true; return; }
@@ -62,6 +63,10 @@ function useCheckout(api: FrameApi): { loaded: Loaded | undefined; refresh(): Pr
       do {
         queued.current = false;
         const repos = await readCheckout(api.workspace);
+        // Moved in a terminal, with no focus to tell it: the first screen's notice reads its own again.
+        const now = JSON.stringify(repos);
+        if (now !== seen.current) daemonHost(api.workspace).checkoutChanged();
+        seen.current = now;
         setLoaded(repos.length === 0
           ? { repos, error: 'No git repository in this workspace, so there is nothing to commit.' }
           : { repos });
@@ -214,24 +219,38 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
   const discard = (paths: string[]): void => {
     void (async () => {
       let shown = paths;
+      let seen = status;
+      const askAgain = async (fresh: CheckoutStatus | undefined): Promise<boolean> => {
+        await onRefresh();
+        const still = fresh ? changedPaths(fresh).filter((path) => paths.includes(path)) : [];
+        if (still.length === 0) { api.announce('Nothing is left to discard.'); return false; }
+        shown = still;
+        seen = fresh ?? null;
+        return true;
+      };
       for (let attempt = 0; attempt < 2; attempt += 1) {
-        const answer = await askInWindow(discardChangesConfirmation(shown));
+        const answer = await askInWindow(discardChangesConfirmation(shown, seen ? discardTakes(seen, shown) : undefined));
         if (answer !== 'discard') return;
         setBusy('discard');
         setProblem(undefined);
         try {
+          if (seen?.changes.some((file) => file.status === 'D' && shown.includes(file.path))) {
+            const now = await readStatus(api.workspace, repo.info.repo);
+            const [back] = backSince(shown, seen, now);
+            if (back !== undefined) {
+              if (attempt === 0 && await askAgain(now)) continue;
+              if (attempt > 0) setProblem(`Nothing was discarded: "${back}" was deleted when you were asked, and is there again.`);
+              return;
+            }
+          }
           await discardPaths(api.workspace, repo.info.repo, shown);
           api.announce('Discarded.');
           notifyCheckoutChange();
           return;
         } catch (error) {
           if (error instanceof DaemonRefusal && error.code === 'confirm_stale' && attempt === 0) {
-            await onRefresh();
-            const fresh = await readStatus(api.workspace, repo.info.repo).catch(() => undefined);
-            const still = fresh ? changedPaths(fresh).filter((path) => paths.includes(path)) : [];
-            if (still.length === 0) { api.announce('Nothing is left to discard.'); return; }
-            shown = still;
-            continue;
+            if (await askAgain(await readStatus(api.workspace, repo.info.repo).catch(() => undefined))) continue;
+            return;
           }
           setProblem(describeGitError(error));
           return;
@@ -248,7 +267,7 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
   const stash = branches?.stashes[0];
   const stashable = changeCount > 0;
   const closeMenu = (): void => setMenuOpen(false);
-  const inMenu = (run: (ctx: GitContext) => Promise<void>) => (): void => {
+  const inMenu = (run: (ctx: GitContext) => Promise<unknown>) => (): void => {
     closeMenu();
     if (git) void run(git);
   };

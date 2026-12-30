@@ -156,7 +156,7 @@ describe('ordewell leftovers', () => {
     expect(stdout).toContain('1 task landed but not in your branch: Parse the config.');
     expect(stdout).toContain('2 tasks did not land: Write the docs, Add edge-case tests.');
     expect(stdout).toContain('Not passed: #2 "Check it".');
-    expect(stdout).toContain('In the Desktop app, use Left over to Merge or Discard.');
+    expect(stdout).toContain('In the Desktop app, a run is under Needs you, or under Left over if none of its work landed.');
     expect(stdout).toContain('From a shell, open a session with `ordewell sessions load <id>` and run `ordewell merge`.');
     expect(stdout).not.toContain('Folders git can no longer read');
     expectReadOnlyLeftoversCall(d, ws);
@@ -173,13 +173,13 @@ describe('ordewell leftovers', () => {
     expect(stdout).toContain('Folders git can no longer read');
     expect(stdout).toContain(SAMPLE_UNREADABLE.path);
     expect(stdout).toContain('Git can no longer read this folder. It stays until you remove it.');
-    expect(stdout).toContain('In the Desktop app, use Left over to Remove.');
+    expect(stdout).toContain('In the Desktop app, use Left over to Remove a folder.');
     expect(stdout).not.toContain('ordewell sessions load');
     expect(stdout).not.toContain('Earlier runs with unmerged work');
     expectReadOnlyLeftoversCall(d, ws);
   });
 
-  it('lists both unmerged runs and unreadable folders together, pointing to Desktop Merge, Discard or Remove and shell commands', async () => {
+  it('lists both unmerged runs and unreadable folders together, pointing to the Desktop app and shell commands', async () => {
     const secondRun = {
       sessionId: 'session-cache02',
       goal: 'Fix cache invalidation',
@@ -207,7 +207,7 @@ describe('ordewell leftovers', () => {
     expect(stdout).toContain('1 task did not land: Invalidate stale keys.');
     expect(stdout).toContain(SAMPLE_UNREADABLE.path);
     expect(stdout).toContain(secondFolder.path);
-    expect(stdout).toContain('In the Desktop app, use Left over to Merge, Discard or Remove.');
+    expect(stdout).toContain('In the Desktop app, use Left over to Remove a folder.');
     expect(stdout).toContain('From a shell, open a session with `ordewell sessions load <id>` and run `ordewell merge`.');
     expectReadOnlyLeftoversCall(d, ws);
   });

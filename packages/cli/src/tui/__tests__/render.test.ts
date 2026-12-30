@@ -149,8 +149,8 @@ describe('frame geometry', () => {
 
 describe('top bar', () => {
   it('names the autonomy level, Full or Guarded', () => {
-    expect(text({ autonomous: true })).toContain('Full');
-    const auto = text({ autonomous: false });
+    expect(text({ tasks, autonomous: true })).toContain('Full');
+    const auto = text({ tasks, autonomous: false });
     expect(auto).toContain('Guarded');
     expect(auto).not.toContain('Full');
   });
@@ -172,7 +172,7 @@ describe('welcome mark', () => {
     const big = plain({ cols: 120, rows: 40 });
     expect(big[0].startsWith(BANNER)).toBe(true);
     expect(big[3]).toContain(BIG_ORDE + BIG_WELL);
-    expect(big.join('\n')).toContain('Describe a goal to start planning.');
+    expect(big.join('\n')).toContain('What would you like to build?');
   });
 
   it('drops the icon before the braille wordmark, then breaks that between `orde` and `well`', () => {
@@ -186,10 +186,10 @@ describe('welcome mark', () => {
   });
 
   it('goes without a logo where none fits above the whole welcome', () => {
-    // Wide but short: even the one-line wordmark would push the Setup block off the pane.
-    expect(plain({ cols: 120, rows: 20 })[0]).toBe('Describe a goal to start planning.');
+    // Wide but short: even the one-line wordmark would push the screen's end off the pane.
+    expect(plain({ cols: 120, rows: 9 })[0]).toBe('What would you like to build?');
     // Tall but narrower than `orde`.
-    expect(plain({ cols: 30, rows: 60 })[0]).toBe('Describe a goal to start');
+    expect(plain({ cols: 25, rows: 60 })[0]).toBe('What would you like to');
   });
 
   it('paints `orde` in the default colour and `well` in the accent', () => {
@@ -216,11 +216,9 @@ describe('welcome mark', () => {
     expect(text({ cols: 120, rows: 40 })).not.toContain('researches your codebase');
   });
 
-  it('keeps the Setup rows, the help hint and the workspace on an 80x24 terminal', () => {
+  it('keeps the question, the help hint and the workspace on an 80x24 terminal', () => {
     const lines = screen({ cols: 80, rows: 24, workspace: '/home/dev/ordewell-tui' }).map(stripAnsi);
-    for (const row of ['Setup', 'Planner', 'Runners', 'Autonomy', 'Run ']) {
-      expect(lines.some((l) => l.trimStart().startsWith(row))).toBe(true);
-    }
+    expect(lines.map((l) => l.trimEnd())).toContain('What would you like to build?');
     // The footer's, the last line: the welcome does not say it a second time.
     expect(lines.at(-1)).toContain('/help');
     expect(lines.some((l) => l.includes('ordewell-tui'))).toBe(true);
@@ -289,11 +287,12 @@ describe('signed-out planners', () => {
     ]);
   });
 
-  it('names the login of a signed-out agent that is not the planner', () => {
+  it('says nothing of a signed-out agent while something else is ready to plan', () => {
     const lines = welcome({
       ...DETECTED, plannerProvider: 'openrouter', configuredProviders: ['openrouter'], runners: [claude('signed-out', ['claude', 'auth', 'login'])],
     });
-    expect(warnings(lines)).toEqual([CLAUDE]);
+    expect(warnings(lines)).toEqual([]);
+    expect(warnings(welcome({ ...DETECTED, plannerProvider: 'claude-code', runners: [claude('signed-in', ['claude', 'auth', 'login']), codex()] }))).toEqual([]);
   });
 
   it('says nothing when signed in, unknown, without any way in, or before detection', () => {
@@ -321,24 +320,6 @@ describe('signed-out planners', () => {
         for (const line of painted) expect(line).toContain('\x1b[31m');
         for (const line of out) expect(width(line)).toBeLessThanOrEqual(cols);
       }
-    } finally {
-      style.enabled = false;
-    }
-  });
-
-  it('paints only the signed-out agent red in the Runners row, and says it in words', () => {
-    style.enabled = true;
-    try {
-      const out = screen({
-        ...DETECTED, cols: 80, plannerProvider: 'claude-code',
-        runners: [claude('signed-out', ['claude', 'auth', 'login']), codex('signed-in')],
-      });
-      const row = out.find((l) => stripAnsi(l).trimStart().startsWith('Runners'));
-      expect(row).toBeDefined();
-      expect(stripAnsi(row!)).toContain('Claude Code (signed out · /login claude-code), Codex');
-      expect(row!).toContain('\x1b[31mClaude Code (signed out · /login claude-code)\x1b[0m');
-      expect(row!).not.toContain('\x1b[31mCodex');
-      expect(width(row!)).toBeLessThanOrEqual(80);
     } finally {
       style.enabled = false;
     }
@@ -386,18 +367,6 @@ describe('signed-out planners', () => {
     }
   });
 
-  it('keeps the Runners row inside a narrow pane', () => {
-    style.enabled = true;
-    try {
-      const out = screen({
-        ...DETECTED, cols: 40, rows: 40, plannerProvider: 'claude-code',
-        runners: [claude('signed-out', ['claude', 'auth', 'login']), codex()],
-      });
-      for (const line of out) expect(width(line)).toBeLessThanOrEqual(40);
-    } finally {
-      style.enabled = false;
-    }
-  });
 });
 
 describe('transcript', () => {
@@ -413,18 +382,18 @@ describe('transcript', () => {
   });
 
   it('invites the user to start when there is nothing yet', () => {
-    expect(text()).toMatch(/describe|goal|start/i);
+    expect(text()).toContain('What would you like to build?');
   });
 
   it('keeps the welcome hints until a real conversation starts', () => {
     const out = text({ conversation: chatOf(['system', 'Refreshed runners.']) });
-    expect(out).toMatch(/describe|goal/i);
+    expect(out).toContain('What would you like to build?');
     expect(out).toContain('Refreshed runners.');
   });
 
   it('keeps the welcome above the conversation while no plan exists', () => {
     const out = text({ conversation: chatOf(['planner', 'Which database?']) });
-    expect(out).toMatch(/Describe a goal/i);
+    expect(out).toContain('What would you like to build?');
     expect(out).toContain('Which database?');
   });
 
@@ -453,10 +422,10 @@ describe('transcript', () => {
 
   it('drops the welcome once a plan is produced', () => {
     const out = text({ tasks, conversation: chatOf(['planner', 'Which database?']) });
-    expect(out).not.toMatch(/Describe a goal/i);
+    expect(out).not.toContain('What would you like to build?');
   });
 
-  it('names the planner and the runners in the setup summary', () => {
+  it('names who plans, and no agent that does not', () => {
     const out = text({
       ...DETECTED,
       plannerProvider: 'claude-code',
@@ -467,11 +436,10 @@ describe('transcript', () => {
       ],
     });
     expect(out).toContain('Claude Code · claude-sonnet-4-5');
-    expect(out).toMatch(/Runners\s+Claude Code\s/);
-    expect(out).not.toMatch(/needs one coding agent/i);
+    expect(out).not.toContain('OpenCode');
   });
 
-  describe('setup rows', () => {
+  describe('the planner line', () => {
     const claude = {
       ...DETECTED,
       runSettingsKnown: true,
@@ -486,41 +454,27 @@ describe('transcript', () => {
     const row = (name: string, over: Partial<TuiState>): string =>
       screen({ ...claude, ...over }).map(stripAnsi).find((l) => l.trimStart().startsWith(name))!;
 
-    it('shows harness · model · effort with only /planner', () => {
-      const planner = row('Planner', { plannerEffort: 'high' });
-      expect(planner).toContain('Claude Code · opus · High effort');
-      expect(planner).toContain('/planner');
-      expect(planner).not.toContain('/model');
+    it('is the harness, the model and the effort, and nothing else of the setup', () => {
+      expect(row('Planner', { plannerEffort: 'high' }).trimEnd()).toBe('Planner: Claude Code · opus · High effort');
+      for (const name of ['Setup', 'Runners', 'Autonomy', 'Run  ', 'Repositories']) expect(row(name, {})).toBeUndefined();
     });
 
     it('leaves the effort out when none is set or the model has no variants', () => {
-      expect(row('Planner', {})).toMatch(/Claude Code · opus\s+\/planner/);
-      expect(row('Planner', { orchestratorModel: 'haiku', plannerEffort: 'high' })).toMatch(/Claude Code · haiku\s+\/planner/);
-    });
-
-    it('ends the Run row at /settings and gives Autonomy no command', () => {
-      const run = row('Run  ', {});
-      expect(run.trimEnd()).toMatch(/autorun off\s+\/settings$/);
-      for (const gone of ['/supervisor', '/automerge', '/autorun']) expect(run).not.toContain(gone);
-      const autonomy = row('Autonomy', {});
-      expect(autonomy).not.toContain('/auto');
-    });
-
-    it('keeps every setup row inside 80 columns', () => {
-      for (const l of screen({ ...claude, plannerEffort: 'high', cols: 80 })) expect(width(l)).toBeLessThanOrEqual(80);
+      expect(row('Planner', {}).trimEnd()).toBe('Planner: Claude Code · opus');
+      expect(row('Planner', { orchestratorModel: 'haiku', plannerEffort: 'high' }).trimEnd()).toBe('Planner: Claude Code · haiku');
     });
   });
 
   it('says what is missing when nothing can plan yet', () => {
     const out = text(DETECTED);
-    // Same order as the not-ready error: the no-key way in first, the vendor key second.
-    expect(out.replace(/\s+/g, ' ')).toMatch(/No planner yet\..*No API key.*\/refresh.*Claude Code, Codex, OpenCode, Pi, GitHub Copilot CLI, Qwen Code, Cline, Gemini CLI, Cursor, goose, Antigravity CLI, DeepSeek Harness, Grok Build or Kimi Code.*\/key-set/i);
+    expect(out.replace(/\s+/g, ' ')).toContain('Ordewell needs a coding agent or an API key to start. /planner Choose a coding agent /key-set Add an API key Just looking? Run `ordewell demo` in another terminal.');
+    expect(out).not.toContain('What would you like to build?');
   });
 
   it('treats a configured API provider as enough to plan', () => {
     const out = text({ ...DETECTED, plannerProvider: 'openrouter', configuredProviders: ['openrouter'], orchestratorModel: 'x/y' });
     expect(out).toContain('OpenRouter · x/y');
-    expect(out).not.toMatch(/needs one coding agent/i);
+    expect(out).not.toContain('needs a coding agent');
   });
 
   it('marks an error turn as an error', () => {
@@ -1247,7 +1201,7 @@ describe('chat scrolling', () => {
   });
 
   it('scrolling all the way back lands on the welcome while planning', () => {
-    expect(text({ conversation, scroll: 9999 })).toMatch(/Describe a goal/i);
+    expect(text({ conversation, scroll: 9999 })).toContain('What would you like to build?');
   });
 });
 

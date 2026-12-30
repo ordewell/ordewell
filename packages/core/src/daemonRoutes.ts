@@ -88,6 +88,7 @@ import type {
   RewindTargetsResponse,
   RunnersResponse,
   SubplannerNoteResponse,
+  TrailerNoteResponse,
   SkillsResponse,
   ServerInfoResponse,
   SessionListResponse,
@@ -324,6 +325,7 @@ export const DAEMON_ROUTES = {
   'plans.isolationMerge': row<IsolationMergeResponse, { pastChecks?: true; besideOps?: true } | undefined>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/merge', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.isolationDiscard': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/discard', query: WS, live: 'sessionId', phone: 'in-project' }),
   'plans.isolationCleanup': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/cleanup', query: WS, live: 'sessionId', phone: 'in-project' }),
+  // For apps built before 2026-12-29, which still offer Stash and continue: nothing is stashed any more, the run starts from the last commit.
   'plans.isolationStash': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/stash-and-continue', query: WS, live: 'sessionId', phone: 'in-project' }),
   // Added without a contract raise (ADR-0063 H3): `isolation_blocked` says whether this daemon offers it, and a surface asks for it only then.
   'plans.isolationFromLastCommit': row<OkResponse>()({ method: 'POST', path: '/api/plans/:sessionId/isolation/from-last-commit', query: WS, live: 'sessionId', phone: 'in-project' }),
@@ -430,6 +432,7 @@ export const DAEMON_ROUTES = {
   'settings.update': row<SettingsUpdateResponse, SettingsUpdateRequest>()({ method: 'PATCH', path: '/api/settings', sessionIn: 'body', phone: 'by-key' }),
   // The surface that is about to show it claims it, for the runners it names; a phone's showing counts as any other's.
   'settings.subplannerNote': row<SubplannerNoteResponse, { runners: string[] }>()({ method: 'POST', path: '/api/settings/subplanner-note', phone: 'no-folder' }),
+  'settings.trailerNote': row<TrailerNoteResponse>()({ method: 'POST', path: '/api/settings/trailer-note', phone: 'no-folder' }),
   'settings.containers': row<ContainerStatus>()({ method: 'GET', path: '/api/settings/containers', query: ['workspace', 'prove'], phone: 'computer-only' }),
   // Its workspace rides in the body beside the one change, as `settings.update`'s does. The image is what the computer pulls and runs, and a login is a credential.
   'settings.updateContainers': row<ContainerChangeResponse, ContainerChange & { workspace?: string }>()({ method: 'PATCH', path: '/api/settings/containers', phone: 'computer-only' }),

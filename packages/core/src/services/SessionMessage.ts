@@ -378,9 +378,10 @@ export type SessionMessage =
    * it holds every task again, a settled one only for a minute after it last
    * moved. The run-wide fields are whole on every update.
    * `escalations`: what waits on a person now (ADR-0053); absent from an older daemon.
-   * `nextGoal`: see {@link RunView.nextGoal}; absent when there is none.
+   * `nextGoal`, `whatNext`: see {@link RunView}; absent when there is none.
+   * `limited`: see {@link RunView.limited}; absent when it stands on no limit.
    */
-  | { type: 'status_update'; tasks: SerializedTaskStatus[]; runMerge?: RunMergeView; usage?: PlanUsage; activity?: RunActivity; escalations?: Escalation[]; nextGoal?: string }
+  | { type: 'status_update'; tasks: SerializedTaskStatus[]; runMerge?: RunMergeView; usage?: PlanUsage; activity?: RunActivity; escalations?: Escalation[]; nextGoal?: string; whatNext?: true; limited?: RunLimit }
   | { type: 'review_needed'; tasks: SerializedTask[] }
   | { type: 'review_approved' }
   /** `atLimit`: see {@link SerializedTaskStatus.atLimit}. */
@@ -414,12 +415,11 @@ export type SessionMessage =
    */
   | { type: 'task_log'; taskId: string; attempt: number; events: TaskLogEvent[] }
   // A run did not start because tracked files are modified. It waits for the
-  // user to stash (`continueWithStash`), to start it from their last commit
-  // (`continueFromLastCommit`) or to run without isolation this once
+  // user to start it from their last commit (`continueFromLastCommit`) or to run without isolation this once
   // (`continueWithoutIsolation`); nothing is spawned until then. `repos` names
   // the dirty repos of a group; a group of one names none. `fromLastCommit` is
   // absent where a repo shared live has work in no commit, and from an older
-  // daemon: a surface then offers the other two.
+  // daemon: a surface then offers only the other.
   | { type: 'isolation_blocked'; reason: 'dirty'; repos?: string[]; fromLastCommit?: true; message: string }
   // An isolated run settled: for each repo, the branch its work landed on and
   // the commit that branch forked from; and what landed, in plan order. Sent
@@ -525,6 +525,39 @@ export interface RunActivity {
   waitsOnUser?: boolean;
 }
 
+/** A usage limit that keeps work waiting: whose it is, and when it resets as that runner said it (ISO time), null when it gave no time. */
+export interface LimitReset {
+  /** The runner's id, or the API planner's name where the planner has no runner. */
+  runner: string;
+  resetsAt: string | null;
+}
+
+/**
+ * The usage limits a run stands still on: nothing of it, or of a plan below it,
+ * is at work or can start until one of them resets or a person acts. What a
+ * follower that pays for the time ends on (`ordewell run --stop-on-limit`).
+ */
+export interface RunLimit {
+  /** When the last of them resets; null when one of them gave no time. */
+  resetsAt: string | null;
+  /** One for each runner, its latest reset. */
+  runners: LimitReset[];
+}
+
+/** One word on what `resets` hold up; undefined when there are none. */
+export function runLimitOf(resets: readonly LimitReset[]): RunLimit | undefined {
+  if (resets.length === 0) return undefined;
+  const latest = new Map<string, string | null>();
+  for (const { runner, resetsAt } of resets) {
+    const known = latest.get(runner);
+    // ISO times of one zone sort as the instants they are; a time beats none for the same account.
+    latest.set(runner, known && resetsAt ? (known > resetsAt ? known : resetsAt) : known ?? resetsAt);
+  }
+  const runners = [...latest].map(([runner, resetsAt]) => ({ runner, resetsAt }));
+  const times = runners.flatMap(({ resetsAt }) => (resetsAt === null ? [] : [resetsAt]));
+  return { resetsAt: times.length < runners.length ? null : times.sort().at(-1) ?? null, runners };
+}
+
 /** A run with nothing at work and nothing on its way. */
 export const IDLE_ACTIVITY: RunActivity = { starting: false, running: false, scheduled: false, resumable: false, advancesOnItsOwn: false };
 
@@ -547,12 +580,16 @@ export interface RunView {
   activity?: RunActivity;
   /** What will not move without a person (ADR-0053), as the newest status update said; absent from an older daemon's snapshot. */
   escalations?: Escalation[];
+  /** The usage limits it stands still on, as the newest status update said; absent when it does not, and from an older daemon. */
+  limited?: RunLimit;
   /**
    * What the merged run left open, as a message ready to edit and send
    * (`nextGoal.ts`): a surface offers it in the empty composer and puts it
    * there when asked. Its words are a task's: drawn as text, sent by the person.
    */
   nextGoal?: string;
+  /** The merge is the last thing that happened, whether or not it left a next goal: the empty composer asks what is next. */
+  whatNext?: true;
   /** The plan these tasks are, as it named itself last: what an edit of them is made on. */
   revision?: string;
 }

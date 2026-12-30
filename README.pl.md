@@ -90,11 +90,12 @@ znajdziesz dostępne wersje i opisy zmian.
 5. **Ty decydujesz o autonomii.** Domyślnie uruchamiasz plan, odpowiadasz
    w punktach kontrolnych i scalasz zmiany. Jeśli włączysz automatyczne
    uruchamianie i scalanie oraz Supervisor w trybie Act, Ordewell zrobi to sam.
-   W razie konfliktu pozostawi Twoje drzewo robocze bez zmian i zaczeka na Ciebie.
+   W razie konfliktu, którego nie zdoła naprawić, pozostawi Twoje drzewo robocze bez zmian i zaczeka na Ciebie.
 
 ## Funkcje
 
 <table>
+  <tr><td><b>Duże cele</b></td><td>Planner może przekazać dużą część celu osobnemu agentowi w roli Planner, z planem, który możesz otworzyć. Domyślnie włączone. Po osiągnięciu swojego limitu tokenów każdy taki agent zatrzymuje się i pyta Ciebie. Zobacz <a href="https://ordewell.ai/docs#nested-plans">plany zagnieżdżone</a>.</td></tr>
   <tr><td><b>Więcej niż kod</b></td><td>Oprócz programowania możesz zaplanować analizy w trybie tylko do odczytu, zadania operacyjne i skrypty uruchamiane za Twoją zgodą.</td></tr>
   <tr><td><b>Kontrola wykonania</b></td><td>Śledź zadania na żywo, przeglądaj raporty i decyduj, czy zautomatyzować wykonanie planu lub scalanie zmian.</td></tr>
   <tr><td><b>Izolacja przez Worktree</b></td><td>Uruchamiaj zadania programistyczne w osobnych drzewach roboczych git, a następnie przeglądaj i scalaj zmiany. Worktree oddziela zmiany, ale nie ogranicza dostępu. Zobacz, <a href="SECURITY.md#what-a-tasks-agent-can-reach">do czego ma dostęp agent</a> oraz <a href="https://ordewell.ai/docs#isolation">izolację i przekazanie wyników</a>.</td></tr>
@@ -147,7 +148,8 @@ npm install -g ordewell
 Aby zobaczyć opcje instalatora, w tym wybór folderu i odinstalowanie, uruchom
 `curl -fsSL https://ordewell.ai/install.sh | sh -s -- --help`.
 
-**W systemie Windows** użyj npm. Wymagany jest [Git for Windows](https://gitforwindows.org/).
+**W systemie Windows** użyj npm. Jeśli PowerShell zgłasza, że uruchamianie skryptów jest
+wyłączone, wpisuj `npm.cmd` i `ordewell.cmd` albo użyj wiersza polecenia. Wymagany jest [Git for Windows](https://gitforwindows.org/).
 Interfejs terminalowy działa natywnie. Obsługa myszy i wklejanie wymagają
 Node.js 22.17 lub nowszego. Zobacz [uwagi o platformach](https://ordewell.ai/docs#platforms).
 
@@ -188,7 +190,7 @@ Jeśli korzystasz z klienta MCP, np. Cursor lub Zed, zobacz [Ordewell przez MCP]
 Aby uruchamiać lub śledzić pracę na innym komputerze przez SSH, zobacz
 [zdalne sterowanie](docs/remote.md).
 
-Masz już za sobą pierwszą próbę? [Opowiedz, jak poszło](https://github.com/ordewell/ordewell/discussions/115).
+Korzystasz z Ordewell? [Opowiedz, co w nim uruchamiasz](https://github.com/ordewell/ordewell/discussions/987).
 
 ## Jak to działa
 
@@ -221,6 +223,7 @@ dla modułu Planner lub zadań. Jeżeli Sandbox narzędzia Codex nie uruchamia s
 zobacz [rozwiązywanie problemów](docs/troubleshooting.md). Eksperymentalny tryb
 kontenerowy, wyłączony w opublikowanych wersjach, opisuje
 [uruchamianie zadań w kontenerach](docs/containers.md).
+Aby agenci pracowali dalej na stale włączonym serwerze, zobacz [uruchamianie Ordewell na małym serwerze](docs/server.md).
 
 ## Współpraca
 

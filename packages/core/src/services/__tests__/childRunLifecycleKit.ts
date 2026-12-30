@@ -101,7 +101,7 @@ export function fakeRunner(files: Record<string, string[]>, { held = [], heldOnc
 export const isolation = (): IWorktreeIsolation => createWorktreeIsolation({ resolvePath: async () => process.env.PATH ?? '', config: fakeConfig({ worktreeIsolation: true }) });
 
 /** What a run changes in git: the calls `leasedIsolation` waits out as a Session closes. */
-export const CHANGES = new Set(['stash', 'startRun', 'prepare', 'reopen', 'integrate', 'revert', 'release', 'handoff', 'pruneOrphans', 'mergeIntoCheckedOut', 'discard', 'sweep']);
+export const CHANGES = new Set(['startRun', 'prepare', 'reopen', 'integrate', 'revert', 'release', 'handoff', 'pruneOrphans', 'mergeIntoCheckedOut', 'discard', 'sweep']);
 
 /** Real git, telling each change to the run as it goes in, each held back until `before` resolves. */
 export function watchedIsolation(changing: (change: string, ended: Promise<unknown>) => void, before: (change: string, args: unknown[]) => Promise<void> | void = () => undefined): IWorktreeIsolation {

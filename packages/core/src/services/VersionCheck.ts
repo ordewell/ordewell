@@ -79,6 +79,8 @@ export interface VersionCheckOptions {
 export interface VersionCheck {
   /** Settles once no ping is in flight. Never rejects. */
   settled(): Promise<void>;
+  /** Whether the last ping got no answer, on this machine: nothing then says the running version is the latest. */
+  unanswered(): boolean;
   /** Stops the hourly re-check; nothing is named after it, not even an answer already on its way. */
   stop(): void;
 }
@@ -101,6 +103,8 @@ interface State {
   latestAt?: string;
   /** When a once-a-day update line was last shown. */
   updateShownAt?: string;
+  /** The last ping got no answer (no network, say). Gone with the next one that does. */
+  unanswered?: true;
 }
 
 const isDate = (value: unknown): value is string => typeof value === 'string' && !Number.isNaN(Date.parse(value));
@@ -109,7 +113,7 @@ function readState(file: string): State {
   try {
     const raw: unknown = JSON.parse(readFileSync(file, 'utf8'));
     if (!raw || typeof raw !== 'object') return {};
-    const { installId, installIdAt, noticeShownAt, lastCheckAt, latest, latestAt, updateShownAt } = raw as Record<string, unknown>;
+    const { installId, installIdAt, noticeShownAt, lastCheckAt, latest, latestAt, updateShownAt, unanswered } = raw as Record<string, unknown>;
     return {
       ...(typeof installId === 'string' && installId ? { installId } : {}),
       ...(isDate(installIdAt) ? { installIdAt } : {}),
@@ -118,6 +122,7 @@ function readState(file: string): State {
       ...(typeof latest === 'string' && SEMVER.test(latest) ? { latest } : {}),
       ...(isDate(latestAt) ? { latestAt } : {}),
       ...(isDate(updateShownAt) ? { updateShownAt } : {}),
+      ...(unanswered === true ? { unanswered } : {}),
     };
   } catch {
     return {};
@@ -184,7 +189,7 @@ async function readAnswer(response: Awaited<ReturnType<PingFetch>>): Promise<str
 
 const truthy = (value: string | undefined): boolean => /^(1|true|yes)$/i.test(value?.trim() ?? '');
 
-const OFF: VersionCheck = { settled: async () => {}, stop: () => {} };
+const OFF: VersionCheck = { settled: async () => {}, unanswered: () => false, stop: () => {} };
 
 /**
  * Starts the check for this process: the one-time notice on the first start
@@ -230,6 +235,11 @@ export function startVersionCheck(options: VersionCheckOptions): VersionCheck {
     }
   };
 
+  const noteAnswered = (answered: boolean): void => {
+    const { unanswered, ...state } = readState(file);
+    if ((unanswered === true) === answered) writeState(file, answered ? state : { ...state, unanswered: true });
+  };
+
   const ping = async (version: string, installId: string): Promise<void> => {
     const query = new URLSearchParams({ v: version, id: installId });
     const abort = new AbortController();
@@ -244,6 +254,7 @@ export function startVersionCheck(options: VersionCheckOptions): VersionCheck {
         redirect: 'manual',
       });
       const latest = await readAnswer(response);
+      noteAnswered(response.status === 200 || response.status === 204);
       if (latest === undefined) return;
       // Read again: another process may have written the file while this ping was out.
       const state = readState(file);
@@ -274,7 +285,7 @@ export function startVersionCheck(options: VersionCheckOptions): VersionCheck {
     // would otherwise let every start ping.
     if (!writeState(file, { ...state, lastCheckAt: new Date(now()).toISOString() })) return;
     pinging = true;
-    inFlight = ping(options.version, state.installId).catch(() => {}).finally(() => { pinging = false; });
+    inFlight = ping(options.version, state.installId).catch(() => noteAnswered(false)).finally(() => { pinging = false; });
   };
 
   const recheckEveryHour = (mayPing: boolean): VersionCheck => {
@@ -282,6 +293,7 @@ export function startVersionCheck(options: VersionCheckOptions): VersionCheck {
     timer.unref?.();
     return {
       settled: () => inFlight,
+      unanswered: () => readState(file).unanswered === true,
       stop: () => {
         stopped = true;
         clearInterval(timer);

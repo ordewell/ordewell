@@ -7,6 +7,8 @@ disconnects, the run goes on.
 Ordewell uses your own `ssh`, with your keys and `~/.ssh/config`. It never asks
 for or stores a password. There is no Ordewell server in between.
 
+To set up a server that stays on, see [Run Ordewell on a small server](server.md).
+
 ## Before you start
 
 - Ordewell is installed on both machines, in the same version.
@@ -206,7 +208,8 @@ On macOS and Linux, a run in `ordewell tui` does not need the terminal.
 With no work running, quitting stops that server as before. This includes a run
 that only waits for your answer.
 
-On Windows, closing the terminal UI stops the run. On a Linux system that kills
+On Windows, closing the terminal UI stops the run: quitting asks first. Open
+the plan again and `/resume-run` picks up what was cut off. On a Linux system that kills
 your processes at logout (`KillUserProcesses=yes`), logging out ends it too.
 
 ## Windows machines (preview)

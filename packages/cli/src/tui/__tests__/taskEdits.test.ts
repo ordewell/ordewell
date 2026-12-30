@@ -27,12 +27,12 @@ describe('editing a task by hand in the TUI', () => {
     ['script', 'M', `${SCRIPT} has no mode.`],
     ['script', 'K', `${SCRIPT} takes no skills.`],
     ['script', 'O', 'A script task is an ops task already: it runs in your checkout.'],
-    ['delegated', 'R', `${MANUAL} have no runner.`],
+    ['delegated', 'R', 'A subplanner\'s runner is not set by hand: ask the planner to move this task.'],
     ['delegated', 'o', `${MANUAL} have no executor model.`],
     ['delegated', 'e', `${MANUAL} have no thinking effort.`],
     ['delegated', 'M', `${MANUAL} have no executor mode.`],
     ['delegated', 'K', `${MANUAL} take no skills.`],
-    ['delegated', 'O', 'Only an AI task can be an ops task: a manual task already runs outside any worktree.'],
+    ['delegated', 'O', 'A delegated task is neither a change nor an ops task: the tasks its subplanner plans are.'],
   ])('a %s task refuses %s in its own words', (type, char, text) => {
     const step = reduce(open({ type }), { type: 'key', key: { name: 'char', char } });
     expect(step.effects).toEqual([]);
