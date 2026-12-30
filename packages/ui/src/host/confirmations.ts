@@ -140,9 +140,20 @@ export function discardRunConfirmation(): ConfirmationRequest<'discard'> {
 }
 
 /** The user's own uncommitted changes (ADR-0062 G3): the files shown are echoed back with the action. */
-export function discardChangesConfirmation(files: readonly string[]): ConfirmationRequest<'discard'> {
-  const what = files.length === 1 ? files[0]! : `${files.length} files`;
-  return yes('discard_changes', `Discard the changes to ${what}?`, 'discard', 'Discard', files.join('\n'));
+export function discardChangesConfirmation(
+  files: readonly string[],
+  takes: { staged: number; added: number } = { staged: 0, added: 0 },
+): ConfirmationRequest<'discard'> {
+  const one = files.length === 1;
+  const what = one ? files[0]! : `${files.length} files`;
+  // What goes beyond the unstaged edits the person is looking at.
+  const also = [
+    takes.staged > 0 && (one ? 'Its staged version goes too.'
+      : `${takes.staged} also ${takes.staged === 1 ? 'loses its staged version' : 'lose their staged versions'}.`),
+    takes.added > 0 && (one ? 'It is staged as new, so it is deleted.'
+      : `${takes.added} ${takes.added === 1 ? 'is staged as new and is' : 'are staged as new and are'} deleted.`),
+  ].filter(Boolean);
+  return yes('discard_changes', [`Discard the changes to ${what}?`, ...also].join(' '), 'discard', 'Discard', files.join('\n'));
 }
 
 /**

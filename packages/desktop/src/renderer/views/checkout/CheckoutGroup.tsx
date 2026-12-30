@@ -16,7 +16,7 @@ import {
 } from './checkoutData';
 import { onCheckoutChange, notifyCheckoutChange } from './checkoutEvents';
 import {
-  backSince, canAmend, changedPaths, checkoutRepoLabel, liveLandingBranch, pathsToStage,
+  backSince, discardTakes, canAmend, changedPaths, checkoutRepoLabel, liveLandingBranch, pathsToStage,
   type CheckoutFile, type CheckoutStatus, type RepoCheckout,
 } from './checkoutModel';
 import { checkoutDiffTabId, checkoutDiffTitle } from './checkoutTabs';
@@ -224,7 +224,7 @@ function RepoSection({ api, host, repo, first, onRefresh }: {
         return true;
       };
       for (let attempt = 0; attempt < 2; attempt += 1) {
-        const answer = await askInWindow(discardChangesConfirmation(shown));
+        const answer = await askInWindow(discardChangesConfirmation(shown, seen ? discardTakes(seen, shown) : undefined));
         if (answer !== 'discard') return;
         setBusy('discard');
         setProblem(undefined);

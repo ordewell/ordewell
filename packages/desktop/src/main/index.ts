@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, Notification, Tray } from 'electron';
+import { app, BrowserWindow, Menu, nativeImage, nativeTheme, Notification, Tray } from 'electron';
 import {
   augmentedPath,
   connectRemote,
@@ -40,6 +40,7 @@ import { shellName } from './terminal/shellChoice';
 import { TerminalHost, type PtySpawn } from './terminal/TerminalHost';
 import { openWordLink } from './terminal/wordLink';
 import { closePrompt, onLastWindowClosed, quitPrompt, restartIntoUpdate, restartPrompt, type QuitPrompt } from './lifecycle';
+import { showMessageBox } from './dialogs';
 import { droppedFolder } from './droppedFolder';
 import { launchAction, launchDataOf, OpenProjectsMemory, parseLaunchArgs, type LaunchData } from './launch';
 import { menuTemplate, runMenuCommand } from './menu';
@@ -214,7 +215,7 @@ async function main(): Promise<void> {
     confirmClose: (win) => {
       const prompt = closePrompt(terminalHost.busy(shellName, win.webContents.id));
       if (!prompt) return undefined;
-      return dialog.showMessageBox(win, {
+      return showMessageBox(win, {
         type: 'warning',
         message: prompt.message,
         detail: prompt.detail,
@@ -431,7 +432,7 @@ async function main(): Promise<void> {
   });
 
   const ask = async (prompt: QuitPrompt): Promise<boolean> => {
-    const answer = await dialog.showMessageBox({
+    const answer = await showMessageBox(undefined, {
       type: 'warning',
       message: prompt.message,
       detail: prompt.detail,

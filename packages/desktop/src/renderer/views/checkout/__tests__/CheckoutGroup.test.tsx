@@ -156,6 +156,33 @@ describe('the checkout group', () => {
     off();
   });
 
+  // Bug: the question did not say that Discard also takes what is staged.
+  it.each([
+    ['staged and edited', { path: 'src/app.ts', status: 'M' }, 'Discard the changes to src/app.ts? Its staged version goes too.'],
+    ['staged as new', { path: 'src/app.ts', status: 'A' }, 'Discard the changes to src/app.ts? It is staged as new, so it is deleted.'],
+  ])('says what else goes for a file %s', async (_case, staged, question) => {
+    const { off } = await mounted({ 'git.status': ok({ ...STATUS, staged: [staged] }) });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes to src/app.ts' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent(question);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    off();
+  });
+
+  it('counts both cases when discarding several files', async () => {
+    const { off } = await mounted({
+      'git.status': ok({
+        ...STATUS,
+        staged: [{ path: 'a.ts', status: 'M' }, { path: 'b.ts', status: 'A' }],
+        unstaged: [{ path: 'a.ts', status: 'M' }, { path: 'b.ts', status: 'M' }, { path: 'c.ts', status: 'M' }],
+        untracked: [],
+      }),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard all…' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Discard the changes to 3 files? 1 also loses its staged version. 1 is staged as new and is deleted.');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    off();
+  });
+
   // Bug: the confirmation was to bring the deleted file back, and the new one was written over.
   it('asks again when a file shown as deleted is there again by the time of the yes', async () => {
     const gone = { ...STATUS, unstaged: [{ path: 'src/app.ts', status: 'D' }] };
