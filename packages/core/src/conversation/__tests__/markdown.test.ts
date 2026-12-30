@@ -117,7 +117,7 @@ describe('line breaks', () => {
     expect(markdownHtml('first line\nsecond line')).toBe('<p>first line<br>\nsecond line</p>\n');
   });
 
-  it.each(['<br>', '<br/>', '<br />', '<BR>', '<br>\n', '<br> \n'])('reads %j as one break', (br) => {
+  it.each(['<br>', '<br/>', '<br />', '<BR>', '<br>\n', '<br> \n', ' <br> ', '<br>\n  '])('reads %j as one break', (br) => {
     expect(markdownHtml(`first line${br}second line`)).toBe('<p>first line<br>\nsecond line</p>\n');
   });
 

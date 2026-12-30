@@ -23,16 +23,22 @@ md.validateLink = (url) => /^https?:/i.test(url);
 
 // Markdown has no other way to put two lines in a table's cell, so models write
 // a `<br>` there. It becomes the break token of a Markdown line break, never
-// HTML of the model's. A newline typed after it is the same break, not one more.
-const BR_TAG = /<br[ \t]*\/?>(?:[ \t]*\n)?/iy;
+// HTML of the model's. A newline typed after it is the same break, not one more,
+// and the spaces beside it go, as they do around a newline.
+const BR_TAG = /<br[ \t]*\/?>[ \t]*(?:\n[ \t]*)?/iy;
 
 md.inline.ruler.before('html_inline', 'br_as_break', (state, silent) => {
   BR_TAG.lastIndex = state.pos;
   const tag = BR_TAG.exec(state.src);
   if (!tag) return false;
   state.pos += tag[0].length;
-  // One at the end of its block breaks nothing.
-  if (!silent && state.pos < state.posMax) state.push('hardbreak', 'br', 0);
+  if (!silent) {
+    let end = state.pending.length;
+    while (state.pending[end - 1] === ' ') end -= 1;
+    state.pending = state.pending.slice(0, end);
+    // One at the end of its block breaks nothing.
+    if (state.pos < state.posMax) state.push('hardbreak', 'br', 0);
+  }
   return true;
 });
 

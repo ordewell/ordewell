@@ -89,7 +89,7 @@ describe('renderMarkdown — tables', () => {
   });
 
   it('puts the lines of a cell with a <br> under each other, in a column as wide as the longest', () => {
-    const out = md('| Step | Files |\n| --- | --- |\n| Parser | `src/a.ts`<br>`src/lexer.ts` |\n| Docs | README.md |');
+    const out = md('| Step | Files |\n| --- | --- |\n| Parser | `src/a.ts` <br> `src/lexer.ts` |\n| Docs | README.md |');
     expect(out.map((line) => line.trimEnd())).toEqual([
       'Step   │ Files',
       '───────┼─────────────',
