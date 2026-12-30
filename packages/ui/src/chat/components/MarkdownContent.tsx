@@ -2,6 +2,7 @@ import React, { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { OpenLinkContext } from '../openLink';
 import { MermaidContext } from '../mermaid';
+import { addCodeTools, copyCodeBlock } from '../codeTools';
 import MermaidDiagram from './MermaidDiagram';
 
 /*
@@ -15,7 +16,9 @@ import MermaidDiagram from './MermaidDiagram';
  * When a host provides `MermaidContext`, each `pre > code.language-mermaid`
  * block becomes a dedicated `.mermaid-slot` element preserved across patches,
  * and React portals a `MermaidDiagram` into it so streamed prose updates never
- * wipe or flicker an already-rendered diagram.
+ * wipe or flicker an already-rendered diagram. Every other `<pre>` gets its
+ * copy and wrap tools (codeTools.ts) before the patch, so they are part of the
+ * HTML the live DOM is patched toward and never torn out by it.
  */
 
 const SLOT_ATTR = 'data-mermaid-slot';
@@ -159,6 +162,7 @@ export default function MarkdownContent({
     const next = document.createElement('template');
     next.innerHTML = html;
     const extracted = mermaidRenderer ? extractMermaidSlots(next.content, streaming) : [];
+    addCodeTools(next.content);
     patchChildren(host, next.content);
 
     if (extracted.length === 0) {
@@ -188,8 +192,9 @@ export default function MarkdownContent({
   // click alone and let that native handling run, rather than opening it twice.
   // Right-click, selection and copy are untouched: only the anchor's own click fires this.
   const onClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (!openLink) return;
     const target = event.target as Element;
+    if (copyCodeBlock(target)) return;
+    if (!openLink) return;
     if (target.closest(`[${SLOT_ATTR}]`)) return;
     const link = target.closest('a[href]');
     if (!link) return;
