@@ -64,6 +64,12 @@ const STATE_CLASS: Record<TaskLogHeaderView['state']['kind'], string> = {
   todo: 'idle',
 };
 
+/** Why words were not sent the first time: another question than they were written under is on screen now, or none. */
+const HELD_BACK = [
+  'Not sent: the task asks this only since you began to write. Read it, then send your words again to answer it.',
+  'Not sent: the task no longer asks what you were answering. Send your words again to send them as a message.',
+];
+
 /**
  * One structured task's log (ADR-0018, V1), in its own editor tab. It draws
  * the same display blocks as the planner chat through the same components and
@@ -123,6 +129,26 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, 
   const child = status?.child;
   // Only the question on screen is answered: behind a tool request the box is as before.
   const asks = state?.kind === 'checkpoint' ? status?.asks : undefined;
+  // Words written under one question must not answer the next: another window can answer it, and the task ask again, as this one types.
+  const asked = useRef<{ asks: string | undefined } | null>(null);
+  const overtaken = useRef(false);
+  const known = status !== null;
+  useEffect(() => {
+    if (!known) return;
+    if (asked.current && asked.current.asks !== asks && composer.current.trim()) overtaken.current = true;
+    asked.current = { asks };
+  }, [known, asks]);
+  const wordless = !text.trim();
+  useEffect(() => { if (wordless) overtaken.current = false; }, [wordless]);
+  // What was said of words held back is over with them, and with the question.
+  useEffect(() => setError((said) => (HELD_BACK.includes(said) ? '' : said)), [wordless, asks]);
+  /** Whether the words were held back for the person to read them against what is asked now; once. */
+  const heldBack = (): boolean => {
+    if (!overtaken.current) return false;
+    overtaken.current = false;
+    setError(HELD_BACK[asks !== undefined ? 0 : 1]);
+    return true;
+  };
   // An answer is words, whatever it starts with.
   const commands = child || asks !== undefined ? [] : header?.commands ?? [];
   const completion = useRunnerCommands(text, setText, commands);
@@ -208,7 +234,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, 
 
   const send = (): void => {
     const value = text.trim();
-    if (!canSend) return;
+    if (!canSend || heldBack()) return;
     if (attached) {
       void files?.send((kept) => {
         bridge.post({ type: 'sendTaskMessage', text: value, ...(kept.length > 0 ? { attachments: kept } : {}) });
@@ -254,6 +280,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, 
   const sendNow = (): void => {
     const value = text.trim();
     if (value) {
+      if (heldBack()) return;
       bridge.post({ type: 'sendTaskMessageNow', text: value });
       setText('');
       setSent((n) => n + 1);

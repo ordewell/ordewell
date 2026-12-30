@@ -48,6 +48,7 @@ import {
   type Attachment,
   attachedFiles,
   checkpointCommand,
+  REPLY_IS_NO_YES,
   checkpointNotWaiting,
   RUNNER_PLAN_REFUSAL,
   callerInRunnerGroup,
@@ -388,7 +389,8 @@ export function plansRoute(pool: OrchestratorPool) {
         const body: unknown = await c.req.json().catch(() => ({}));
         const reason = typeof body === 'object' && body !== null && 'reason' in body && typeof body.reason === 'string' ? body.reason.trim() : '';
         const question = typeof body === 'object' && body !== null && 'question' in body && typeof body.question === 'string' ? body.question : undefined;
-        const reply = answer === 'reject' && typeof body === 'object' && body !== null && 'reply' in body && body.reply === true;
+        const reply = typeof body === 'object' && body !== null && 'reply' in body && body.reply === true;
+        if (reply && answer === 'approve') return refuse(c, 400, REPLY_IS_NO_YES, 'refused');
         const raiseTokens = typeof body === 'object' && body !== null && 'raiseTokens' in body ? body.raiseTokens : undefined;
         const raise = typeof raiseTokens === 'number' && Number.isSafeInteger(raiseTokens) && raiseTokens > 0 ? raiseTokens : undefined;
         if (raiseTokens !== undefined && raise === undefined) return refuse(c, 400, 'A raise is a whole number of tokens, 1 or more.', 'refused');

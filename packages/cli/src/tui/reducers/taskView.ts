@@ -184,7 +184,7 @@ export function answerCheckpoint(state: TuiState, sessionId: string, taskId: str
   const question = rawQuestion(state.run.tasks, taskId) ?? shown;
   // Two answers and nothing more: what is typed stays in the composer.
   if (task?.atLimit) return step(state, [{ type: 'answerTaskCheckpoint', sessionId, taskId, answer, question }]);
-  // A delegated task's approval reaches its subplanner, and only there does one carry words (ADR-0056 M8).
+  // Only a delegated task's approval carries words, those given with `/checkpoint approve` (ADR-0056 M8).
   const note = answer !== 'approve' || task?.type === 'delegated' ? reason.trim() : '';
   return step(state, [{ type: 'answerTaskCheckpoint', sessionId, taskId, answer, question, ...(note ? { reason: note } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}) }]);
 }

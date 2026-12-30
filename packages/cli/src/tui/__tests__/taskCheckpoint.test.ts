@@ -174,9 +174,20 @@ describe('answering from the task view', () => {
     expect(state.editor.text).toBe('more please');
   });
 
-  it('enter on a delegated task answers with an approval, so its subplanner does not read the answer as a refusal', () => {
-    const { effects } = run(' Round half away from zero. ', opened({ tasks: [task({ type: 'delegated' })] }));
-    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'approve', reason: 'Round half away from zero.' }]);
+  it('enter on a delegated task is a reply too: its subplanner is told neither yes nor no', () => {
+    const { effects } = run(' No, keep the old table. ', opened({ tasks: [task({ type: 'delegated' })] }));
+    expect(effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: QUESTION, answer: 'reply', reason: 'No, keep the old table.' }]);
+  });
+
+  it('does not answer a later question with words written under an earlier one, until enter is pressed again', () => {
+    const next = 'Delete the backups too?';
+    const writing = withDraft(opened(), 'yes, go ahead');
+    const moved = reduce(writing, { type: 'runSnapshot', sessionId: 's1', view: { ...EMPTY_RUN, tasks: [{ ...task({ checkpoint: next }), subtasks: [] }] as unknown as RunTask[] } }).state;
+    const held = reduce(moved, key('enter'));
+    expect(held.effects).toEqual([]);
+    expect(held.state.editor.text).toBe('yes, go ahead');
+    expect(plain(held.state)).toContain('Not sent: the task asks this only since you began to write.');
+    expect(reduce(held.state, key('enter')).effects).toEqual([{ type: 'answerTaskCheckpoint', sessionId: 's1', taskId: 't1', question: next, answer: 'reply', reason: 'yes, go ahead' }]);
   });
 
   it('ctrl-g rejects with the composer text as the reason, and empties the composer', () => {

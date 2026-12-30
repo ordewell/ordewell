@@ -34,7 +34,7 @@ import { actionPhrase, type SurfaceControls, type UserAction } from './surfaceCo
 import { actsForUser, asksToApprove, startsUnattended } from './autonomy';
 import { snapshotWrittenWords, undeclaredWritesWords } from './plannerModes';
 import { droppedCommitsNotice, gitSettingNotice, integrationGoneNotice, landedNotice } from './mergeResultNotice';
-import { checkpointNotWaiting } from './checkpointAnswer';
+import { checkpointNotWaiting, REPLY_IS_NO_YES } from './checkpointAnswer';
 import { runsSealed } from './PlanChangeCheck';
 import { parsePlanPath } from '../models/Handoff';
 import { BELOW_WAIT, type BelowStop } from './ChildDirectory';
@@ -1766,7 +1766,9 @@ export class ExecutionCommands {
     const approve = command.answer === 'approve';
     const reason = command.reason?.trim() || undefined;
     const person = actor.kind === 'user' || (actor.kind === 'subplanner' && actor.person === true);
-    const reply = command.reply === true && !approve && person;
+    const reply = command.reply === true;
+    // Never read as the yes, or the no, it would otherwise come with.
+    if (reply && (approve || !person)) return { refusal: person ? REPLY_IS_NO_YES : 'Only a person answers in words of their own: approve it, or reject it with a reason.' };
     if (reply && !reason) return { refusal: 'An answer needs words: type them, or approve or reject it.' };
     if (!approve && !reason && actor.kind !== 'user') return { refusal: 'A rejection needs a reason: the runner is told it, and acts on it. Say what it should do instead.' };
     const raise = command.raiseTokens;

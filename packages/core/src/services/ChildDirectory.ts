@@ -191,8 +191,7 @@ export class ChildDirectory {
           task: { id: taskId, ref, title: task.title },
           plan: { sessionId: seat.sessionId, node: nodeText(node), titles: this.titlesTo(node) },
           reason: `${delegated ? `The child plan of ${ref} asks` : 'Checkpoint'}: ${question} Its subplanner has not answered it.`,
-          // A subplanner's yes takes the words itself.
-          options: [{ id: 'approve', label: 'Approve', ...(delegated ? { note: 'optional' as const } : {}) }, ...(delegated ? [] : [REPLY]), { id: 'reject', label: 'Reject', note: 'required' }],
+          options: [{ id: 'approve', label: 'Approve' }, REPLY, { id: 'reject', label: 'Reject', note: 'required' }],
         }];
       });
     });

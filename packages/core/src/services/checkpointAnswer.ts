@@ -3,6 +3,9 @@ import type { ExecutionCommand } from './ExecutionCommands';
 /** What a person gives a checkpoint: a yes, a no, or their own words, which are neither. */
 export type CheckpointAnswerKind = 'approve' | 'reject' | 'reply';
 
+/** Words marked as neither a yes nor a no, sent as a yes. */
+export const REPLY_IS_NO_YES = 'An answer in words is neither a yes nor a no: send the words alone, or approve it.';
+
 export type CheckpointCommand = Extract<ExecutionCommand, { command: 'answer_checkpoint' }>;
 
 /**

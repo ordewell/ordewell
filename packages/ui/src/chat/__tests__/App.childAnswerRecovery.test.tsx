@@ -26,7 +26,7 @@ const elsewhere = () => post({ type: 'childView', view: { ...asking('Other?', en
 const refused = (error = 'The budget is spent.') => post({ type: 'checkpointResult', answerId: lastAnswerId(), error });
 const approveWith = (words: string) => {
   fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: words } });
-  fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Approve|Send answer/ }));
 };
 const notDelivered = () => screen.getByRole('region', { name: 'Answers not delivered' });
 
@@ -153,7 +153,7 @@ describe('a refused answer in a child plan', () => {
     elsewhere();
     post({ type: 'childView', view: asking('Which rounding?') });
     approveWith('Floor, again.');
-    expect(api.post).toHaveBeenLastCalledWith({ type: 'answerChildCheckpoint', answerId: expect.any(String), childId: 'child', taskId: 'n', question: 'Which rounding?', answer: 'approve', reason: 'Floor, again.' });
+    expect(api.post).toHaveBeenLastCalledWith({ type: 'answerChildCheckpoint', answerId: expect.any(String), childId: 'child', taskId: 'n', question: 'Which rounding?', answer: 'reply', reason: 'Floor, again.' });
   });
 
   it('is let go on request, and shows nothing once it landed', () => {

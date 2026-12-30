@@ -505,6 +505,8 @@ export interface TaskLogState extends TaskLogFollow {
    * notices go, is not on screen.
    */
   notice?: string;
+  /** The task's question changed over words already in the composer: enter says so once instead of sending them. */
+  overtaken?: true;
 }
 
 /**

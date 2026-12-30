@@ -242,6 +242,23 @@ describe('the task log tab (ADR-0018, V1)', () => {
     expect(box.value).toBe('');
   });
 
+  it('does not answer a later question with words written under an earlier one, until they are sent again', () => {
+    render(<TaskLogApp />);
+    const asking = (asks: string) => ({ planStatus: 'awaiting_user', awaitingReason: 'checkpoint', working: true, asks }) as const;
+    init(asking('Rename the table?'));
+    const box = document.querySelector<HTMLTextAreaElement>('.task-log-input')!;
+    fireEvent.change(box, { target: { value: 'yes, go ahead' } });
+    init(asking('Delete the backups?'));
+    api.post.mockClear();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(api.post).not.toHaveBeenCalled();
+    expect(box.value).toBe('yes, go ahead');
+    expect(screen.getByText(/^Not sent: the task asks this only since you began to write/)).toBeInTheDocument();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(api.post.mock.calls).toEqual([[{ type: 'sendTaskMessage', text: 'yes, go ahead', question: 'Delete the backups?' }]]);
+    expect(screen.queryByText(/^Not sent/)).toBeNull();
+  });
+
   it('sends a plain message while a tool request is ahead of the question', () => {
     render(<TaskLogApp />);
     init({ planStatus: 'awaiting_user', awaitingReason: 'checkpoint', awaitingApproval: 1, asks: 'Which author name?' });

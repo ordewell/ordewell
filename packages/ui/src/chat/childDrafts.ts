@@ -87,7 +87,7 @@ export function useChildDrafts(
 
 /** What a person has typed into one question's form, whether or not it was ever sent. */
 export interface AnswerDraft {
-  /** The person's own answer; a delegated task's goes with its approval. */
+  /** The person's own answer; beside a raise it goes with the approval. */
   words: string;
   /** A rejection's reason. */
   reason: string;

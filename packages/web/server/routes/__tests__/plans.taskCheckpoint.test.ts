@@ -49,6 +49,14 @@ describe('answering a task checkpoint over the daemon', () => {
     expect(execute).toHaveBeenCalledWith({ command: 'answer_checkpoint', task: 't1', answer: 'reject', reply: true, reason: 'Maria', question: 'Who?' }, { kind: 'user' });
   });
 
+  it('takes words marked as an answer for no approval', async () => {
+    const execute = vi.fn().mockResolvedValue(said);
+    const res = await post(appFor({ awaitsCheckpoint: () => true, execute }), 'approve', { reason: 'not yet', reply: true });
+
+    expect(res.status).toBe(400);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['no body', undefined],
     ['an empty reason', { reason: '   ' }],

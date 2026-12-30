@@ -312,6 +312,14 @@ describe('answer_checkpoint', () => {
     expect(env.session.awaitsCheckpoint('t1')).toBe(true);
   });
 
+  it('refuses words that come as a yes, and words of their own from anyone but a person', async () => {
+    const env = await atCheckpoint('Drop the table?');
+
+    expect(await env.run({ command: 'answer_checkpoint', task: 't1', answer: 'approve', reply: true, reason: 'not yet' })).toMatchObject({ ok: false });
+    expect(await env.session.execute({ command: 'answer_checkpoint', task: 't1', answer: 'reject', reply: true, reason: 'go' }, { kind: 'supervisor', level: 'act' })).toMatchObject({ ok: false });
+    expect(env.session.awaitsCheckpoint('t1')).toBe(true);
+  });
+
   it('takes the first of two answers given at once, and refuses the other', async () => {
     const env = await atCheckpoint('Which author name?');
 

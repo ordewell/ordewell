@@ -104,7 +104,21 @@ function holdPlanInView(after: TuiState): TuiState {
 export function reduce(state: TuiState, action: Action): Step {
   if (belongsAbove(state, action)) return onParent(state, (parent) => reduce(parent, action), action.type === 'key');
   const routed = routeChild(state, action, heldInPlace(state, action, showHeldGoal(rememberMerge(nextTip(state, namePlanEdited(state, reduceAction(state, action)))))));
-  return oweSubplannerNote(state, forgetTree(state, nameRunnerSession(namePlannerSession(holdStopQuestion(state, routed)))));
+  return holdOvertaken(state, oweSubplannerNote(state, forgetTree(state, nameRunnerSession(namePlannerSession(holdStopQuestion(state, routed))))));
+}
+
+/**
+ * Words written under one question must not answer the next: another surface
+ * can answer it, and the task ask again, while this one types.
+ */
+function holdOvertaken(before: TuiState, result: Step): Step {
+  const { taskView, editor, tasks } = result.state;
+  if (!taskView) return result;
+  const set = (overtaken: true | undefined): Step => ({ ...result, state: { ...result.state, taskView: { ...taskView, overtaken } } });
+  if (!editor.text.trim()) return taskView.overtaken ? set(undefined) : result;
+  if (taskView.overtaken || before.tasks === tasks || before.taskView?.taskId !== taskView.taskId || !before.editor.text.trim()) return result;
+  const asks = (of: TaskView[]) => waitingCheckpoint(findTask(of, taskView.taskId));
+  return asks(before.tasks) === asks(tasks) ? result : set(true);
 }
 
 /**
@@ -1231,6 +1245,10 @@ function submit(state: TuiState): Step {
     if (!state.sessionId) return step(state);
     const taskId = state.taskView.taskId;
     const task = findTask(state.tasks, taskId);
+    if (state.taskView.overtaken) {
+      const notice = waitingCheckpoint(task) ? 'Not sent: the task asks this only since you began to write. Read it, then enter answers it.' : 'Not sent: the task no longer asks what you were answering. enter sends your words as a message.';
+      return step({ ...state, taskView: { ...state.taskView, overtaken: undefined, notice } });
+    }
     const command = parseRunnerCommand(text);
     const offered = taskLogCommands(state.taskView.view);
     if (command && offered.length > 0 && !runnerCommandFor(offered, command.name)) {
@@ -1251,7 +1269,7 @@ function submit(state: TuiState): Step {
       if (waitingApproval(state.taskView)) {
         return step(say(state, 'system', 'A tool request is waiting ahead of the checkpoint: answer it first (ctrl-y to allow, ctrl-g to deny), then enter replies to the checkpoint.'));
       }
-      return answerCheckpoint(cleared, state.sessionId, taskId, task?.type === 'delegated' ? 'approve' : 'reply', text);
+      return answerCheckpoint(cleared, state.sessionId, taskId, 'reply', text);
     }
     // A resumed runner reads a command that opens its first turn as it would any.
     if (continuesTask(task)) return continueTaskStep(cleared, state.sessionId, taskId, text);

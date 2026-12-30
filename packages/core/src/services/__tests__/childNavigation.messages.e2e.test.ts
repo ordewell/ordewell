@@ -306,6 +306,22 @@ describe('a person\'s controls on a child plan\'s tasks', () => {
     parent.destroy();
   });
 
+  it('tells a subplanner a person\'s own words as they are, neither approved nor rejected', async () => {
+    const { parent, planners, release } = await running(['a'], {
+      d: [SUBMIT([childTask('a', 1)]), async (tools) => { await tools.checkpoint!({ question: 'Drop the old table?' }, { signal: new AbortController().signal }); }, REPLY, DONE],
+    });
+    const asked = () => parent.escalations().find((e) => e.kind === 'checkpoint');
+    const child = await childAt(parent, 1);
+    await vi.waitFor(() => expect(child.entry().state).toBe('parked'), WAIT);
+    child.message('ask above');
+    await vi.waitFor(() => expect(asked()).toBeDefined(), WAIT);
+
+    expect(await parent.answerEscalation(asked()!.id, 'reply', 'No, keep it.')).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(planners.d.asked.join('\n')).toContain('The plan above answered your question: No, keep it.'), WAIT);
+    release('a');
+    parent.destroy();
+  });
+
   it('answers a checkpoint at depth two on the plan that holds it, and not through its parent', async () => {
     const { parent, sessions, release } = await running(['a'], {
       d: [SUBMIT([nestedTask('n', 1), nestedCheck('c', 2, 'n')]), DONE],

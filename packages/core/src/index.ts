@@ -257,7 +257,7 @@ export type { TaskEditOptions } from './services/PlanEditor';
 export { cardEditPatch, isCardEdit, type CardEdit } from './services/CardEdit';
 export type { RevertPreviewTask, RevertRefusal, RevertRefusalReason, RevertScope, TaskRevertPreview } from './services/taskRevert';
 export { ExecutionCommands } from './services/ExecutionCommands';
-export { checkpointCommand, checkpointNotWaiting, type CheckpointAnswerKind, type CheckpointCommand } from './services/checkpointAnswer';
+export { checkpointCommand, checkpointNotWaiting, REPLY_IS_NO_YES, type CheckpointAnswerKind, type CheckpointCommand } from './services/checkpointAnswer';
 export { approvalCommand, APPROVAL_NOT_OUTSTANDING, type ApprovalCommand } from './services/approvalAnswer';
 export type { ExecutionCommand, CommandOutcome, CommandPayload, Consent, LoopGuard, ExecutionHost } from './services/ExecutionCommands';
 export { FLOOR_GRANTS, GRANTS, DEPTH_LIMIT, heldMandate, mandateRefusalText, narrow, rootAuthority, rootMandate, type Grant, type Mandate, type MandateExclusions, type MandateLimits, type MandateRefusal, type MandateRequest, type Narrowed, type NodeAuthority, type RootSettings } from './services/Mandate';

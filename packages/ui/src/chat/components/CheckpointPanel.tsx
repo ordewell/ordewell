@@ -24,7 +24,7 @@ interface CheckpointPanelProps {
   /** The escalation's plain-words guide (#505), when the daemon sends one. */
   guide?: EscalationGuide;
   onApprove: (words?: string, raiseTokens?: number) => void;
-  /** The person's own words, which are neither a yes nor a no; a delegated task's go with its approval instead. */
+  /** The person's own words, which are neither a yes nor a no; beside a raise of a delegated task's budget they go with its approval. */
   onReply?: (words: string) => void;
   onReject: (reason: string) => void;
 }
@@ -72,8 +72,9 @@ export default function CheckpointPanel({ taskId, summary, delegated = false, at
   const raiseTokens = raiseOf(raise);
   const adviceId = useId();
   const touch = useTouch();
-  const answers = onReply !== undefined && !delegated && !atLimit;
-  const answer = answers ? words.trim() : '';
+  const answers = onReply !== undefined && !atLimit;
+  // A raise is an approval's to give, and takes the words along.
+  const answer = answers && !(delegated && raise.trim()) ? words.trim() : '';
 
   const fullSummary = summary.trim();
   const preview = truncateCheckpointSummary(summary);
@@ -115,7 +116,7 @@ export default function CheckpointPanel({ taskId, summary, delegated = false, at
 
       {!showRejectInput ? (
         <>
-          {answers && (
+          {answers && !delegated && (
             <textarea className="checkpoint-answer" rows={1} aria-label="Your answer" placeholder="Or type an answer" value={words}
               onChange={(e) => write({ words: e.target.value })}
               onKeyDown={(e) => {

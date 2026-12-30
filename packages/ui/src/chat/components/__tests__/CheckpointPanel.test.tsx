@@ -59,6 +59,15 @@ describe('a delegated task\'s question (ADR-0056 M5, M8)', () => {
     expect(approved).toEqual([['Round half up.', 700_000]]);
   });
 
+  it('takes words alone as an answer, never as a yes', () => {
+    const given: unknown[][] = [];
+    render(<CheckpointPanel {...delegated} summary="Drop the old table?" onApprove={(...args) => given.push(['approve', ...args])} onReply={(...args) => given.push(['reply', ...args])} />);
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'No, keep it.' } });
+    expect(screen.queryByText('Approve & Continue')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send answer' }));
+    expect(given).toEqual([['reply', 'No, keep it.']]);
+  });
+
   it('approves as is with nothing typed', () => {
     const approved: Array<[string | undefined, number | undefined]> = [];
     render(<CheckpointPanel {...delegated} onApprove={(words, raise) => approved.push([words, raise])} />);

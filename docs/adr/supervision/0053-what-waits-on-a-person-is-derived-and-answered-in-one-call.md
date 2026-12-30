@@ -72,7 +72,7 @@ the task ([ADR-0029](0029-the-supervisor.md)).
 |---|---|---|---|
 | `approval` | A pending runner approval of a task in the plan | Allow, Allow for this task where the runner proposed it, Deny | `answer_approval` |
 | `checkpoint` | `awaiting_user`, `checkpoint`, runner there; a delegated task's is its subplanner's question, its reason naming the child that asks (ADR-0056 M8), listed at Act only once the planner has read it and left it, or half its ten minutes are over | Approve, Reply, Reject, Skip; Approve may carry a raise (ADR-0056 M5) | `answer_checkpoint`, `skip_task` |
-| `checkpoint` | One a task of a child plan waits at, at any depth, that its subplanner leaves to a person: see [A wait below the root](#a-wait-below-the-root) | Approve, with words for a subplanner's question, Reply to a runner's, Reject with a reason | That plan's own `answer_checkpoint`, as a person's |
+| `checkpoint` | One a task of a child plan waits at, at any depth, that its subplanner leaves to a person: see [A wait below the root](#a-wait-below-the-root) | Approve, Reply, Reject with a reason | That plan's own `answer_checkpoint`, as a person's |
 | `checkpoint` | The same as the first, no runner left to hear it | Retry, Skip, Mark complete | `retry_task`, `skip_task`, `mark_complete` |
 | `checkpoint` | `awaiting_user`, `question-lost`: a restart took a delegated task's parked question (ADR-0055 D17), which its reason quotes | Retry, Continue, Skip, Mark complete | `retry_task`, `skip_task`, `mark_complete` |
 | `input` | `awaiting_user`, `input` or no saved reason, runner there | Reply, Skip, Mark complete | `message_task`, `skip_task`, `mark_complete` |
@@ -136,10 +136,11 @@ choice, a question back. Words are a **reply**, neither a yes nor a no, so what 
 person types is never taken for leave to do something they did not agree to: the
 runner reads them as the whole answer, which approves nothing they do not say. The
 card has one line to type in, and with words in it the button sends them instead of
-the yes; with none, Approve is one click. A subplanner's words go with its approval,
-which may carry a raise. The task's own box in its log shows the question and answers
+the yes; with none, Approve is one click. A subplanner's question is answered the same
+way; only words written beside a raise go with the approval that gives it. The task's own box in its log shows the question and answers
 it the same way, as `enter` does in the terminal; behind a tool request it does not,
-since the question is not what it shows. Every surface sends one command,
+since the question is not what it shows. Where the question changed over words already
+in that box, the first send only says so, and sends nothing. Every surface sends one command,
 `answer_checkpoint` with `reply`, and the question the person read, so an answer that
 comes second, or to a question that has gone, is refused and its words are given back.
 It travels as a rejection marked `reply`: a daemon from before it reads a no with those
