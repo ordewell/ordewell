@@ -156,8 +156,19 @@ own presentation; it never re-derives the conversation from raw messages.
   from the run (a task started, the run finished) is no frame of the record,
   as it is no entry of the transcript: a joining surface lacks it.
 - **Expansion is surface state, collapsed by default (X1).** A command row
-  reads `Name(keyArg)` with a short preview, and a subagent is one line and its
-  digest. The TUI keeps one detail toggle, ctrl+o, that shows every block's
+  reads `Name(keyArg)` with a short preview, no line of which wraps, and a
+  subagent is at most three rows at any width, since its answer may be
+  thousands of words: one with the first line of its brief, its model and its
+  state, and at most two with how its answer begins, as plain text without
+  Markdown marks, or why it failed. While it runs, one row says what it is
+  doing now. Core words them once (`subagentCard`), and each surface cuts them
+  to its rows: the webviews show two of the answer and the phone one, as a
+  second says little at that width and pushes the next agent off the screen,
+  but both of a failure's; the TUI puts it after the state on the one row, and
+  takes a second only for a running one's work or a failure's reason that does
+  not fit. The whole closed card is the switch and its name says what opening
+  adds; open, it holds the full brief, the steps, and the answer drawn as
+  Markdown. The TUI keeps one detail toggle, ctrl+o, that shows every block's
   arguments, full output, subagent children and digests at once. VS Code folds
   each run of activity between two messages — thinking, calls, subagents,
   setup notices, a runner's compaction notices, answered approvals — into one line that

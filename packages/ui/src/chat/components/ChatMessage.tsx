@@ -6,7 +6,7 @@ import ReportBody from './ReportBody';
 import SentWith, { RemoveAttachments } from './SentWith';
 import type {
   CommandBlock, CompactionBlock, RunnerLoadedBlock,
-  ApprovalBlock, ApprovalDecision, DisplayBlock, MessageBlock, MessageSectionGroup, PlanBlock, SkillLoadBlock, SubagentBlock, SubagentStatus,
+  ApprovalBlock, ApprovalDecision, DisplayBlock, MessageBlock, MessageSectionGroup, PlanBlock, SkillLoadBlock, SubagentBlock,
   ThinkingDisplayBlock, ToolBlock, ToolStatus, DiffRow, DiffStat,
 } from '@ordewell/core';
 import { activitySummary, conversationItems } from '../activity';
@@ -14,7 +14,7 @@ import { OvertakenContext } from '../overtaken';
 import { SpeakerLabelsContext } from '../speakerLabels';
 import { useTouch } from '../touch';
 import { withoutPlanJson } from '../planJson';
-import { ATTACHED_FILES_HEADING, approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, loadedSkillTokens, markdownHtml, outputLines, outputPreview, planMarkerParts, wakeUpItems } from '@ordewell/core/plan-utils';
+import { ATTACHED_FILES_HEADING, approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, loadedSkillTokens, markdownHtml, outputLines, outputPreview, planMarkerParts, subagentCard, wakeUpItems } from '@ordewell/core/plan-utils';
 
 /*
  * The planner conversation (#51 display blocks) as the webview draws it, and
@@ -411,43 +411,53 @@ function CompactionRow({ block, expanded, onToggle }: RowProps<CompactionBlock>)
   );
 }
 
-const SUBAGENT_STATUS: Record<SubagentStatus, string> = {
-  running: 'running…',
-  done: 'done',
-  failed: 'failed',
-  stopped: 'stopped',
-};
-
 const NOTHING_OPEN: ReadonlySet<string> = new Set();
 
 /**
- * A subagent: its header and digest, and once opened its steps as their own
- * previews — opening the agent opens none of them (ADR-0017, X1).
+ * A subagent. Closed it is a few rows, all of them its switch: what it is
+ * about, its model and state, and how what it said begins, as core words it
+ * for every surface. Open, all of it is there: the whole brief, its steps as
+ * their own previews (opening the agent opens none of them), and its answer
+ * drawn as the Markdown it is (ADR-0017, X1).
  */
 export function SubagentCard({ block, expanded, onToggle, open = NOTHING_OPEN, onToggleRow }: RowProps<SubagentBlock> & {
   open?: ReadonlySet<string>;
   onToggleRow?: (id: string) => void;
 }) {
   const id = useId();
+  const card = useMemo(() => subagentCard(block), [block]);
   return (
     <div className={`subagent-card${expanded ? ' expanded' : ''}`} data-status={block.status}>
       <Head className="subagent-card-header" expanded={expanded} controls={id} onToggle={onToggle}>
-        <span className="subagent-card-title">Agent</span>
-        <span className="subagent-card-brief">{block.brief}</span>
-        {block.model && <span className="subagent-card-model">{block.model}</span>}
-        <span className="subagent-card-status">{SUBAGENT_STATUS[block.status]}</span>
+        <span className="subagent-card-rows">
+          <span className="subagent-card-line">
+            <span className="subagent-card-title">Agent</span>
+            {' '}<span className={expanded ? 'visually-hidden' : 'subagent-card-brief'}>{card.brief}</span>
+            {block.model && <>{' '}<span className="subagent-card-model">{block.model}</span></>}
+            {' '}<span className="subagent-card-status">{card.status}</span>
+          </span>
+          {!expanded && card.preview && <>{' '}<span className="subagent-card-preview">{card.preview}</span></>}
+          {!expanded && onToggle && <span className="visually-hidden">. {card.more}</span>}
+        </span>
       </Head>
       <div id={id}>
-        {expanded && block.children.length > 0 && (
-          <div className="subagent-card-steps">
-            {block.children.map((child) => (
-              <MemoBlock key={child.id} block={child} expanded={open.has(child.id)} onToggle={onToggleRow} onShowPlan={noop}
-                onResolveApproval={noop} onAnswerApproval={noop} />
-            ))}
-          </div>
+        {expanded && (
+          <>
+            {block.brief.trim() && <div className="subagent-card-full-brief">{block.brief.trim()}</div>}
+            {block.children.length > 0 && (
+              <div className="subagent-card-steps">
+                {block.children.map((child) => (
+                  <MemoBlock key={child.id} block={child} expanded={open.has(child.id)} onToggle={onToggleRow} onShowPlan={noop}
+                    onResolveApproval={noop} onAnswerApproval={noop} />
+                ))}
+              </div>
+            )}
+            {block.digest.trim()
+              ? <div className="subagent-card-digest chat-msg-planner"><MarkdownContent className="chat-msg-content" html={renderMarkdown(block.digest.trim())} /></div>
+              : block.status === 'failed' && <div className="subagent-card-digest">{card.preview}</div>}
+          </>
         )}
       </div>
-      {block.digest && <div className="subagent-card-digest">{block.digest}</div>}
     </div>
   );
 }

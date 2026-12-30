@@ -358,6 +358,12 @@ button:not(:disabled):active, .phone-file:active { opacity: .6; }
 /* What an agent did stands inside the sides too, as the words around it do. */
 .phone :is(.activity-group, .activity-think, .cmd-row, .subagent-card) { margin-inline: var(--phone-side); }
 .phone :is(.activity-group-body, .subagent-card-steps) > :is(.activity-think, .cmd-row, .subagent-card, .approval-card) { margin-inline: 0; }
+/* The line over a closed agent says it is one: the width goes to what it is about. Its name keeps the word. */
+.phone .subagent-card:not(.expanded) .subagent-card-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.phone .subagent-card-model { max-width: 24%; }
+/* A closed agent is a target as tall as a finger. One row of its answer says as much as two here; why it failed keeps both. */
+.phone .subagent-card-header.disclosure { min-height: calc(44px / var(--phone-scale)); }
+.phone .subagent-card:not([data-status='failed']) .subagent-card-preview { -webkit-line-clamp: 1; }
 .phone .pending-messages, .phone .task-log-checkpoint { padding-inline: var(--phone-side); }
 .phone .activity-group-toggle { position: relative; }
 .phone .activity-group-toggle::after { content: ''; position: absolute; inset: -6px 0; }

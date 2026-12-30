@@ -361,19 +361,57 @@ describe('CommandRow for a file edit', () => {
 });
 
 describe('SubagentCard', () => {
-  it('shows its brief, status and digest when collapsed, but not its steps', () => {
-    const { container } = render(<SubagentCard block={subagent()} expanded={false} />);
-    expect(container.querySelector('.subagent-card-brief')!.textContent).toBe('explore the auth module');
-    expect(container.querySelector('.subagent-card-status')!.textContent).toBe('done');
-    expect(container.querySelector('.subagent-card-digest')!.textContent).toBe('Auth uses JWT.');
-    expect(container.querySelector('.subagent-card-steps')).toBeNull();
+  const long = subagent({
+    brief: 'Find what reads the token\n\nLook in src/auth only.', model: 'opus',
+    digest: `## Findings\n\n- **Login** sets it\n\n| File | Line |\n| --- | --- |\n| a.ts | 12 |\n\n${'word '.repeat(1_500)}END`,
   });
 
-  it('says a subagent is still running', () => {
-    const { container } = render(<SubagentCard block={subagent({ status: 'running', digest: '' })} expanded={false} />);
+  it('closed, holds what it is about, its model and state, and only the beginning of its answer, as plain text', () => {
+    const { container } = render(<SubagentCard block={long} expanded={false} onToggle={() => {}} />);
+    expect(container.querySelector('.subagent-card-brief')!.textContent).toBe('Find what reads the token');
+    expect(container.querySelector('.subagent-card-model')!.textContent).toBe('opus');
+    expect(container.querySelector('.subagent-card-status')!.textContent).toBe('done');
+    expect(container.querySelector('.subagent-card-preview')!.textContent).toMatch(/^Findings · Login sets it · File · Line · a\.ts · 12 · word .*…$/);
+    expect(container.textContent).not.toMatch(/END|\*\*|##|Look in/);
+    expect(container.querySelector('.subagent-card-steps, .subagent-card-digest')).toBeNull();
+  });
+
+  it('closed, is one switch all over, whose name says there is more', () => {
+    const onToggle = vi.fn();
+    const { container, getByRole } = render(<SubagentCard block={long} expanded={false} onToggle={onToggle} />);
+    const head = getByRole('button', { name: /^Agent Find what reads the token opus done Findings .*Open for the full brief, its steps and its answer$/ });
+    expect(container.querySelector('.subagent-card')!.textContent).toBe(head.textContent);
+    fireEvent.click(container.querySelector('.subagent-card-preview')!);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  it('open, has the full brief and the whole answer drawn as Markdown, and is still named for what it is about', () => {
+    const { container, getByRole } = render(<SubagentCard block={long} expanded onToggle={() => {}} />);
+    getByRole('button', { name: 'Agent Find what reads the token opus done', expanded: true });
+    expect(container.querySelector('.subagent-card-full-brief')!.textContent).toBe('Find what reads the token\n\nLook in src/auth only.');
+    const answer = container.querySelector('.subagent-card-digest')!;
+    expect(answer.querySelector('h2')!.textContent).toBe('Findings');
+    expect(answer.querySelectorAll('td')).toHaveLength(2);
+    expect(answer.textContent).toContain('END');
+    expect(container.querySelector('.subagent-card-preview')).toBeNull();
+  });
+
+  it('says what a running subagent is doing now, and nothing before it has begun', () => {
+    const running = subagent({ status: 'running', digest: '', children: [] });
+    const { container, rerender } = render(<SubagentCard block={running} expanded={false} />);
     expect(container.querySelector('.subagent-card')!.getAttribute('data-status')).toBe('running');
-    expect(container.querySelector('.subagent-card-status')!.textContent).toBe('running…');
-    expect(container.querySelector('.subagent-card-digest')).toBeNull();
+    expect(container.querySelector('.subagent-card-status')!.textContent).toBe('running');
+    expect(container.querySelector('.subagent-card-preview')).toBeNull();
+    rerender(<SubagentCard block={{ ...running, children: [tool({ status: 'pending', outcome: undefined })] }} expanded={false} />);
+    expect(container.querySelector('.subagent-card-status')!.textContent).toBe('running · 1 step');
+    expect(container.querySelector('.subagent-card-preview')!.textContent).toBe('Running Bash(ls -la)…');
+  });
+
+  it('says why one failed, closed and open', () => {
+    const { container, rerender } = render(<SubagentCard block={subagent({ status: 'failed', digest: '' })} expanded={false} />);
+    expect(container.querySelector('.subagent-card-preview')!.textContent).toBe('It gave no reason.');
+    rerender(<SubagentCard block={subagent({ status: 'failed', digest: '' })} expanded />);
+    expect(container.querySelector('.subagent-card-digest')!.textContent).toBe('It gave no reason.');
   });
 
   it('shows its nested steps as their own collapsed previews when expanded, not opened with it', () => {
@@ -423,7 +461,7 @@ describe('ConversationBlocks', () => {
     expect(group(container).getAttribute('aria-expanded')).toBe('true');
     expect(container.querySelector('.activity-think-line')!.textContent).toBe('First I read the config.');
     expect(container.querySelector('.cmd-row-preview')!.textContent).toBe('one\ntwo\nthree');
-    expect(container.querySelector('.subagent-card-digest')!.textContent).toBe('Auth uses JWT.');
+    expect(container.querySelector('.subagent-card-preview')!.textContent).toBe('Auth uses JWT.');
     expect(container.querySelectorAll('.activity-think-pre, .cmd-row-output, .cmd-row-args, .subagent-card-steps')).toHaveLength(0);
     const rows = container.querySelectorAll('.activity-group-body button[aria-expanded="false"]');
     expect(rows).toHaveLength(3);

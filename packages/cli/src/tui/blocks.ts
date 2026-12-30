@@ -1,12 +1,12 @@
 import {
-  changeText, subtreeView, accountLimitsText, contextMeterText, type AccountLimitSnapshot, approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, handoffFindingsText, handoffReferenceText, loadedSkillTokens, outputPreview, planMarkerParts, plannerCostText, savedPatchViews, severityLabel, taskDiffAbsence, wakeUpItems, worstSeverity, REPORT_PREVIEW_LINES,
+  changeText, subtreeView, accountLimitsText, contextMeterText, type AccountLimitSnapshot, approvalKindText, approvalStatusText, compactionText, diffRows, diffSummary, handoffFindingsText, handoffReferenceText, loadedSkillTokens, outputPreview, planMarkerParts, plannerCostText, savedPatchViews, severityLabel, subagentCard, taskDiffAbsence, wakeUpItems, worstSeverity, REPORT_PREVIEW_LINES,
   type DiffRow, type DiffStat,
   type ApprovalBlock, type DisplayBlock, type MessageBlock, type MessageRole, type MessageSectionGroup, type PlanBlock,
   type CommandBlock, type CommandStatus, type CompactionBlock, type RunnerLoadedBlock,
   type FindingSeverity, type HandoffBlock, type HandoffFinding, type SubtreeItemView, type SubtreeReport,
   type SkillLoadBlock, type SubagentBlock, type SubagentStatus, type ThinkingDisplayBlock, type ToolBlock,
 } from '@ordewell/core';
-import { graphemes, hyperlink, linkifyText, pad, sanitize, style, truncate, urlRanges, visibleQuestion, visibleRequest, width, wrap, wrapLines } from './ansi';
+import { graphemes, hyperlink, linkifyText, pad, sanitize, stripAnsi, style, truncate, urlRanges, visibleQuestion, visibleRequest, width, wrap, wrapLines } from './ansi';
 import { renderMarkdown } from './markdown';
 
 /*
@@ -516,33 +516,48 @@ const SUBAGENT_PAINT: Record<SubagentStatus, Paint> = {
 
 const CHILD_INDENT = '    ';
 
-/**
- * `◆ Agent: brief  status · digest` on one row. The brief gives way before the
- * status, and the digest takes only what is left: how it ended is the part a
- * glance at the row is for.
- */
-function subagentHeader(block: SubagentBlock, cols: number): string {
-  const brief = firstLine(block.brief);
-  const steps = block.children.filter((c) => c.type === 'tool').length;
-  const status = block.status === 'running' && steps > 0 ? `running · ${countOf(steps, 'step')}` : block.status;
+/** `◆ Agent: brief  model · status` on one row: how it stands is the part a glance is for, so the brief gives way before it, and on a narrow pane the model before the brief. */
+function subagentHeader(block: SubagentBlock, brief: string, status: string, cols: number): string {
   const head = brief ? ' Agent: ' : ' Agent';
-  const briefRoom = cols - width(`◆${head}  ${status}`);
+  const roomBeside = (model: string) => cols - width(`◆${head}  ${model}${status}`);
+  const named = block.model ? `${sanitize(block.model).trim()} · ` : '';
+  const model = roomBeside(named) >= Math.min(width(brief), 20) ? named : '';
+  const briefRoom = roomBeside(model);
   if (briefRoom < 4) return truncate(`◆${head}${brief}  ${status}`, cols);
-  const named = `${style.brand('◆')}${head}${truncate(brief, briefRoom)}  ${SUBAGENT_PAINT[block.status](status)}`;
-  const digest = firstLine(block.digest);
-  const digestRoom = cols - width(named) - width(' · ');
-  return digest && digestRoom >= 4 ? `${named}${style.grey(` · ${truncate(digest, digestRoom)}`)}` : named;
+  return `${style.brand('◆')}${head}${truncate(brief, briefRoom)}  ${style.grey(model)}${SUBAGENT_PAINT[block.status](status)}`;
 }
 
-/** In full detail its calls sit indented beneath it, and what it handed back hangs off `⎿` as a command's output does. */
+/**
+ * Closed, a subagent is one row in core's words, with what it said after its
+ * status where there is room. It takes a second row only for what a reader
+ * must not miss, when the first cannot hold it: what a running one is doing,
+ * and why a failed one failed. In full detail its whole brief is there, its
+ * calls sit indented beneath it, and its answer, drawn as the Markdown it is,
+ * hangs off `⎿` as a command's output does.
+ */
 function subagentLines(block: SubagentBlock, cols: number, detailAll: boolean): string[] {
-  const header = subagentHeader(block, cols);
-  if (!detailAll) return [header];
+  const card = subagentCard(block);
+  const [brief, preview] = [card.brief, card.preview].map((text) => sanitize(text).trim());
+  const header = subagentHeader(block, brief, card.status, cols);
+  const beneath = Math.max(1, cols - OUTPUT_INDENT.length);
+  if (!detailAll) {
+    const room = cols - width(header) - width(' · ');
+    if (preview && width(preview) > room && (block.status === 'running' || block.status === 'failed')) {
+      return [header, ...underHeader([style.grey(truncate(preview, beneath))])];
+    }
+    return [preview && room >= 4 ? `${header}${style.grey(` · ${truncate(preview, room)}`)}` : header];
+  }
   const childCols = Math.max(1, cols - CHILD_INDENT.length);
   const children = block.children.flatMap((child) => blockLines(child, childCols, true).map((line) => CHILD_INDENT + line));
-  const digest = sanitize(block.digest).trim();
-  const handedBack = digest ? underHeader(wrap(digest, Math.max(1, cols - OUTPUT_INDENT.length)).map(style.grey)) : [];
-  return [header, ...children, ...handedBack];
+  const whole = sanitize(block.brief).trim();
+  const cut = whole !== '' && !stripAnsi(header).startsWith(`◆ Agent: ${whole}  `);
+  const digest = shownText(sanitize(block.digest).trim() || (block.status === 'failed' ? preview : ''));
+  return [
+    header,
+    ...(cut ? wrap(whole, childCols).map((line) => CHILD_INDENT + line) : []),
+    ...children,
+    ...(digest.text ? underHeader([...renderMarkdown(digest.text, beneath), ...(digest.hiddenChars > 0 ? [textCutNote(digest.hiddenChars)] : [])]) : []),
+  ];
 }
 
 // ── One-line markers ─────────────────────────────────────────────────────────
@@ -897,12 +912,13 @@ function blockChunk(blocks: readonly DisplayBlock[], i: number, cols: number, de
   if (block.type === 'usage') return [];
   const lines = drawn(block, cols, detailAll);
   const keys = block === answering ? [approvalKeysLine(block, cols)] : [];
-  // A skill load sits right under the message that loaded it.
-  const gap = blocks[i + 1]?.type !== 'skill_load' ? [''] : [];
+  // A skill load sits right under the message that loaded it, and closed agents in a row are a list.
+  const next = blocks[i + 1]?.type;
+  const gap = next === 'skill_load' || (next === 'subagent' && block.type === 'subagent' && !detailAll) ? [] : [''];
   return keys.length === 0 && gap.length === 0 ? lines : [...lines, ...keys, ...gap];
 }
 
-/** The conversation as chat-pane lines, a blank line after each block; `answering` is the request the task view's keys answer, which carries them under it. The token line is not among them. */
+/** The conversation as chat-pane lines, a blank line after each block but one the next belongs right under; `answering` is the request the task view's keys answer, which carries them under it. The token line is not among them. */
 export function conversationLines(blocks: readonly DisplayBlock[], cols: number, detailAll: boolean, answering?: ApprovalBlock): string[] {
   return conversationTail(blocks, blocks.length, cols, detailAll, Infinity, answering).lines;
 }

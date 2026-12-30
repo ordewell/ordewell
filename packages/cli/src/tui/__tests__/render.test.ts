@@ -1612,13 +1612,59 @@ describe('subagents', () => {
     type: 'subagent_finished', subagentId: 'sa1', outcome: 'done', digest: 'Found 3 handlers in src/auth.ts\nDetails follow.',
   };
 
-  it('is one line with its brief, and its step count while it runs', () => {
-    expect(blockRows(heard(80, started, grep, grepped, read), '◆')).toEqual(['◆ Agent: Find the auth handlers  running · 2 steps']);
+  it('is one line with its brief, its step count while it runs and what it is doing now', () => {
+    expect(blockRows(heard(100, started, grep, grepped, read), '◆')).toEqual(['◆ Agent: Find the auth handlers  running · 2 steps · Running Read(src/auth.ts)…']);
   });
 
-  it('ends with its status and the first line of what it handed back', () => {
+  it('says what it is doing on a second line when the first has no room for it', () => {
+    expect(blockRows(heard(60, started, grep, grepped, read), '◆')).toEqual([
+      '◆ Agent: Find the auth handlers  running · 2 steps',
+      '  ⎿  Running Read(src/auth.ts)…',
+    ]);
+  });
+
+  it('ends with its status and the beginning of what it handed back', () => {
     expect(blockRows(heard(80, started, grep, grepped, finished), '◆')).toEqual([
-      '◆ Agent: Find the auth handlers  done · Found 3 handlers in src/auth.ts',
+      '◆ Agent: Find the auth handlers  done · Found 3 handlers in src/auth.ts Details…',
+    ]);
+  });
+
+  it('stays one line for a long brief and a long Markdown answer, which it begins without its marks', () => {
+    const long: SessionMessage = { type: 'subagent_finished', subagentId: 'sa1', outcome: 'done', digest: `## Findings\n\n- **One** in \`a.ts\`\n\n${'word '.repeat(1_500)}` };
+    expect(blockRows(heard(80, started, long), '◆')).toEqual(['◆ Agent: Find the auth handlers  done · Findings · One in a.ts · word word word…']);
+    const wordy: SessionMessage = { ...started, brief: 'Find every place that reads the token and say which can run at once with a logout\nLook in src/.', model: 'haiku' } as SessionMessage;
+    expect(blockRows(heard(80, wordy, long), '◆')).toEqual(['◆ Agent: Find every place that reads the token and say which can …  haiku · done']);
+  });
+
+  it('draws the whole answer as Markdown in full detail', () => {
+    const marked: SessionMessage = { type: 'subagent_finished', subagentId: 'sa1', outcome: 'done', digest: '**Two** handlers in `a.ts`' };
+    expect(blockRows(detailed(heard(80, started, marked)), '◆').at(-1)).toBe('  ⎿  Two handlers in a.ts');
+  });
+
+  it('lets no escape code of an agent through, closed or in full detail', () => {
+    const steered: SessionMessage = { type: 'subagent_finished', subagentId: 'sa1', outcome: 'failed', digest: 'Gone \x1b]0;owned\x07\x1b[2J away' };
+    const state = heard(80, started, steered);
+    for (const shown of [state, detailed(state)]) {
+      const out = render(shown).join('');
+      expect(out).not.toContain('\x1b]0;');
+      expect(out).not.toContain('\x1b[2J');
+    }
+  });
+
+  it('stands several in a row close together while closed, and apart in full detail', () => {
+    const second: SessionMessage = { type: 'subagent_started', subagentId: 'sa2', brief: 'Read the docs' };
+    expect(blockRows(heard(80, started, finished, second), '◆')).toEqual([
+      '◆ Agent: Find the auth handlers  done · Found 3 handlers in src/auth.ts Details…',
+      '◆ Agent: Read the docs  running',
+    ]);
+    expect(blockRows(detailed(heard(80, started, second)), '◆').join('\n')).not.toContain('Read the docs');
+  });
+
+  it('says why one failed on a second line when the first has no room, and is never more', () => {
+    const failed: SessionMessage = { type: 'subagent_finished', subagentId: 'sa1', outcome: 'failed', digest: `The model was overloaded and ${'did not answer '.repeat(40)}` };
+    expect(blockRows(heard(60, started, failed), '◆')).toEqual([
+      '◆ Agent: Find the auth handlers  failed',
+      '  ⎿  The model was overloaded and did not answer did not an…',
     ]);
   });
 
@@ -1626,9 +1672,11 @@ describe('subagents', () => {
     expect(blockRows(heard(40, started, grep, grepped, finished), '◆')).toEqual(['◆ Agent: Find the auth handlers  done']);
   });
 
-  it('shows its children indented beneath it, and all it handed back, in full detail', () => {
+  it('shows its whole brief, its children indented beneath it, and all it handed back, in full detail', () => {
     expect(blockRows(detailed(heard(80, started, grep, grepped, finished)), '◆')).toEqual([
-      '◆ Agent: Find the auth handlers  done · Found 3 handlers in src/auth.ts',
+      '◆ Agent: Find the auth handlers  done',
+      '    Find the auth handlers',
+      '    Look in src/ only.',
       '    ● Grep(auth)',
       '         pattern: auth',
       '      ⎿  src/auth.ts:3',

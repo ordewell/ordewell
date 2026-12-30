@@ -1204,6 +1204,13 @@ section:has(> .child-undelivered) > h3 {
   border-left: 2px solid var(--border-muted);
 }
 
+/* Three lines are three rows: a line of JSON alone would wrap over a hundred. Open, it is all there. */
+.cmd-row-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
 .cmd-row-args {
   color: var(--text-muted);
 }
@@ -1237,7 +1244,22 @@ section:has(> .child-undelivered) > h3 {
   border-left-color: var(--text-muted);
 }
 
+/* The head and its rows: closed, they are the whole card, so all of it opens it. */
 .subagent-card-header {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Positioned, so what only a screen reader reads in it cannot lengthen the page. */
+.subagent-card-rows {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.subagent-card-line {
   display: flex;
   align-items: baseline;
   gap: 6px;
@@ -1248,6 +1270,10 @@ section:has(> .child-undelivered) > h3 {
   flex-shrink: 0;
   font-weight: 600;
   color: var(--text-primary);
+}
+
+.expanded > .subagent-card-header .subagent-card-title {
+  flex: 1;
 }
 
 .subagent-card-brief {
@@ -1266,6 +1292,36 @@ section:has(> .child-undelivered) > h3 {
   color: var(--text-muted);
 }
 
+/* A model's full id must leave the brief room on a narrow pane. */
+.subagent-card-model {
+  max-width: 32%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* With the line above it, a closed card is three rows at any width. */
+.subagent-card-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* What it is doing changes by the second: one row, so the card keeps its height. */
+.subagent-card[data-status='running'] .subagent-card-preview {
+  -webkit-line-clamp: 1;
+}
+
+.subagent-card-full-brief {
+  margin-top: 4px;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .subagent-card-steps {
   margin: 4px 0;
 }
@@ -1279,10 +1335,11 @@ section:has(> .child-undelivered) > h3 {
 }
 
 .subagent-card-digest {
-  margin-top: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
   color: var(--text-secondary);
-  white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 /* ---- Activity disclosures (ADR-0017, X1) ----
@@ -1418,8 +1475,20 @@ body.vscode-high-contrast-light .activity-group[data-state='failed'] .activity-g
   width: calc(100% + 8px);
 }
 
+/* Over the card's own padding, to its edges. */
 .subagent-card-header.disclosure {
-  width: calc(100% + 8px);
+  width: calc(100% + 20px);
+  margin: -5px -10px;
+  padding: 4px 9px;
+}
+
+.subagent-card-header.disclosure > .disclosure-chevron {
+  align-self: flex-start;
+  margin-top: 0.3em;
+}
+
+.subagent-card.expanded > .subagent-card-header.disclosure {
+  margin-bottom: 0;
 }
 
 .runner-loaded-head.disclosure {
@@ -8270,6 +8339,14 @@ body.vscode-high-contrast-light .pending-message {
   min-width: 0;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* A closed edit shows a few lines, so none of them may be a screen on its own. */
+.cmd-row:not(.expanded) .diff-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
 }
 
 .diff-line[data-kind='added'] {
