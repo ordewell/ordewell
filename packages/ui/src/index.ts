@@ -36,7 +36,7 @@ export { OpenLinkContext } from './chat/openLink';
 export { MermaidContext, type MermaidRenderer } from './chat/mermaid';
 export { default as MermaidDiagram, type MermaidDiagramProps } from './chat/components/MermaidDiagram';
 // A code block's copy and wrap tools, for a host's own rendered Markdown too.
-export { addCodeTools, copyCodeBlock } from './chat/codeTools';
+export { addCodeTools, copyCodeBlock, watchCodeWidths } from './chat/codeTools';
 // A saved patch's open: a host that offers none draws no Open patch button.
 export { OpenPatchContext, type OpenPatch } from './chat/openPatch';
 export { MergeHeldContext, MergeRunningContext, type MergeHeld } from './chat/mergeHeld';

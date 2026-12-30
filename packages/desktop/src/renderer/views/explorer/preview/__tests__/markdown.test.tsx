@@ -127,6 +127,33 @@ describe('tables, task lists and code', () => {
     }
   });
 
+  it('leaves no no-break space in a coloured block, so a wrapped line breaks between words', async () => {
+    colorize.mockResolvedValueOnce('<span>const&#160;a\u00a0=</span>');
+    draw('```ts\nconst a =\n```\n');
+
+    await waitFor(() => expect(doc().querySelector('[data-colorized]') ?? doc().querySelector('.md-colorized')).not.toBeNull());
+
+    expect(doc().querySelector('.md-colorized')!.textContent).toBe('const a =');
+  });
+
+  it('watches the drawn blocks\' widths, and follows no link a copy button sits in', () => {
+    const observed: Element[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      observe(target: Element): void { observed.push(target); }
+      disconnect(): void {}
+    });
+    Object.defineProperty(document, 'execCommand', { value: () => true, configurable: true });
+    try {
+      draw('<a href="https://example.com/">\n<pre><code>x</code></pre>\n</a>\n');
+      expect(observed).toContain(doc().querySelector('.code-block > pre'));
+
+      expect(fireEvent.click(doc().querySelector('.code-copy')!)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(document, 'execCommand');
+    }
+  });
+
   it('says an empty file is empty, not an error', () => {
     const { props } = draw('\n  \n');
     expect(doc().textContent).toBe('This file is empty.');

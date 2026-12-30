@@ -117,6 +117,39 @@ describe('MarkdownContent', () => {
     }
   });
 
+  it('keeps the copied mark while the reply streams on', () => {
+    Object.defineProperty(document, 'execCommand', { value: () => true, configurable: true });
+    try {
+      const { container, rerender } = render(<MarkdownContent html={renderMarkdown('```\nnpm ci\n```')} streaming />);
+      fireEvent.click(container.querySelector('.code-copy')!);
+
+      rerender(<MarkdownContent html={renderMarkdown('```\nnpm ci\n```\n\nThen push.')} streaming />);
+
+      expect(container.querySelector('.code-copy')?.hasAttribute('data-copied')).toBe(true);
+      expect(container.querySelector('.code-tool-status')?.textContent).toBe('Copied');
+    } finally {
+      Reflect.deleteProperty(document, 'execCommand');
+    }
+  });
+
+  it('measures the code blocks again each time the reply is redrawn', () => {
+    const observed: Element[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      observe(target: Element): void { observed.push(target); }
+      disconnect(): void {}
+    });
+    try {
+      const { rerender } = render(<MarkdownContent html={renderMarkdown('```\nnpm ci\n```')} streaming />);
+      expect(observed).toHaveLength(1);
+
+      rerender(<MarkdownContent html={renderMarkdown('```\nnpm ci && npm test\n```')} streaming />);
+
+      expect(observed).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   describe('Mermaid integration', () => {
     const SAMPLE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 30"><text x="5" y="20">Diagram</text></svg>';
 

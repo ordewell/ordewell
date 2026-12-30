@@ -2,7 +2,7 @@ import React, { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { OpenLinkContext } from '../openLink';
 import { MermaidContext } from '../mermaid';
-import { addCodeTools, copyCodeBlock } from '../codeTools';
+import { addCodeTools, copyCodeBlock, isCodeTools, watchCodeWidths } from '../codeTools';
 import MermaidDiagram from './MermaidDiagram';
 
 /*
@@ -53,7 +53,7 @@ function sameKind(a: Node, b: Node): boolean {
   const ea = a as Element;
   const eb = b as Element;
   if (ea.localName !== eb.localName) return false;
-  return ea.hasAttribute(SLOT_ATTR) === eb.hasAttribute(SLOT_ATTR);
+  return ea.hasAttribute(SLOT_ATTR) === eb.hasAttribute(SLOT_ATTR) && isCodeTools(ea) === isCodeTools(eb);
 }
 
 function patchAttributes(live: Element, next: Element): void {
@@ -76,6 +76,8 @@ function patchChildren(live: Node, next: Node): void {
     } else if (!sameKind(existing, node)) {
       live.replaceChild(node, existing);
     } else if (existing.nodeType === Node.ELEMENT_NODE) {
+      // What a code block's tools show, a copy just made or a ticked wrap box, is the live tree's.
+      if (isCodeTools(existing as Element)) return;
       patchAttributes(existing as Element, node as Element);
       // React owns the portal children inside a Mermaid slot; never wipe them while patching surrounding prose.
       if (!isMermaidSlot(existing)) {
@@ -164,10 +166,11 @@ export default function MarkdownContent({
     const extracted = mermaidRenderer ? extractMermaidSlots(next.content, streaming) : [];
     addCodeTools(next.content);
     patchChildren(host, next.content);
+    const unwatch = watchCodeWidths(host);
 
     if (extracted.length === 0) {
       setSlots((prev) => (prev.length === 0 ? prev : []));
-      return;
+      return unwatch;
     }
 
     const liveSlots = host.querySelectorAll<HTMLElement>(`[${SLOT_ATTR}]`);
@@ -183,6 +186,7 @@ export default function MarkdownContent({
       });
     }
     setSlots((prev) => (sameSlots(prev, nextSlots) ? prev : nextSlots));
+    return unwatch;
   }, [html, mermaidRenderer, streaming]);
 
   // Desktop blocks in-page navigation, so a left click on a rendered link

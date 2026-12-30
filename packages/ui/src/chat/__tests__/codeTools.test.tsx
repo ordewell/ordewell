@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { addCodeTools, copyCodeBlock } from '../codeTools';
+import { addCodeTools, copyCodeBlock, watchCodeWidths } from '../codeTools';
 import { copyText } from '../../shared/copyText';
 
 vi.mock('../../shared/copyText', () => ({ copyText: vi.fn(() => true) }));
@@ -66,6 +66,56 @@ describe('codeTools', () => {
     expect(button.hasAttribute('data-copied')).toBe(true);
     vi.advanceTimersByTime(1500);
     expect(button.hasAttribute('data-copied')).toBe(false);
+  });
+
+  it('says so when the clipboard refuses, and lets the message go after a while', () => {
+    vi.useFakeTimers();
+    const div = host('<pre><code>x</code></pre>');
+    const button = div.querySelector('.code-copy')!;
+    const status = div.querySelector('[aria-live="polite"]')!;
+
+    vi.mocked(copyText).mockReturnValueOnce(false);
+    copyCodeBlock(button);
+    expect(button.hasAttribute('data-refused')).toBe(true);
+    expect(status.textContent).toBe('Select it to copy');
+    vi.advanceTimersByTime(4000);
+    expect(button.hasAttribute('data-refused')).toBe(false);
+    expect(status.textContent).toBe('');
+
+    copyCodeBlock(button);
+    expect(status.textContent).toBe('Copied');
+  });
+
+  it('copies the whole of a <pre> that holds more than its <code>, line breaks written as <br> included', () => {
+    const div = host('<pre><code>$ </code>npm ci<br>npm test</pre>');
+
+    copyCodeBlock(div.querySelector('.code-copy')!, () => undefined);
+
+    expect(copyText).toHaveBeenCalledWith('$ npm ci\nnpm test');
+  });
+
+  it('marks as wide only the blocks with a line wider than themselves', () => {
+    let measure: ResizeObserverCallback = () => undefined;
+    const observed: Element[] = [];
+    const disconnect = vi.fn();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { measure = callback; }
+      observe(target: Element): void { observed.push(target); }
+      disconnect = disconnect;
+    });
+    const div = host('<pre><code>a long line</code></pre><pre><code>x</code></pre>');
+    const stop = watchCodeWidths(div);
+    const [long, short] = observed;
+    Object.defineProperty(long, 'scrollWidth', { value: 500 });
+    Object.defineProperty(long, 'clientWidth', { value: 300 });
+
+    measure([{ target: long }, { target: short }] as unknown as ResizeObserverEntry[], {} as ResizeObserver);
+
+    expect(long!.parentElement!.hasAttribute('data-wide')).toBe(true);
+    expect(short!.parentElement!.hasAttribute('data-wide')).toBe(false);
+    stop();
+    expect(disconnect).toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('says a click elsewhere is not its own', () => {
