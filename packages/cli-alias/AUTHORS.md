@@ -240,6 +240,9 @@ record of who built what, rather than `git log`.
 - **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)): made a plan that
   follows an unclosed quote be read (#1013) and showed the planner all that a
   failed command printed (#1014).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)): made project MCP
+  files with a byte-order mark be read (#1020) and searches show short paths in
+  files with Windows line ends (#1021).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
