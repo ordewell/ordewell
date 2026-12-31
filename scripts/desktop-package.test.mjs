@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -721,5 +722,80 @@ describe('the workspaces desktop:dev and desktop:package rebuild', () => {
 
   it('see no signing secret when packaging', () => {
     assert.match(desktopScript('package.mjs'), /buildWorkspaces\(undefined, Object\.fromEntries\(SIGNING_VARIABLES\.map\(\(name\) => \[name, undefined\]\)\)\)/);
+  });
+});
+
+// The Intel runner's dmgbuild built the image and then could not eject it
+// (runs 52654188974 and 52802399217): the app was packed, and the job was lost.
+describe('a disk image macOS would not eject', () => {
+  const hook = fileURLToPath(new URL('../packages/desktop/scripts/dmg-retry.cjs', import.meta.url));
+  const { retryingEjectBusy } = createRequire(import.meta.url)(hook);
+  const busy = 'dmgbuild.core.DMGError: Unable to detach device cleanly: hdiutil: couldn\'t eject "disk4" - Resource busy';
+
+  /** An exec that fails with each of `failures` in turn, then succeeds, and what was done about it. */
+  const attempt = async (failures, file = '/cache/dmgbuild') => {
+    const done = { runs: 0, pauses: [], log: [] };
+    const exec = retryingEjectBusy(async () => {
+      const failure = failures[done.runs++];
+      if (failure) throw new Error(failure);
+      return 'built';
+    }, { sleep: async (ms) => done.pauses.push(ms), log: (line) => done.log.push(line) });
+    done.result = await exec(file, ['-s', 'settings.json']).catch((error) => error.message);
+    return done;
+  };
+
+  it('is built again after a pause, and the log says why', async () => {
+    const { result, runs, pauses, log } = await attempt([`Exit code: 1. Traceback\n${busy}\n`]);
+    assert.deepEqual([result, runs, pauses], ['built', 2, [15_000]]);
+    assert.equal(log.length, 1);
+    assert.match(log[0], /could not eject its disk image, "Resource busy" \(try 1 of 3\); building the image again in 15s/);
+  });
+
+  it('fails with its own error after three tries', async () => {
+    const { result, runs, pauses } = await attempt([busy, busy, busy, busy]);
+    assert.deepEqual([result, runs, pauses], [busy, 3, [15_000, 30_000]]);
+  });
+
+  it('leaves every other failure, and every other command, to fail at once', async () => {
+    for (const [failure, file] of [
+      ['dmgbuild.core.DMGError: Unable to create disk image: hdiutil: create failed - Resource busy'],
+      ['dmgbuild.core.DMGError: Unable to detach device cleanly: hdiutil: detach failed - No such file or directory'],
+      ['dmgbuild.core.DMGError: Unable to convert: hdiutil: convert failed - Resource temporarily unavailable'],
+      [busy, '/usr/bin/codesign'],
+    ]) {
+      const { result, runs, log } = await attempt([failure], file);
+      assert.deepEqual([result, runs, log], [failure, 1, []], failure);
+    }
+  });
+
+  it('does not let a later, different failure pass as the busy one', async () => {
+    const { result, runs } = await attempt([busy, 'No space left on device', busy]);
+    assert.deepEqual([result, runs], ['No space left on device', 2]);
+  });
+
+  // Through the installed dmg-builder: an electron-builder that runs dmgbuild
+  // some other way would otherwise drop the retry without a word.
+  it('is what electron-builder gets when package.mjs preloads it', { skip: process.platform === 'win32' ? 'the stand-in dmgbuild is a shell script' : false }, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ordewell-dmg-'));
+    const dmgbuild = join(dir, 'dmgbuild');
+    const runs = join(dir, 'runs');
+    writeFileSync(dmgbuild, `#!/bin/sh\necho run >> '${runs}'\n[ "$(wc -l < '${runs}')" -gt 1 ] && exit 0\ncat >&2 <<'END'\n${busy}\nEND\nexit 1\n`, { mode: 0o755 });
+    const builder = createRequire(createRequire(import.meta.url).resolve('electron-builder/package.json'));
+    const runner = join(dir, 'runner.cjs');
+    writeFileSync(runner, `
+      const real = setTimeout;
+      globalThis.setTimeout = (fn, ms, ...rest) => real(fn, ms === 15000 ? 0 : ms, ...rest);
+      const dir = ${JSON.stringify(dir)};
+      require(${JSON.stringify(builder.resolve('dmg-builder'))}).customizeDmg({
+        appPath: dir, artifactPath: dir + '/out.dmg', volumeName: 'Ordewell', specification: {}, licenseData: null,
+        packager: { getResource: async () => null, getTempFile: async (suffix) => dir + '/settings' + suffix, info: { getWorkspaceRoot: async () => dir }, packagerOptions: {} },
+      }).then((built) => console.log('built ' + built));
+    `);
+    const result = spawnSync(process.execPath, ['--require', hook, runner], { encoding: 'utf8', env: { ...process.env, CUSTOM_DMGBUILD_PATH: dmgbuild } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /built true/);
+    assert.match(result.stderr, /building the image again/);
+    assert.equal(readFileSync(runs, 'utf8'), 'run\nrun\n');
+    assert.match(readFileSync(new URL('../packages/desktop/scripts/package.mjs', import.meta.url), 'utf8'), /\['--require', DMG_RETRY, builderCli, \.\.\.args\]/);
   });
 });
