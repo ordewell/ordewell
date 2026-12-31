@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.20.4] - 2026-12-31
+
+### Fixed
+
+- A task that was cut short because Ordewell stopped now reads "interrupted", not failed, at
+  the top of its log (#1028).
+
 ## [0.20.3] - 2026-12-31
 
 **Two sessions started at the same moment in one project no longer get in each other's
