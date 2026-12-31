@@ -8,6 +8,60 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.20.2] - 2026-12-31
+
+**When a task asks you a question, you can now answer it in your own words. Merging,
+discarding and resuming say less and say it once, and a long answer from a subagent
+no longer fills the chat.**
+
+### Added
+
+- **Answer a task in words.** When a task asks something open, such as a name or a
+  choice, type your answer in the desktop app, in VS Code or on your phone, and the
+  agent goes on with it. **Approve** is still one click. An answer counts only for
+  the question you were looking at (#1010).
+- Code blocks in the chat and in the Markdown preview have a button to copy them,
+  and one to wrap long lines (#1006; thanks @SUNsung).
+- **Install the terminal app with Nix** on Linux:
+  `nix profile install github:ordewell/ordewell` (#980; thanks @npyramid).
+  `ordewell update` then tells you how to update it with Nix (#1015).
+
+### Changed
+
+- A closed subagent takes at most three rows, not its whole answer. Open it to read
+  the brief, the steps and the answer (#1012).
+- After you merge or discard a run, the planner knows it. It no longer says that the
+  work still waits, or offers to undo work that is gone (#1007).
+- Merging, a merge that is refused, and running a plan with nothing left are one line
+  each, with what to do next (#1011).
+- Resuming a run no longer tells you to rescue work that the task is already going on
+  with. In the terminal app, a task that was cut short reads "interrupted", not
+  "failed" (#1011).
+- In the desktop app, discarding a new file says that it will be deleted for good,
+  and the button says **Delete** (#1008).
+- In the desktop app, a run that was cut short says how far it came, for example
+  "1 of 2 passed, interrupted", instead of looking finished (#1008).
+
+### Fixed
+
+- In the desktop app, **Restore my changes** is offered again after a restart, as long
+  as Ordewell still keeps your edits in git's stash. That includes edits stashed by
+  0.20.0 or earlier (#1008).
+- In the desktop app, when a task cannot take your message, the reason stands in that
+  task's message box (#1008).
+- In the desktop app, the "Run resumed" notice goes away when that run ends, unless
+  tasks are left for you (#1008).
+- A plan is read also when the text before it has a quote that is never closed, such
+  as `5" wide`. It was shown as chat text, and there was no plan (#1013; thanks
+  @FayazNoor).
+- When a command the planner runs fails, the planner sees all it printed, not only
+  the errors (#1014; thanks @FayazNoor).
+
+**In the next version of the iPhone app**
+
+- Answer a task in your own words (#1010), subagents in a few rows (#1012), and
+  buttons to copy and wrap code (#1006; thanks @SUNsung).
+
 ## [0.20.1] - 2026-12-30
 
 **Merging a run and coming back to it the next day is now clear, your uncommitted

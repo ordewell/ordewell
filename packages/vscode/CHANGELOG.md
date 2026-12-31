@@ -2,6 +2,38 @@
 
 ## [Unreleased]
 
+## [0.20.2] - 2026-12-31
+
+**When a task asks you a question, you can now answer it in your own words, and a long
+answer from a subagent no longer fills the chat.**
+
+### Added
+
+- **Answer a task in words.** When a task asks something open, such as a name or a
+  choice, type your answer and the agent goes on with it. **Approve** is still one
+  click. An answer counts only for the question you were looking at (#1010).
+- Code blocks in the chat have a button to copy them, and one to wrap long lines
+  (#1006; thanks @SUNsung).
+
+### Changed
+
+- A closed subagent takes at most three rows, not its whole answer. Open it to read
+  the brief, the steps and the answer (#1012).
+- After you merge or discard a run, the planner knows it. It no longer says that the
+  work still waits, or offers to undo work that is gone (#1007).
+- Merging, a merge that is refused, and running a plan with nothing left are one line
+  each, with what to do next (#1011).
+- Resuming a run no longer tells you to rescue work that the task is already going on
+  with (#1011).
+
+### Fixed
+
+- A plan is read also when the text before it has a quote that is never closed, such
+  as `5" wide`. It was shown as chat text, and there was no plan (#1013; thanks
+  @FayazNoor).
+- When a command the planner runs fails, the planner sees all it printed, not only
+  the errors (#1014; thanks @FayazNoor).
+
 ## [0.20.1] - 2026-12-30
 
 **Your uncommitted changes stay where they are when a run starts, a task that was
