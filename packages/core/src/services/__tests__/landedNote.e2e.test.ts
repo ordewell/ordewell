@@ -49,6 +49,8 @@ async function landed(files: Record<string, string> = { t1: 'a.txt', t2: 'b.txt'
   await run.session.continueConversation('Hello');
   await run.session.execute({ command: 'run_plan' }, USER);
   for (const id of Object.keys(files)) await settledRun(run.session, id);
+  // A task reads as completed while its run still closes, and handing it over takes the integration worktree down.
+  await vi.waitFor(() => expect(run.messages.map((m) => m.type)).toContain('isolation_handoff'));
   return { root, ai, ...run };
 }
 
@@ -180,7 +182,6 @@ describe.skipIf(!hasGit)('landed work that left the waiting state', () => {
     const branch = integration(at.session);
     const saved = structuredClone(at.session.planState as LegacyPlanState);
     if (closed) at.session.destroy();
-    for (const tree of git(at.root, 'worktree', 'list', '--porcelain').split('\n\n')) if (tree.includes(branch)) git(at.root, 'worktree', 'remove', '--force', tree.split('\n')[0].slice('worktree '.length));
     git(at.root, 'branch', '-D', branch);
     git(at.root, 'commit', '-q', '--allow-empty', '-m', 'mine');
     const ai = closed ? planned() : at.ai;
