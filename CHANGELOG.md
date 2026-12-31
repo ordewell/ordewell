@@ -10,8 +10,8 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [0.20.4] - 2026-12-31
 
-**Every notice in the desktop app can be closed or goes away by itself, and a task that was
-cut short no longer reads as failed.**
+**Every notice in the desktop app can be closed or goes away by itself, and
+`ordewell status` and a task's log say when a task was cut short.**
 
 ### Fixed
 
