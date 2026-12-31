@@ -219,8 +219,14 @@ describe('the grep fallback and `$` at a line end', () => {
     }
   }
 
+  it('has a pattern it widened quoted on Windows, where an unquoted one with a `?` loses its backslashes', () => {
+    // A space is what has the argument quoted there.
+    for (const regex of ['pcre', 'ere'] as const) expect(buildFallbackGrepArgs('end\\.$', {}, '/repo', regex).at(-2)).toContain(' ');
+  });
+
   it.each(regexes.flatMap((regex) => ['\r\n', '\n'].map((end) => [regex, JSON.stringify(end), end] as const)))('finds the same lines with %s where they end %s', (regex, _shown, end) => {
-    const text = ['end;', 'end; more', '', 'cost $5', ''].join(end);
+    // `end;r` is what `end;$` would find too if the `\r` it is widened by lost its backslash.
+    const text = ['end;', 'end; more', '', 'cost $5', 'end;r', ''].join(end);
     expect(linesFound(text, 'end;$', regex)).toEqual([1]);
     expect(linesFound(text, '^$', regex)).toEqual([3]);
     expect(linesFound(text, 'more$|5$', regex)).toEqual([2, 4]);

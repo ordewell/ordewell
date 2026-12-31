@@ -263,13 +263,13 @@ export function buildFallbackGrepArgs(pattern: string, opts: GrepOptions, root: 
 }
 
 function fallbackPattern(pattern: string, regex: GrepRegex): string {
-  if (regex === 'pcre') return endBeforeCr(pattern, '\\r');
   // ERE reads `\r` as the letter in GNU grep, so it takes the byte itself.
-  const ended = endBeforeCr(pattern, '\r');
-  const posix = toPosixClasses(ended);
-  // Git for Windows' grep splits an argument at a bare `\r`; a space has it
-  // quoted. It is in a branch that matches no line.
-  return ended === pattern ? posix : `${posix}|a^ `;
+  const ended = endBeforeCr(pattern, regex === 'pcre' ? '\\r' : '\r');
+  const translated = regex === 'pcre' ? ended : toPosixClasses(ended);
+  // Git for Windows' grep takes an unquoted argument with a `?` for a file glob
+  // and drops its backslashes, and splits one at a bare `\r`. A space has it
+  // quoted; it is in a branch that matches no line.
+  return ended === pattern ? translated : `${translated}|a^ `;
 }
 
 /** `*`, `?`, `**`, `**\/`, a `{a,b}` choice or one literal character. */
