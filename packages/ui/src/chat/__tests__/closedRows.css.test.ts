@@ -26,6 +26,12 @@ describe('a closed block', () => {
     expect(block(css, ".subagent-card[data-status='running'] .subagent-card-preview")).toMatch(/-webkit-line-clamp: 1;/);
   });
 
+  it('leaves the model out of the phone\'s closed block, and of one too narrow for it', () => {
+    expect(phone).toMatch(/\n\.phone \.subagent-card:not\(\.expanded\) :is\(\.subagent-card-title, \.subagent-card-model\) \{[^}]*clip-path/);
+    expect(css).toMatch(/@container \(max-width: 20em\) \{[\s\S]*?:is\(\.subagent-card-title, \.subagent-card-model\) \{[^}]*clip-path/);
+    expect(css).toMatch(/@container \(max-width: 13em\) \{\s*\.subagent-card \.subagent-card-preview \{ -webkit-line-clamp: 1;/);
+  });
+
   it('spends one row of the phone on an answer, and both on a failure', () => {
     expect(block(phone, ".phone .subagent-card:not([data-status='failed']) .subagent-card-preview")).toMatch(/-webkit-line-clamp: 1;/);
   });

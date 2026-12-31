@@ -1427,6 +1427,7 @@ section:has(> .child-undelivered) > h3 {
   position: relative;
   flex: 1;
   min-width: 0;
+  container-type: inline-size;
 }
 
 .subagent-card-line {
@@ -1483,6 +1484,19 @@ section:has(> .child-undelivered) > h3 {
 /* What it is doing changes by the second: one row, so the card keeps its height. */
 .subagent-card[data-status='running'] .subagent-card-preview {
   -webkit-line-clamp: 1;
+}
+
+/* Too narrow for all of it: what it is about gets the line, and the state goes under it where both do not fit. The name keeps the rest. */
+@container (max-width: 20em) {
+  .subagent-card:not(.expanded) .subagent-card-line { flex-wrap: wrap; row-gap: 0; }
+  .subagent-card:not(.expanded) :is(.subagent-card-title, .subagent-card-model) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .subagent-card:not(.expanded) .subagent-card-brief { flex-basis: 9em; }
+  .subagent-card:not(.expanded) .subagent-card-status { flex-shrink: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+}
+
+/* The state may have taken a row of its own: one of what it said keeps the block at three. */
+@container (max-width: 13em) {
+  .subagent-card .subagent-card-preview { -webkit-line-clamp: 1; }
 }
 
 .subagent-card-full-brief {
