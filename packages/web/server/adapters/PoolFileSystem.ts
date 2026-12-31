@@ -2,6 +2,7 @@ import {
   BaseFileSystem,
   buildGrepArgs,
   buildGlobArgs,
+  globReadings,
   buildFallbackGrepArgs,
   GREP_PCRE_PROBE_ARGS,
   grepRegexFromProbe,
@@ -149,7 +150,8 @@ export class PoolFileSystem extends BaseFileSystem {
     // pattern to find's own `-name` matching; POSIX ignores the variable.
     const env = { ...(this.searchEnv() ?? process.env) };
     env.MSYS = [env.MSYS, 'noglob'].filter(Boolean).join(' ');
-    const result = await run('find', [findRoot, '-type', 'f', '-name', basename, ...excludeArgs], { timeout: SEARCH_TIMEOUT_MS, env });
+    const names = globReadings(basename).flatMap((name, i) => [...(i > 0 ? ['-o'] : []), '-name', name]);
+    const result = await run('find', [findRoot, '-type', 'f', '(', ...names, ')', ...excludeArgs], { timeout: SEARCH_TIMEOUT_MS, env });
     if (result.code !== 0 && !result.stdout && !result.timedOut) {
       return { success: false, output: `Glob failed: ${result.stderr.trim() || 'find error'}`, truncated: false };
     }

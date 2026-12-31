@@ -90,6 +90,16 @@ describe('globMatcher', () => {
   });
 });
 
+describe('globMatcher with brackets', () => {
+  it('reads them as a set and as text', () => {
+    expect(['src/a.js', 'src/a.ts', 'src/a.cs'].filter(globMatcher('src/*.[jt]s'))).toEqual(['src/a.js', 'src/a.ts']);
+    expect(['x1', 'x!', 'x/'].filter(globMatcher('x[!0-9]'))).toEqual(['x!']);
+    for (const folder of ['[id]', '[user-id]', '[...slug]', '[[...slug]]']) expect(globMatcher(`app/${folder}/*.[jt]sx`)(`app/${folder}/page.tsx`)).toBe(true);
+    expect(globMatcher('{[id],x}/a.ts')('[id]/a.ts')).toBe(true);
+    expect(globMatcher('src/[a')('src/[a')).toBe(true);
+  });
+});
+
 describe.skipIf(process.platform === 'win32')('grep and glob without ripgrep', () => {
   it('grep falls back to grep, with path:line: text rows', async () => {
     const s = project();
@@ -165,6 +175,19 @@ describe.skipIf(process.platform === 'win32')('grep and glob without ripgrep', (
 });
 
 describe.skipIf(!haveRg)('grep and glob with ripgrep', () => {
+  it('finds the files of a route folder named in brackets, as the fallback does, and sets still work', async () => {
+    const s = scratch();
+    for (const folder of ['[id]', '[user-id]', '[...slug]', '[[...slug]]']) put(s.worktree, `app/${folder}/page.tsx`, 'needle\n');
+    put(s.worktree, 'pages/[id].tsx', 'needle\n');
+    for (const context of process.platform === 'win32' ? [withRg(s)] : [withRg(s), withoutRg(s)]) {
+      for (const folder of ['[id]', '[user-id]', '[...slug]', '[[...slug]]']) {
+        expect((await runTool(globTool, { pattern: `app/${folder}/**/*.[jt]sx` }, context)).text).toBe(`app/${folder}/page.tsx`);
+        expect((await runTool(grepTool, { pattern: 'needle', glob: `app/${folder}/*.tsx` }, context)).text).toBe(`app/${folder}/page.tsx:1: needle`);
+      }
+      expect((await runTool(grepTool, { pattern: 'needle', glob: '[id].tsx' }, context)).text).toBe('pages/[id].tsx:1: needle');
+    }
+  });
+
   it('reads a glob that begins with ./ as one from the folder searched, as the fallback does', async () => {
     const s = project();
     put(s.worktree, 'top.ts', 'needle\n');

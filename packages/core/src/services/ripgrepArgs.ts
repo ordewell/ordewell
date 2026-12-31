@@ -34,8 +34,36 @@ function exclusionArgs(): string[] {
  * A glob as ripgrep takes it. Its paths never begin with `./`, so a glob that
  * does matches none of them; a leading `/` is how it anchors one to its cwd.
  */
-function rgGlob(glob: string): string {
-  return glob.replace(/^(!?)(?:\.\/)+/, '$1/');
+function rgGlobs(glob: string): string[] {
+  return globReadings(glob.replace(/^(!?)(?:\.\/)+/, '$1/'));
+}
+
+/** A set in brackets, `[jt]` or `[!a-z]`; a `]` first in it is a member. */
+const SET = /^\[[!^]?\]?[^\]]*\]/;
+
+/** Whether a set holds a character, or undefined for one no search takes: `[user-id]` has a range that runs backwards. */
+function setTest(set: string): ((c: string) => boolean) | undefined {
+  const [, not, members] = /^\[([!^]?)([^]*)\]$/.exec(set)!;
+  try {
+    const regex = new RegExp(`^[${not && '^/'}${members.replace(/[\\\][^]/g, '\\$&')}]$`);
+    return (c) => regex.test(c);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `glob` in each way its brackets can be meant. A route's folder or file is
+ * named `[id]` in Next.js, SvelteKit, Nuxt and Astro, but a search reads that
+ * as one letter, `i` or `d`, and finds nothing. So it is also given with its
+ * brackets as text, but for a set after a dot, `.[jt]s`, which is a file
+ * ending. A set a search would refuse is only ever a name.
+ */
+export function globReadings(glob: string): string[] {
+  const named = glob.replace(/\\.|\.\[[^\]]*\]|[[\]]/gs, (part) => (part === '[' ? '[[]' : part === ']' ? '[]]' : part));
+  if (named === glob) return [glob];
+  const sets = glob.match(new RegExp(SET.source.slice(1), 'g')) ?? [];
+  return sets.every(setTest) ? [glob, named] : [named];
 }
 
 /** An escape or a class, which keep a `$` they hold, or else a `$` that ends the pattern, a branch or a group. */
@@ -70,7 +98,7 @@ export function buildGrepArgs(pattern: string, opts: GrepOptions, root: string):
   // before the exclusions — otherwise `--glob '*.ts'` would override the
   // `!**/node_modules/**` negations and search build output.
   const args = [NO_USER_CONFIG, '--no-heading', '--color', 'never', ...SORT_BY_RECENCY];
-  if (opts.include) args.push('--glob', rgGlob(opts.include));
+  if (opts.include) args.push(...rgGlobs(opts.include).flatMap((glob) => ['--glob', glob]));
   args.push(...exclusionArgs());
 
   if (opts.literal) args.push('--fixed-strings');
@@ -98,7 +126,7 @@ export function buildGrepArgs(pattern: string, opts: GrepOptions, root: string):
 export function buildGlobArgs(pattern: string, root: string): string[] {
   // Include before exclusions: ripgrep's `--glob` is last-wins, so the include
   // must precede the negations or it would override them.
-  return [NO_USER_CONFIG, '--files', ...SORT_BY_RECENCY, '--glob', rgGlob(pattern), ...exclusionArgs(), '--', root];
+  return [NO_USER_CONFIG, '--files', ...SORT_BY_RECENCY, ...rgGlobs(pattern).flatMap((glob) => ['--glob', glob]), ...exclusionArgs(), '--', root];
 }
 
 /**
@@ -256,7 +284,7 @@ export function buildFallbackGrepArgs(pattern: string, opts: GrepOptions, root: 
     if (opts.contextBefore) args.push('-B', String(opts.contextBefore));
     if (opts.contextAfter) args.push('-A', String(opts.contextAfter));
   }
-  if (opts.include) args.push(`--include=${opts.include}`);
+  if (opts.include) args.push(...globReadings(opts.include).map((glob) => `--include=${glob}`));
   for (const dir of SEARCH_EXCLUSIONS) args.push(`--exclude-dir=${dir}`);
   args.push('-e', opts.literal ? pattern : fallbackPattern(pattern, regex), root);
   return args;
@@ -272,8 +300,8 @@ function fallbackPattern(pattern: string, regex: GrepRegex): string {
   return ended === pattern ? translated : `${translated}|a^ `;
 }
 
-/** `*`, `?`, `**`, `**\/`, a `{a,b}` choice or one literal character. */
-type GlobPart = string | GlobPart[][];
+/** `*`, `?`, `**`, `**\/`, a `{a,b}` choice, a set's test or one literal character. */
+type GlobPart = string | GlobPart[][] | ((c: string) => boolean);
 /** A state that reads one character when it has `test`, and otherwise moves on to every `next` without reading. */
 interface GlobState { test?: (c: string) => boolean; next: number[] }
 
@@ -299,7 +327,13 @@ function parseGlob(src: string, from: number, to: number, close: Map<number, num
       }
       parts.push(options);
       i = end;
-    } else parts.push(src[i]);
+    } else {
+      const set = src[i] === '[' ? SET.exec(src.slice(i, to))?.[0] : undefined;
+      const test = set && setTest(set);
+      // As a set or as text, like `globReadings`.
+      parts.push(test ? [[test], set.split('')] : src[i]);
+      if (test) i += set.length - 1;
+    }
   }
   return parts;
 }
@@ -316,7 +350,8 @@ function buildGlob(parts: GlobPart[], next: number, states: GlobState[]): number
       const loop = add({ next: [part === '**/' ? add({ test: (c) => c === '/', next: [after] }) : after] });
       states[loop].next.push(add({ test: part === '*' ? notSlash : anyChar, next: [loop] }));
       next = part === '**/' ? add({ next: [after, loop] }) : loop;
-    } else next = add({ test: part === '?' ? notSlash : (c) => c === part, next: [after] });
+    } else if (typeof part === 'function') next = add({ test: part, next: [after] });
+    else next = add({ test: part === '?' ? notSlash : (c) => c === part, next: [after] });
   }
   return next;
 }

@@ -6,6 +6,7 @@ import {
   BaseFileSystem,
   buildGrepArgs,
   buildGlobArgs,
+  globReadings,
   buildFallbackGrepArgs,
   GREP_PCRE_PROBE_ARGS,
   grepRegexFromProbe,
@@ -224,8 +225,10 @@ export class VsCodeFileSystem extends BaseFileSystem {
 
     try {
       const exclude = `**/{${SEARCH_EXCLUSIONS.join(',')}}/**`;
-      const uris = await vscode.workspace.findFiles(pattern, exclude, headLimit);
-      const paths = uris.map((u) => vscode.workspace.asRelativePath(u, false));
+      // The brackets as a name first, so that the other reading can't fill the limit before it.
+      const found = await Promise.all(globReadings(pattern).reverse().map((glob) => vscode.workspace.findFiles(glob, exclude, headLimit)));
+      const uris = found.flat();
+      const paths = [...new Set(uris.map((u) => vscode.workspace.asRelativePath(u, false)))].slice(0, headLimit);
       return {
         success: true,
         output: paths.length > 0 ? paths.join('\n') : 'No files matched.',
