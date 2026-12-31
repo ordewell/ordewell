@@ -42,10 +42,7 @@ describe.skipIf(!hasGit)('Merge all that conflicts with the user\'s branch', () 
     const dir = repo({ 'README.md': 'hello\n', 'list.txt': 'one\n' });
     const first = runningSession(dir, { change: { 'list.txt': 'one\nfrom the first\n' } });
     const second = runningSession(dir, { change: { 'list.txt': 'one\nfrom the second\n' } }, { sessionId: 'session-2' });
-    // One after the other: started at the same moment, one run's sweep can delete the other's integration branch
-    // before its first worktree exists, which is a fault of its own and not what this is about.
-    await first.ran();
-    await second.ran();
+    await Promise.all([first.ran(), second.ran()]);
     expect((await first.mergeAll()).message).toContain('Merged');
     second.repairs((cwd, integration) => mergeBy(cwd, integration, { 'list.txt': 'one\nfrom the first\nfrom the second\n' }));
 

@@ -146,6 +146,16 @@ lets go of nothing.
   since both go through the lock. A holder that predates the mark reads a
   takeover, which stops its saves as well; it, or one that dies first, leaves
   the one small file behind.
+- **A clean-up asks more of a dead holder than a takeover does (L10).** A
+  run's sweep reads its session's lease
+  ([ADR-0013](0013-worktree-isolation.md)) and takes nothing while the holder's
+  pid, or a runner group it recorded, still answers, however old the heartbeat
+  is: a computer that just woke, or whose clock moved, has a stale heartbeat
+  and a live host. Only a heartbeat a week from now, past or future, outweighs
+  a pid that answers, since that pid is another process's by then. A sweep
+  takes no lease to ask.
+  The clean-up of an opened workspace takes the lease of each session whose
+  run it removes, for as long as that takes.
 
 ## A TUI's daemon
 
@@ -283,3 +293,4 @@ throwaway HTTP server, the TUI effect and the CLI command against a refusal.
 - 2026-12-07 — a TUI's daemon outlives it, retires once idle, and a later TUI in the folder rejoins it (ADR-0084 M7).
 - 2026-12-23 — L8: a delete is refused while another live host runs the session. A run in a shared folder leaves no isolation run to judge by, so it was deleted from under its host.
 - 2026-12-23 — L9: an idle holder closes a session deleted elsewhere: it had saved it back, its task logs gone. `runLive` is written as a single task starts or is retried too, which a delete and ADR-0062 G7's interlock read up to a heartbeat late.
+- 2026-12-31 — L10: a run's clean-up goes by its session's lease, and by the holder's pid over its heartbeat (ADR-0013).

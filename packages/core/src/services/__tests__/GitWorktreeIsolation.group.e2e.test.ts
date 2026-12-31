@@ -414,7 +414,7 @@ describe.skipIf(!hasGit)('WorktreeIsolation over a repo group', () => {
       const dir = group();
       const failing = join(dir, 'api');
       const exec: GitExecFn = async (file, args, opts) => {
-        if (args[0] === 'branch' && args[1] === '-d' && opts.cwd === failing) {
+        if (args[0] === 'update-ref' && args[1] === '-d' && opts.cwd === failing) {
           throw Object.assign(new Error('fatal: cannot lock ref'), { stderr: 'fatal: cannot lock ref', code: 128 });
         }
         const { stdout, stderr } = await execFileAsync(file, args, { cwd: opts.cwd, env: opts.env });

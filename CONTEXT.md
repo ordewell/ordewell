@@ -2649,7 +2649,9 @@ which sweeps each repo for other runs' `ordewell/<run-id>/…` branches that HEA
 contains (`git merge-base --is-ancestor`). That sweep takes a run as one unit
 across the group: it deletes no branch of a run alive in any repo, by a
 worktree of it in any repo, its folder under `.ordewell/worktrees/` holding
-more than snapshots, or an integration branch of it some repo's HEAD lacks,
+more than snapshots, an integration branch of it some repo's HEAD lacks, or a
+session that is open and has not let it go, which the branch's own reflog names
+and that session's lease answers for (ADR-0049),
 and a repo git cannot list stops it deleting anything (ADR-0013, ADR-0014).
 A run's own discard decides per repo: in a group, one repo's may go while
 another's stays. One that holds work the user has not merged is never deleted

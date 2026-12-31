@@ -51,7 +51,7 @@ export function leasedIsolation(isolation: IWorktreeIsolation, held: () => Sessi
         return recovered && waitedOut(recovered);
       },
     },
-    startRun: guarded((root, stateRoot) => isolation.startRun(root, stateRoot)),
+    startRun: guarded((root, stateRoot, owner) => isolation.startRun(root, stateRoot, owner)),
     prepare: guarded((task, run, intent, opts) => isolation.prepare(task, run, intent, opts)),
     reopen: guarded((task, run) => isolation.reopen(task, run)),
     verifyRepair: guarded((task, run) => isolation.verifyRepair(task, run)),

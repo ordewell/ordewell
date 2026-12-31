@@ -210,6 +210,8 @@ export interface IsolationRunControllerDeps {
    * no session and every record is adopted as this one's.
    */
   sessionId?: () => string;
+  /** Its tree's root's, whose lease covers a child's run; the session's own unless given. */
+  treeId?: () => string;
   /**
    * The run's supervisor acts for the user now (`actsForUser`): a dirty tree
    * then starts the run from committed HEAD rather than wait on the user, and
@@ -373,6 +375,7 @@ export class IsolationRunController {
   private interrupted: ReadonlySet<string> = new Set();
   private readonly landedOn: IsolationRunControllerDeps['landedOn'];
   private readonly sessionId: () => string;
+  private readonly treeId: () => string;
   private readonly actsForUser: () => boolean;
   private readonly taskLabels: () => (taskId: string) => string | undefined;
   private readonly placeOf: ((taskId: string) => number) | undefined;
@@ -449,6 +452,7 @@ export class IsolationRunController {
     this.goesOn = deps.goesOn ?? (() => false);
     this.landedOn = deps.landedOn;
     this.sessionId = deps.sessionId ?? (() => '');
+    this.treeId = deps.treeId ?? this.sessionId;
     this.actsForUser = deps.actsForUser ?? (() => false);
     this.taskLabels = deps.taskLabels ?? (() => () => undefined);
     this.placeOf = deps.placeOf;
@@ -1877,8 +1881,9 @@ export class IsolationRunController {
     }
     if (this.run === previous) this.run = null;
     if (interrupted()) return false;
-    const run = await this.isolation.startRun(root, this.stateRoot);
     const own = this.sessionId();
+    const tree = this.treeId();
+    const run = await this.isolation.startRun(root, this.stateRoot, own ? { session: tree, ...(tree !== own ? { child: own } : {}) } : undefined);
     if (own) run.session = own;
     if (interrupted()) {
       await this.isolation.discard(run, { integration: 'delete' }).catch(() => null);

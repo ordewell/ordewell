@@ -602,16 +602,48 @@ everything below applies per repo of the group.
   `ordewell/<run-id>/<name>` shape, or any branch of a run alive anywhere in the
   group. A run is one unit across the group: it is alive while it has a worktree
   registered in any repo, its folder `.ordewell/worktrees/<run-id>/` holds
-  anything but the snapshots its tasks read (which outlast every task), or an
+  anything but the snapshots its tasks read (which outlast every task), an
   integration branch of it in any repo is one that repo's HEAD
-  does not contain (or git cannot say). A run with nothing landed in a repo has
+  does not contain (or git cannot say), or its session may still need it
+  (below). A run with nothing landed in a repo has
   its integration branch there at HEAD, and since a task holds a worktree only in
   the repos it declares, only the rest of the group says it may be live in
   another plan. A dead run — merged everywhere, or with nothing landed and no
-  worktree or folder left — is swept as before. A repo git cannot list stops
+  worktree or folder left, and no session that needs it — is swept. A repo git cannot list stops
   the sweep from deleting anything, since it may be where a run is alive. A
   child plan's run never sweeps: its HEAD holds the tip its siblings start
   from. A sweep that fails is a warning notice; the run starts regardless.
+- **A run's life is its session's.** A run that has just started and one that
+  is over look alike in git: a branch at HEAD, no worktree. So the integration
+  branch says whose it is. Git writes the session, and the state root it is
+  saved under, in the branch's own reflog in the step that makes the branch
+  (`update-ref --create-reflog -m`, which works with `core.logAllRefUpdates`
+  off), so no sweep ever finds the branch without it, from whatever workspace
+  it sees the repository, and nothing is left behind when the branch goes. A
+  child's run names its root's session, whose lease speaks for the tree, and
+  its own. The sweep then reads that session's lease
+  ([ADR-0049](0049-a-session-has-one-live-host.md)), which the host took
+  before the run was made:
+  - No lease, or a holder that is gone with its runners: nobody needs the run.
+    So a crash right after the start leaves a branch only until the next start.
+    One in the middle of it can leave the integration worktree the start tries
+    git with, and no session names that run; the sweep removes that too, where
+    the branch says whose it is and never moved.
+  - A holder that may live: the run is needed. Once its branch has moved, the
+    saved session decides instead, since a run is saved before its first
+    landing: one that no longer names the run let it go at Merge all or Discard.
+    A branch that never moved is kept whatever is saved, as its start may not
+    have been saved yet.
+  - The sweeping session's own earlier runs are over: a session has one run.
+  - A branch with no such line, from an older Ordewell or with its reflog
+    expired, may be any open session's of the workspace, so each of those is
+    asked the same. A run whose integration branch is gone is no new one, so
+    there only a session that still names it keeps its task branches.
+
+  An older Ordewell reads none of this and can still sweep a newer one's fresh
+  branch. Each branch goes by `update-ref -d` with the tip HEAD was found to
+  hold, so git itself refuses one a commit reached meanwhile. A run is judged
+  and cleared before the next is looked at.
 - **A gone integration branch.** A branch deleted by hand or by an older
   sweep, in a repo the run landed nothing in (by its landing ledger), held only
   the base: a task's start and the review diff make it again at that repo's
@@ -639,6 +671,9 @@ everything below applies per repo of the group.
   `holdsUnmergedWork` clears (the kept-worktree rule above) goes as a delete
   of its session would take it, worktree folders and branches both, and its
   session forgets it with its header untouched, so the list keeps its order.
+  The sweep, and a user's Merge or Discard of a listed run, hold the session's
+  lease while they work, so another host opens the session before or after and
+  never meanwhile; one whose process still answers is not taken from.
   A run holding work the user's branch lacks is listed, naming the tasks that
   landed but are not in that branch and those that never landed, with Merge
   (Merge all's `mergeIntoCheckedOut`, then freed once nothing is left) and
@@ -1056,3 +1091,4 @@ literal git command lines or private fields.
 - 2026-12-30 — the first screen says what is uncommitted in one line (`uncommittedNotice`): the branch, or the repositories of a group, and what a run does about it at the supervisor's level as it is set. It named both levels' answers, the commit and the ops rule before; those stay on the plan's own card.
 - 2026-12-30 — `**` in the workspace globs takes in packages at any depth, as in npm and pnpm: it was read like `*`, so a task found no dependencies of a package in a deeper folder.
 - 2026-12-30 — the planner is told, once per change, what became of landed work. Seen in a walk through a release: after Merge all it said the work still waited to be merged, and after Discard it advised reverting tasks whose work was gone; a merge was only a transcript line, which a live planner never reads, and a discard left none.
+- 2026-12-31 — a sweep asks the lease of the session a run belongs to, which the integration branch names from its first moment, and no longer takes a branch at HEAD with no worktree for an old one. Seen: of two sessions started at once in one repository, the second deleted the first's new branch, and its tasks could not start. A mark in memory, or a file beside the branch, would each leave a moment or a crash uncovered. A branch is deleted only at the tip it was judged by, and the sweep of an opened workspace holds a session's lease while it removes its run. Killing a start at each of its git calls showed one more leftover, the worktree it tries git with, which nothing cleared. Eight sessions starting at once showed another: git stops over a worktree entry a second git process has not filled in yet, so a git call refused over one is asked again for under a second.

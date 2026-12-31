@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { processAlive } from './processTree';
+import { groupAlive, processAlive } from './processTree';
 import { STATE_DIR } from './fsHelpers';
 import { SESSIONS_SUBDIR, getSessionsDir, idSegment } from './sessionDir';
 
@@ -110,6 +110,21 @@ export function holderLives(record: SessionLeaseRecord, now: number, alive: (pid
   return alive(record.pid);
 }
 
+/** This far from now either way, a heartbeat says nothing of the pid it came with, which is another process's by then: a live host writes the time of its own clock within seconds, whatever it was before. */
+const LEASE_ABANDONED_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * Whether anything of the host that wrote `record` may still run, for a
+ * clean-up that must not take what it works on. Wider than {@link holderLives},
+ * which a takeover goes by: a computer that just woke, or whose clock moved,
+ * has a stale heartbeat and a live host, and a dead host's runners go on.
+ */
+export function holderMayLive(record: SessionLeaseRecord): boolean {
+  if (record.deleted) return false;
+  if (record.runnerGroups.some((group) => groupAlive(group))) return true;
+  return processAlive(record.pid) && Math.abs(Date.now() - Date.parse(record.heartbeatAt)) <= LEASE_ABANDONED_MS;
+}
+
 export interface LiveHolderProbes {
   now?: () => number;
   alive?: (pid: number) => boolean;
@@ -133,6 +148,15 @@ function sessionIdOf(segment: string): string {
 
 /** Every session of `workspace` that a live host holds now, for a client looking for one to reach. */
 export function listLiveHolders(workspace: string, probes: LiveHolderProbes = {}): Array<{ sessionId: string; record: SessionLeaseRecord }> {
+  return leasedSessions(workspace, (sessionId) => readLiveHolder(sessionId, workspace, probes));
+}
+
+/** Every lease in `workspace`, whether or not its host lives. */
+export function listLeases(workspace: string): Array<{ sessionId: string; record: SessionLeaseRecord }> {
+  return leasedSessions(workspace, (sessionId) => readLeaseRecord(leaseFile(sessionId, workspace)));
+}
+
+function leasedSessions(workspace: string, read: (sessionId: string) => SessionLeaseRecord | null): Array<{ sessionId: string; record: SessionLeaseRecord }> {
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(getSessionsDir(workspace), { withFileTypes: true });
@@ -142,7 +166,7 @@ export function listLiveHolders(workspace: string, probes: LiveHolderProbes = {}
   return entries.flatMap((entry) => {
     if (!entry.isDirectory()) return [];
     const sessionId = sessionIdOf(entry.name);
-    const record = readLiveHolder(sessionId, workspace, probes);
+    const record = read(sessionId);
     return record ? [{ sessionId, record }] : [];
   });
 }

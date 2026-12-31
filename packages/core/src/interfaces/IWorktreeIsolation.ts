@@ -376,6 +376,12 @@ export interface TakeInWatch {
   took(took: readonly TookIn[]): void;
 }
 
+/** Whose run it is: the session whose lease speaks for it (ADR-0049), its tree's root's, and the child session it belongs to where it is one's. */
+export interface RunOwner {
+  session: string;
+  child?: string;
+}
+
 /**
  * One Execute-Plan click or one manual task run over the workspace's repo
  * group. Plain JSON on purpose: the orchestrator persists it with the plan
@@ -390,6 +396,8 @@ export interface IsolationRun {
    * Absent on a record saved before runs named theirs.
    */
   session?: string;
+  /** A child run's root's session, whose lease speaks for the whole tree (ADR-0049); absent on a root's run. */
+  rootSession?: string;
   /** The code root: what git reads for the run's repos, branch and base (ADR-0055 D11). */
   workspaceRoot: string;
   /**
@@ -864,9 +872,11 @@ export interface IWorktreeIsolation {
    * repos that cannot be isolated. Only meaningful after `isActive` said yes;
    * throws when no repo of the group can be isolated after all. `stateRoot`
    * makes it a child's run (ADR-0055 D11), and it throws for a `workspaceRoot`
-   * that is not a task's workspace under that root (D12).
+   * that is not a task's workspace under that root (D12). `owner` is written
+   * on each integration branch as git makes it, for every other session's
+   * {@link sweep} to ask after; without one, nobody is known to need the run.
    */
-  startRun(workspaceRoot: string, stateRoot?: string): Promise<IsolationRun>;
+  startRun(workspaceRoot: string, stateRoot?: string, owner?: RunOwner): Promise<IsolationRun>;
 
   /**
    * Create the task workspace — one worktree per isolated repo from its
@@ -1153,8 +1163,9 @@ export interface IWorktreeIsolation {
    * Clear what other runs left in each repo of `run`'s group: every
    * `ordewell/<run-id>/…` branch the repo's checked-out HEAD already contains.
    * Never a branch of `run` itself, one a worktree has checked out, or any
-   * branch of a run that still has a worktree — that run may be live in
-   * another plan. Tries every repo, then throws naming those where git failed.
+   * branch of a run that still has a worktree or whose session is open and has
+   * not let it go: that run may be live in another plan. Tries every repo, then
+   * throws naming those where git failed.
    * A child's run sweeps nothing (ADR-0055 D11).
    */
   sweep(run: IsolationRun): Promise<void>;
