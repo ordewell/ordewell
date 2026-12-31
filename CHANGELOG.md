@@ -35,8 +35,7 @@ no longer fills the chat.**
 - Merging, a merge that is refused, and running a plan with nothing left are one line
   each, with what to do next (#1011).
 - Resuming a run no longer tells you to rescue work that the task is already going on
-  with. In the terminal app, a task that was cut short reads "interrupted", not
-  "failed" (#1011).
+  with (#1011).
 - In the desktop app, discarding a new file says that it will be deleted for good,
   and the button says **Delete** (#1008).
 - In the desktop app, a run that was cut short says how far it came, for example
