@@ -6,6 +6,7 @@ import { inProcessProvider, runnerCommand, type RunnerManifest, type DiscoveryCo
 import { augmentedPath } from '../utils/shellPath';
 import { childEnv } from './harness/childEnv';
 import { expandRunnerHome } from '../utils/runnerHome';
+import { withoutBom } from '../utils/byteOrderMark';
 import { sharedProviderCredentials, withHostCredentials } from './hostCredentials';
 import { discoverAppServerModels, type AppServerModel } from './harness/appServerModels';
 import { askAccountModels, type AccountModelsAnswer } from './harness/accountModels';
@@ -533,7 +534,7 @@ export class ModelDiscovery {
     this.readFileImpl = readFileImpl ?? ((filePath: string) => {
       try {
         const file = expandRunnerHome(filePath);
-        return file ? fsSync.readFileSync(file, 'utf8') : null;
+        return file ? withoutBom(fsSync.readFileSync(file, 'utf8')) : null;
       } catch {
         return null;
       }

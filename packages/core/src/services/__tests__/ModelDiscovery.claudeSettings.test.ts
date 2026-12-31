@@ -103,6 +103,14 @@ const GATEWAY_SETTINGS = {
 };
 
 describe('Claude Code discovery — modelPicker.options in settings.json', () => {
+  it('reads a settings file saved with a byte-order mark', async () => {
+    writeSettings(`\uFEFF${JSON.stringify(GATEWAY_SETTINGS)}`);
+
+    const models = await claudeModels(resolverFor('help').resolver);
+
+    expect(models.map((m) => m.modelId)).toEqual([...BASELINE.help, 'gproxy/default', 'gproxy/unlabelled']);
+  });
+
   describe.each(SOURCES)('%s', (source) => {
     it('appends the settings models after the discovered catalog', async () => {
       writeSettings(GATEWAY_SETTINGS);

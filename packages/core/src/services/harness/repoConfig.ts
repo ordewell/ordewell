@@ -2,6 +2,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, realpathSync, 
 import * as path from 'path';
 import { ORDEWELL_MCP_SERVER_NAME } from '../mcp';
 import { textHead } from '../../utils/textCut';
+import { withoutBom } from '../../utils/byteOrderMark';
 
 /**
  * What a runner would load from a repository, read by Ordewell for that
@@ -70,7 +71,8 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
  * Without the byte-order mark Windows editors may start one with, which no parser here takes.
  */
 export function readText(file: string, maxBytes = Infinity): string | undefined {
-  return readHead(file, maxBytes)?.replace(/^\uFEFF/, '');
+  const head = readHead(file, maxBytes);
+  return head === undefined ? undefined : withoutBom(head);
 }
 
 function readHead(file: string, maxBytes: number): string | undefined {

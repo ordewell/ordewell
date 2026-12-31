@@ -268,6 +268,17 @@ describe('readRunnerAuth', () => {
       }
     });
 
+    it('reads a config.toml saved with a byte-order mark', async () => {
+      const home = codexHome(`\uFEFF${AZURE_PROVIDER}`);
+      try {
+        const exec = execAnswering({ code: 1, stdout: 'Not logged in\n' });
+        const auth = await readRunnerAuth(CODEX_MANIFEST, { exec, env: { CODEX_HOME: home } });
+        expect(auth.state).toBe('unknown');
+      } finally {
+        rmSync(home, { recursive: true, force: true });
+      }
+    });
+
     it('leaves a credential-less local provider unknown, so the gate lets it plan', async () => {
       // Ollama and LM Studio authenticate with nothing; the provider's
       // base_url is the only setting. Codex's login has no say over it.

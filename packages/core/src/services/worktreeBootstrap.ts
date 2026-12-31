@@ -5,6 +5,7 @@ import * as path from 'path';
 import type { IsolationRepo } from '../interfaces/IWorktreeIsolation';
 import { withPath } from '../utils/shellPath';
 import { STATE_DIR } from '../utils/fsHelpers';
+import { withoutBom } from '../utils/byteOrderMark';
 import { cleanEnv, MAX_BUFFER } from './gitExec';
 import { linkPath, mirrorDir } from './worktreeLink';
 
@@ -100,7 +101,7 @@ type ReadFs = { readFileSync(target: string, encoding: 'utf8'): string };
 
 export function readJson(file: string, io: ReadFs = fs): Record<string, unknown> | null {
   try {
-    const parsed: unknown = JSON.parse(io.readFileSync(file, 'utf8'));
+    const parsed: unknown = JSON.parse(withoutBom(io.readFileSync(file, 'utf8')));
     return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
   } catch { return null; }
 }
@@ -141,7 +142,7 @@ export function workspaceGlobs(root: string, manifest: Record<string, unknown>, 
   const listed: unknown = typeof workspaces === 'object' && workspaces !== null && 'packages' in workspaces ? workspaces.packages : workspaces;
   const globs = Array.isArray(listed) ? listed.filter((g): g is string => typeof g === 'string') : [];
   let yaml = '';
-  try { yaml = io.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8'); } catch { /* not a pnpm workspace */ }
+  try { yaml = withoutBom(io.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8')); } catch { /* not a pnpm workspace */ }
   return [...globs, ...pnpmPackages(yaml)];
 }
 

@@ -311,6 +311,11 @@ describe('Cline\'s global settings beside a key saved in Ordewell', () => {
       expect(JSON.parse(clineGlobalSettings({ keyHanded: false }))).toEqual(EVERY);
     });
 
+    it('from a file saved with a byte-order mark', () => {
+      writeFileSync(own, `\uFEFF${JSON.stringify(EVERY)}`);
+      expect(JSON.parse(clineGlobalSettings({ keyHanded: false }))).toEqual(EVERY);
+    });
+
     // Cline drops the whole file for one value its schema refuses where it
     // does not catch it, which would put its telemetry back on.
     it('leaves out a value Cline would refuse the whole file for', () => {

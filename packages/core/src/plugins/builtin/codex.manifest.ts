@@ -3,6 +3,7 @@ import { homedir } from 'os';
 import { join, resolve } from 'path';
 import type { RunnerManifest } from '../types';
 import { parseToml } from '../../services/harness/toml';
+import { withoutBom } from '../../utils/byteOrderMark';
 
 const NOT_LOGGED_IN = /^\s*not logged in\s*$/im;
 
@@ -28,7 +29,7 @@ function statusCannotJudgeLogin(env: NodeJS.ProcessEnv): boolean {
   let config: Record<string, unknown>;
   try {
     const home = env.CODEX_HOME ? resolve(env.CODEX_HOME) : join(env.HOME ?? homedir(), '.codex');
-    config = parseToml(readFileSync(join(home, 'config.toml'), 'utf8'));
+    config = parseToml(withoutBom(readFileSync(join(home, 'config.toml'), 'utf8')));
   } catch {
     // No readable config is no declared provider, so the status is the answer.
     return false;
