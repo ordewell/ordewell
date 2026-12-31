@@ -2,7 +2,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { spawn, type ChildProcess } from 'child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { build } from 'esbuild';
@@ -152,6 +152,35 @@ describe.skipIf(!hasGit)('a run started while another session starts one', () =>
 
     for (const { root } of other.run.repos) expect(integrations(root)).toEqual(branchesOf(other.run, here));
   }, patient(60_000));
+
+  it('starts isolated though git finds the worktree another session is making half made', async () => {
+    const dir = repo();
+    const entry = join(dir, '.git', 'worktrees', 'other');
+    const halfMade = () => {
+      mkdirSync(entry, { recursive: true });
+      writeFileSync(join(entry, 'locked'), 'initializing');
+      writeFileSync(join(entry, 'gitdir'), join(dir, 'other', '.git'));
+      writeFileSync(join(entry, 'commondir'), '');
+    };
+    let met = 0;
+    const starting = iso(async (file, args, opts) => {
+      const adds = args.includes('worktree') && args.includes('add');
+      if (adds && met % 2 === 0) halfMade();
+      return defaultExecFile(file, args, opts).catch((err: unknown) => {
+        if (adds) met++;
+        rmSync(entry, { recursive: true, force: true });
+        throw err;
+      });
+    });
+
+    const run = await starting.startRun(dir, undefined, { session: 'session-a' });
+    met = 2;
+    const { cwd } = await starting.prepare(task(1, 'First'), run);
+
+    expect(met).toBe(3);
+    expect(run.repos).toHaveLength(1);
+    expect(existsSync(join(cwd, 'README.md'))).toBe(true);
+  });
 
   it('leaves it where the two hold the repository through different workspaces', async () => {
     const dir = pair();

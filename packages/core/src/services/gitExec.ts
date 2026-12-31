@@ -248,6 +248,25 @@ export function cleanEnv(): NodeJS.ProcessEnv {
 }
 
 export async function tryGit(invoker: GitInvoker, cwd: string | undefined, args: string[], input?: string): Promise<GitResult> {
+  for (const wait of HALF_MADE_WAITS_MS) {
+    const result = await runGit(invoker, cwd, args, input);
+    if (result.ok || !HALF_MADE_WORKTREE.test(result.stderr)) return result;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+  return runGit(invoker, cwd, args, input);
+}
+
+/**
+ * Git reads every worktree's entry before it adds, lists or removes one, or
+ * deletes a branch, and stops there, with nothing changed, over one another
+ * git process has made but not filled in yet: another session's start. By the
+ * file's name, as git words the rest in the user's language.
+ */
+const HALF_MADE_WORKTREE = /[\\/]worktrees[\\/][^\\/]+[\\/]commondir\b/;
+/** An entry is filled in within milliseconds; one still empty after these was left by a git that was killed. */
+const HALF_MADE_WAITS_MS = [20, 50, 100, 200, 400];
+
+async function runGit(invoker: GitInvoker, cwd: string | undefined, args: string[], input?: string): Promise<GitResult> {
   try {
     const env = withPath(cleanEnv(), await invoker.resolvePath());
     const { stdout, stderr } = await invoker.exec('git', args, { cwd, env, ...(input === undefined ? {} : { input }) });
