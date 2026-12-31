@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { InstallWatch, delegatedGuard, installCommand, installEnv, installHealth, worktreeGuard, type InstallHealth, type ProbeFs } from '../sharedInstall';
+import { installDirs } from '../worktreeBootstrap';
 import { removeDir } from '../../testing';
 
 const dirs: string[] = [];
@@ -355,6 +356,21 @@ describe('installCommand: what the user runs to make the install whole', () => {
   ];
   it.each(cases)('%s', (_name, files, command) => {
     expect(installCommand(checkout(files))).toBe(command);
+  });
+});
+
+describe('install files saved with a byte-order mark', () => {
+  it('still names the manager package.json declares', () => {
+    const root = checkout({ 'package.json': `\uFEFF${JSON.stringify({ packageManager: 'pnpm@9.1.0' })}` });
+    expect(installCommand(root)).toBe('pnpm install --frozen-lockfile');
+  });
+
+  it.each([
+    ['package.json', `\uFEFF${JSON.stringify({ workspaces: ['packages/*'] })}`],
+    ['pnpm-workspace.yaml', '\uFEFFpackages:\n  - packages/*\n'],
+  ])('finds the installs of the packages %s lists', (file, text) => {
+    const root = checkout({ [file]: text, 'node_modules': 'dir/', 'packages/a/node_modules': 'dir/' });
+    expect(installDirs(root)).toEqual(['node_modules', 'packages/a/node_modules']);
   });
 });
 

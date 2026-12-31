@@ -33,7 +33,7 @@ export function piMcpCollision(agentDir: string, server: string): string | undef
   const text = readText(path.join(agentDir, 'mcp.json'));
   if (text === undefined) return undefined;
   let parsed: unknown;
-  try { parsed = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return undefined; }
+  try { parsed = JSON.parse(text); } catch { return undefined; }
   if (!isRecord(parsed) || !isRecord(parsed.mcpServers)) return undefined;
   return Object.entries(parsed.mcpServers).find(([name, entry]) => /^[A-Za-z0-9_-]+$/.test(name) && namespace(name) === namespace(server) && loads(entry))?.[0];
 }

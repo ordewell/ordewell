@@ -4,6 +4,7 @@ import { isAbsolute, join } from 'path';
 import type { AiProvider } from '../../interfaces/IConfig';
 import type { AcpKeyRoute, AcpOwnStore } from './acpProfiles';
 import { isRecord } from './repoConfig';
+import { withoutBom } from '../../utils/byteOrderMark';
 
 /*
  * The provider key Cline's ACP process starts under, which does not read
@@ -109,7 +110,7 @@ function readOwnSettings(env: NodeJS.ProcessEnv = process.env): Record<string, u
   const home = env.CLINE_DIR?.trim() || join(osHomedir(), '.cline');
   const path = env.CLINE_GLOBAL_SETTINGS_PATH?.trim() || join(env.CLINE_DATA_DIR?.trim() || join(home, 'data'), 'settings', CLINE_GLOBAL_SETTINGS);
   try {
-    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    const parsed: unknown = JSON.parse(withoutBom(readFileSync(path, 'utf8')));
     return isRecord(parsed) ? parsed : {};
   } catch {
     return {};
