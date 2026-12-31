@@ -41,6 +41,7 @@ import type {
   RepairEvidence,
   RevertCommand,
   RevertWatch,
+  RunOwner,
   SetupFailure,
   TakeInWatch,
   TookIn,
@@ -55,7 +56,8 @@ import { ensureStateDirIgnored, STATE_DIR } from '../utils/fsHelpers';
 import { sanitizeSlug } from '../utils/prdStore';
 import { absorbRemoval, handoffOf, integrationBranchFor, noRemoval, PrepareFailedError, repoRootOf, SELF_REPO } from './isolationRecord';
 import { refusedRunLine, runRecordFault } from './savedRunCheck';
-import { isTaskWorkspaceOf, refuseUsersCheckout, removableUnder, runRootFor, stateRootOf, worktreesDirOf } from './stateRoot';
+import { mayNeedRun, openSessions, ownerMark, ownerOf, readBranchLog, type MarkedOwner } from './runOwner';
+import { isTaskWorkspaceOf, refuseUsersCheckout, removableUnder, runRootFor, samePlace, stateRootOf, worktreesDirOf } from './stateRoot';
 import { CHECKOUT_LOCK, takeCheckouts } from './checkoutTurn';
 import { integrationGoneNotice } from './mergeResultNotice';
 import { asPlumbing, cleanEnv, CONFLICTS_STAY, defaultExecFile, filtersOff, git, inEnglish, isAncestor, mergeDriversOff, OWN_MERGE, plainDiff, tryGit, withoutHooks, type Ancestry, type GitExecFn, type GitInvoker, type GitResult } from './gitExec';
@@ -846,15 +848,15 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     return paths;
   }
 
-  startRun(workspaceRoot: string, stateRoot?: string): Promise<IsolationRun> {
+  startRun(workspaceRoot: string, stateRoot?: string, owner?: RunOwner): Promise<IsolationRun> {
     return this.admin(stateRoot ?? workspaceRoot, async () => {
       if (stateRoot !== undefined) refuseUsersCheckout(workspaceRoot, stateRoot);
       const scan = await this.scanGroup(workspaceRoot);
       const paths = 'paths' in scan ? scan.paths : [SELF_REPO];
       const nested = 'paths' in scan ? scan.nested : [];
-      const run: IsolationRun = { id: this.mintRunId(), workspaceRoot, ...(stateRoot !== undefined ? { stateRoot } : {}), repos: [], shared: [], sharedRepos: [], tasks: {}, ...freshLedger() };
+      const run: IsolationRun = { id: this.mintRunId(), workspaceRoot, ...(stateRoot !== undefined ? { stateRoot } : {}), ...(owner?.child ? { rootSession: owner.session } : {}), repos: [], shared: [], sharedRepos: [], tasks: {}, ...freshLedger() };
       for (const repoPath of paths) {
-        const repo = await this.startRepo(run, repoPath);
+        const repo = await this.startRepo(run, repoPath, owner);
         if (repo) run.repos.push(repo);
         else run.sharedRepos.push(repoPath);
       }
@@ -870,7 +872,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   /** The repo's share of a new run, or null when it cannot be isolated and is to be shared instead. */
-  private async startRepo(run: IsolationRun, repoPath: string): Promise<IsolationRepo | null> {
+  private async startRepo(run: IsolationRun, repoPath: string, owner: RunOwner | undefined): Promise<IsolationRepo | null> {
     const root = repoRootOf(run.workspaceRoot, repoPath);
     const head = await this.tryGit(root, ['rev-parse', '--verify', '-q', 'HEAD']);
     if (!head.ok) return null;
@@ -883,10 +885,16 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       ...(branch ? { baseBranch: branch } : { startedDetached: true as const }),
       integrationBranch: integrationBranchFor(run.id),
     };
-    if (!(await this.tryGit(root, ['branch', repo.integrationBranch, baseRef])).ok) return null;
+    if (!(await this.makeIntegration(run, repo, baseRef, owner)).ok) return null;
     if (await this.acceptsWorktree(run, repo)) return repo;
     await this.tryGit(root, ['branch', '-D', repo.integrationBranch]);
     return null;
+  }
+
+  /** Makes the repo's integration branch at `at`, never over one that is there, with whose run it is in the branch's own log from its first moment ({@link ownerMark}). */
+  private makeIntegration(run: IsolationRun, repo: IsolationRepo, at: string, owner: RunOwner | undefined): Promise<GitResult> {
+    if (!owner) return this.tryGit(repo.root, ['branch', repo.integrationBranch, at]);
+    return this.tryGit(repo.root, ['update-ref', '--create-reflog', '-m', ownerMark(owner, stateRootOf(run)), `refs/heads/${repo.integrationBranch}`, at, '']);
   }
 
   /**
@@ -1073,7 +1081,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         const declared = declaredWrites(task, run.repos.map((repo) => repo.path));
         const restored = new Set(intent === 'restore' ? preserved.map((kept) => kept.repo) : []);
         // Every repo before the first worktree, so one git cannot remake leaves none made; a snapshot's task lands there too.
-        await this.remakeIntegrations(gone);
+        await this.remakeIntegrations(run, gone);
         // Not under a restore: kept work goes back onto the tip it is likeliest to fit, and new commits below it could only make it conflict.
         if (opts.takeIn && intent === 'fresh') await this.takeInBase(run, run.repos, opts.takeIn);
         for (const repo of run.repos) {
@@ -2143,9 +2151,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
    * it stood: at the run's start, or at the run's last commit the user has
    * merged, never at HEAD, whose commits since are the user's.
    */
-  private async remakeIntegrations(gone: ReadonlyArray<{ repo: IsolationRepo; at: string }>): Promise<void> {
+  private async remakeIntegrations(run: IsolationRun, gone: ReadonlyArray<{ repo: IsolationRepo; at: string }>): Promise<void> {
     for (const { repo, at } of gone) {
-      const made = await this.tryGit(repo.root, ['branch', repo.integrationBranch, at]);
+      const made = await this.makeIntegration(run, repo, at, ownerOf(run));
       if (!made.ok) throw new Error(`git could not make ${repo.integrationBranch} again${repo.path === SELF_REPO ? '' : ` in ${repo.path}`}: ${made.stderr.trim()}`);
     }
   }
@@ -2263,7 +2271,7 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   async reviewDiff(run: IsolationRun): Promise<string> {
     let diff = '';
     // Every repo first: a refusal is all a review gets, never part of a diff, and it remakes no other repo's branch.
-    await this.remakeIntegrations(await this.goneIntegrations(run));
+    await this.remakeIntegrations(run, await this.goneIntegrations(run));
     for (const repo of run.repos) {
       const prefixes = repo.path === SELF_REPO ? [] : [`--src-prefix=a/${repo.path}/`, `--dst-prefix=b/${repo.path}/`];
       const base = await ownWorkBase(this.gitInvoker, run, repo);
@@ -2819,15 +2827,17 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
       // A run is one unit across the group (ADR-0013): a repo it landed nothing in holds its branch at the base, which HEAD
       // contains, so only the whole group says whether it is over. A repo git could not read may be where it is alive.
       if (failed.length === 0) {
-        const alive = await this.aliveRuns(run, read);
-        for (const { repo, branches, checkedOut } of read) {
-          let ok = true;
-          for (const { branch, runId } of branches) {
-            if (runId === run.id || alive.has(runId) || checkedOut.has(branch)) continue;
-            if ((await this.deleteIfMerged(repo, branch)) === 'failed') ok = false;
+        const gitFailed = new Set<string>();
+        for (const runId of new Set(read.flatMap(({ branches }) => branches.map((b) => b.runId)))) {
+          // Judged and cleared a run at a time: its session may be opened again while others are.
+          if (runId === run.id || (await this.isAlive(run, runId, read))) continue;
+          for (const { repo, branches, checkedOut } of read) {
+            for (const { branch } of branches.filter((b) => b.runId === runId && !checkedOut.has(b.branch))) {
+              if ((await this.deleteIfMerged(repo, branch)) === 'failed') gitFailed.add(repo.path);
+            }
           }
-          if (!ok) failed.push(repo.path);
         }
+        failed.push(...read.map(({ repo }) => repo.path).filter((repoPath) => gitFailed.has(repoPath)));
       }
       if (failed.length > 0) throw new Error(`git failed clearing merged branches of earlier runs in ${failed.join(', ')}`);
     });
@@ -2855,42 +2865,67 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
   }
 
   /**
-   * The runs alive anywhere in the group: a worktree of theirs registered in
-   * any repo, their folder under the run worktrees directory holding anything
-   * but the snapshots its tasks read (an empty one is what a clean-up that
-   * kept the branches leaves, and snapshots outlast every task), or an
-   * integration branch in any repo whose HEAD does not hold it, one git cannot
-   * say of included.
+   * Whether `runId` is alive anywhere in the group: a worktree of it
+   * registered in any repo, its folder under the run worktrees directory
+   * holding anything but the snapshots its tasks read (an empty one is what a
+   * clean-up that kept the branches leaves, and snapshots outlast every task),
+   * an integration branch in any repo whose HEAD does not hold it, one git
+   * cannot say of included, or a session that may still need it. Only the last
+   * tells a run that has just started from an old one: both stand at HEAD with
+   * nothing else to show.
    */
-  private async aliveRuns(run: IsolationRun, read: readonly SweptRepo[]): Promise<Set<string>> {
-    const alive = new Set(read.flatMap(({ withWorktree }) => [...withWorktree]));
-    const worktrees = worktreesDirOf(stateRootOf(run));
-    for (const { repo, branches } of read) {
-      for (const { branch, runId } of branches) {
-        if (alive.has(runId) || runId === run.id) continue;
-        if (listDir(path.join(worktrees, runId)).some((name) => !isSnapshotsEntry(name))) alive.add(runId);
-        else if (branch === integrationBranchFor(runId) && (await this.isAncestor(repo.root, branch, 'HEAD')) !== 'yes') alive.add(runId);
-      }
+  private async isAlive(run: IsolationRun, runId: string, read: readonly SweptRepo[]): Promise<boolean> {
+    if (read.some(({ withWorktree }) => withWorktree.has(runId))) return true;
+    if (listDir(path.join(worktreesDirOf(stateRootOf(run)), runId)).some((name) => !isSnapshotsEntry(name))) return true;
+    const branch = integrationBranchFor(runId);
+    const within = read.filter(({ branches }) => branches.some((b) => b.branch === branch)).map(({ repo }) => repo.root);
+    for (const root of within) if ((await this.isAncestor(root, branch, 'HEAD')) !== 'yes') return true;
+    let owner: MarkedOwner | null = null;
+    let moved = false;
+    for (const root of within) {
+      // Each line counts as a move, and that setting of the user's adds some for a signed commit.
+      const log = await this.tryGit(root, ['-c', 'log.showSignature=false', 'reflog', 'show', '--format=%gs', `refs/heads/${branch}`, '--']);
+      if (!log.ok) return true;
+      const said = readBranchLog(log.stdout);
+      owner ??= said.owner;
+      moved ||= said.moved;
     }
-    return alive;
+    const root = stateRootOf(run);
+    const isOwn = (o: MarkedOwner): boolean => o.session === run.session && samePlace(o.root, root);
+    // A session has one run, and this one has just started or gone on: any other of its own is one it left.
+    if (owner) return !(isOwn(owner) && !owner.child) && mayNeedRun(owner, runId, moved);
+    return openSessions(root).some((other) => !isOwn(other) && mayNeedRun(other, runId, moved));
   }
 
   /**
    * Delete `branch` only if the repo's checked-out HEAD already contains it —
    * HEAD, not an upstream: what the user has checked out is what they merged
-   * into — and that is a merge, not a review checkout standing on the branch.
-   * `-d` rather than `-D`, so git also refuses a branch a worktree has checked
-   * out. `own` is the newest of its commits that is the run's work, where that
-   * is known: a take-in above it is in no user's branch, holds nothing but
-   * what came from there, and would have `-d` refuse; `-D` refuses a
-   * checked-out branch too.
+   * into — and that is a merge, not a review checkout standing on the branch,
+   * nor a branch any worktree has checked out. `own` is the newest of its
+   * commits that is the run's work, where that is known: a take-in above it is
+   * in no user's branch, and holds nothing but what came from there. Git
+   * deletes it only while it still stands where it was judged, so a commit
+   * landed on it meanwhile, by whatever process, keeps it.
    */
-  private async deleteIfMerged(repo: IsolationRepo, branch: string, own: string = branch): Promise<'deleted' | 'kept' | 'failed'> {
-    const merged = await this.isAncestor(repo.root, own, 'HEAD');
+  private async deleteIfMerged(repo: IsolationRepo, branch: string, own?: string): Promise<'deleted' | 'kept' | 'failed'> {
+    const ref = `refs/heads/${branch}`;
+    const read = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', ref]);
+    // Gone already: another session's clean-up took it.
+    if (!read.ok) return read.code === 1 ? 'kept' : 'failed';
+    const tip = read.stdout.trim();
+    const work = own ?? tip;
+    const merged = await this.isAncestor(repo.root, work, 'HEAD');
     if (merged !== 'yes') return merged === 'no' ? 'kept' : 'failed';
-    if (!(await this.inUserBranch(repo, own))) return 'kept';
-    const whole = own === branch || (await this.isAncestor(repo.root, branch, 'HEAD')) === 'yes';
-    return (await this.tryGit(repo.root, ['branch', whole ? '-d' : '-D', branch])).ok ? 'deleted' : 'failed';
+    if (!(await this.inUserBranch(repo, work))) return 'kept';
+    const held = await this.worktreeHolding(repo, branch);
+    if (!held || held.worktree) return held ? 'kept' : 'failed';
+    if (!(await this.tryGit(repo.root, ['update-ref', '-d', ref, tip])).ok) {
+      const now = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', ref]);
+      return now.ok && now.stdout.trim() === tip ? 'failed' : 'kept';
+    }
+    // What the user set for it, an upstream say, goes too, as with git's own delete; there is mostly none.
+    await this.tryGit(repo.root, ['config', '--local', '--remove-section', `branch.${branch}`]);
+    return 'deleted';
   }
 
   private async drain(): Promise<void> {

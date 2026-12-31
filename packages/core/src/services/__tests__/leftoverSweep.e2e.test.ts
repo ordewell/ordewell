@@ -4,6 +4,7 @@ import { join } from 'path';
 import { createEmptyPlan, type Task } from '../../models/Task';
 import { fakeConfig, removeDir } from '../../testing';
 import { loadSession, saveSession } from '../../utils/sessionStore';
+import { LeaseHost, SessionHeldError } from '../sessionLease';
 import { LeftoverMergeHold, LeftoverRefusal, LeftoverSweep } from '../leftoverSweep';
 import { ORDEWELL_FULL_MODE, ORDEWELL_MODES, ORDEWELL_READ_ONLY_MODE } from '../../plugins/builtin/ordewell.manifest';
 import { hasGit, create, git, task, roots, repo, pair, branches, replaceGitFile } from './gitWorktreeIsolationKit';
@@ -58,6 +59,47 @@ describe.skipIf(!hasGit)('LeftoverSweep', () => {
     expect(saved.plan.mergedRun).toBe(run.id);
     // Freeing a run is no change of the session's own: it keeps its place in the list.
     expect(saved.meta.updatedAt).toBe(updatedAt);
+  });
+
+  /** As a daemon holds a session while something of it is removed. */
+  const holdBy = (host: LeaseHost, dir: string) => (id: string) => {
+    const lease = host.lease(() => undefined);
+    lease.claim(id, dir);
+    return () => lease.release();
+  };
+
+  it('holds the session while its run is removed, so another window opens it before or after, never meanwhile', async () => {
+    const { dir, iso, record } = await savedKeptRun();
+    git(dir, 'merge', '-q', '--no-ff', '-m', 'Take it in', record.branch);
+    const window = new LeaseHost().lease(() => undefined);
+    let meanwhile: unknown;
+    const isolation = Object.assign(Object.create(iso) as typeof iso, {
+      discard: async (...args: Parameters<typeof iso.discard>) => {
+        try { window.claim(SESSION, dir); } catch (err) { meanwhile = err; }
+        return iso.discard(...args);
+      },
+    });
+
+    const result = await new LeftoverSweep({ workspace: dir, isolation, held: () => false, hold: holdBy(new LeaseHost(), dir) }).run();
+
+    expect(meanwhile).toBeInstanceOf(SessionHeldError);
+    expect(result.freed.runs).toBe(1);
+    window.claim(SESSION, dir);
+    window.release();
+  });
+
+  it('removes nothing of a session another window took since it was judged', async () => {
+    const { dir, iso, record, cwd } = await savedKeptRun();
+    git(dir, 'merge', '-q', '--no-ff', '-m', 'Take it in', record.branch);
+    const window = new LeaseHost().lease(() => undefined);
+    window.claim(SESSION, dir);
+
+    const result = await new LeftoverSweep({ workspace: dir, isolation: iso, held: () => false, hold: holdBy(new LeaseHost(), dir) }).run();
+
+    expect(result.freed.runs).toBe(0);
+    expect(existsSync(cwd)).toBe(true);
+    expect(branches(dir)).toContain(record.branch);
+    window.release();
   });
 
   it('lists a run holding a commit the user never merged, and leaves all of it in place', async () => {

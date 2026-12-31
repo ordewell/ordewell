@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { WebSocket } from 'ws';
-import { loadSession, saveSession, sessionDataDir, type IsolationRun, type LegacyPlanState } from '@ordewell/core';
+import { LeaseHost, loadSession, saveSession, sessionDataDir, SessionHeldError, type IsolationRun, type LegacyPlanState } from '@ordewell/core';
 import { FakeWorktreeIsolation } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../orchestratorPool';
 
@@ -57,6 +57,27 @@ describe('the leftovers sweep at a workspace\'s first socket', () => {
     await vi.waitFor(() => expect(listening.swept()).toEqual([{ type: 'leftovers_swept', workspace: root, freed: { bytes: 0, runs: 2 }, trimmed: { bytes: 0, sessions: 0 }, unmerged: 0, unreadable: 0 }]));
     expect(loadSession('s1', root)!.plan.isolation).toBeUndefined();
     expect(loadSession('s2', root)!.plan.mergedRun).toBe('run-s2');
+  });
+
+  it('holds each session while its run goes, so another window opens it before or after, and lets it go again', async () => {
+    const root = workspace();
+    const other = new LeaseHost({ id: 'other-window' }).lease(() => undefined);
+    const isolation = new FakeWorktreeIsolation();
+    isolation.runUnmerged = false;
+    const refused: unknown[] = [];
+    const discard = isolation.discard.bind(isolation);
+    isolation.discard = (run, opts) => {
+      try { other.claim(run.session!, root); } catch (err) { refused.push(err); }
+      return discard(run, opts);
+    };
+    const pool = new OrchestratorPool({ accountLimitCollectors: () => [], leaseHost: new LeaseHost({ id: 'this-daemon' }), leftovers: { isolation, delayMs: 60_000 } });
+    pools.push(pool);
+
+    expect((await pool.leftovers(root).run()).freed.runs).toBe(2);
+
+    expect(refused).toEqual([expect.any(SessionHeldError), expect.any(SessionHeldError)]);
+    other.claim('s1', root);
+    other.release();
   });
 
   it('counts what waits for the user, and sweeps a workspace once however many sockets open on it', async () => {

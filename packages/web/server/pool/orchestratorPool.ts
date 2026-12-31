@@ -69,6 +69,7 @@ import {
   loadSession,
   appendUserAction,
   processLeaseHost,
+  type SessionLease,
   SessionHeldError,
   leaseFile,
   readLeaseRecord,
@@ -656,6 +657,10 @@ export class OrchestratorPool {
       workspace: ws,
       isolation: this.leftoverDeps.isolation ?? createWorktreeIsolation({ config: new WebConfig() }),
       held: (sessionId) => this.holds(sessionId, ws) || (this.leaseHost ?? processLeaseHost()).peek(sessionId, ws) !== null,
+      hold: (sessionId) => {
+        const lease = this.leaseUnheld(sessionId, ws);
+        return () => lease.release();
+      },
       // As a session reads them, so a check on a runner whose read-only mode is not `plan` still holds a Merge (ADR-0055 D9).
       runnerModes: (runner) => this.registry.getManifest(runner)?.modes,
       trimAfterDays: () => this.settingsService.getRunSettings().logCleanupDays,
@@ -674,6 +679,16 @@ export class OrchestratorPool {
     });
   }
 
+  /** This daemon's lease of a session nobody has open, so that no other host opens it until it is let go. Throws who may have it. */
+  private leaseUnheld(sessionId: string, workspace: string): SessionLease {
+    // A program that was asleep, or a computer that just woke, has not refreshed its lease yet and still has the session open.
+    const holder = readLeaseRecord(leaseFile(sessionId, workspace));
+    if (holder && holder.pid !== process.pid && processAlive(holder.pid)) throw new SessionHeldError({ holder });
+    const lease = (this.leaseHost ?? processLeaseHost()).lease(() => undefined);
+    lease.claim(sessionId, workspace);
+    return lease;
+  }
+
   /**
    * Delete a session the sweep found unused, as a delete by hand does but
    * never past anything: work the user's branch lacks refuses it, and so does
@@ -682,11 +697,7 @@ export class OrchestratorPool {
    * again at each step whether a window here did. Throws to keep the session.
    */
   private async removeUnused(sessionId: string, workspace: string, assertUnused: () => void): Promise<void> {
-    // A program that was asleep, or a computer that just woke, has not refreshed its lease yet and still has the session open.
-    const holder = readLeaseRecord(leaseFile(sessionId, workspace));
-    if (holder && holder.pid !== process.pid && processAlive(holder.pid)) throw new SessionHeldError({ holder });
-    const lease = (this.leaseHost ?? processLeaseHost()).lease(() => undefined);
-    lease.claim(sessionId, workspace);
+    const lease = this.leaseUnheld(sessionId, workspace);
     try {
       const check = (): void => {
         const taken = lease.hold(sessionId, workspace);

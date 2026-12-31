@@ -8,6 +8,7 @@ import type { IRunner } from '../../interfaces/IRunner';
 import { createTask, type LegacyPlanState, type Task } from '../../models/Task';
 import { fakeConfig, FakeRunnerSession } from '../../testing';
 import { createWorktreeIsolation } from '../GitWorktreeIsolation';
+import { LeaseHost } from '../sessionLease';
 import { write } from './baseTakeInKit';
 import { git, task } from './gitWorktreeIsolationKit';
 import { makeSession } from './sessionTestKit';
@@ -30,6 +31,9 @@ export function mergeBy(cwd: string, integration: string, files: Record<string, 
   git(cwd, 'add', '-A');
   git(cwd, 'commit', '-q', '-m', 'Both sides');
 }
+
+/** This process, as every session here is one of its: a test that opens one again takes it from no other. */
+const host = new LeaseHost();
 
 export type RepairAct = (cwd: string, integration: string, prompt: string) => void | 'hang';
 
@@ -65,7 +69,7 @@ export function runningSession(dir: string, files: { change: Record<string, stri
   };
   const config = fakeConfig({ worktreeIsolation: true, conflictRepairAttempts: 2, ...over.config });
   const session = makeSession({
-    config, runner, broadcast, workspaceRoot: () => dir, sessionId: over.sessionId ?? 'session-1',
+    config, runner, broadcast, workspaceRoot: () => dir, sessionId: over.sessionId ?? 'session-1', leaseHost: host,
     isolation: createWorktreeIsolation({ config, resolvePath: async () => process.env.PATH ?? '' }),
     onNotice: (notice) => notices.push(notice.message),
   });

@@ -68,6 +68,13 @@ export interface LeftoverSweepDeps {
    */
   held(sessionId: string, plan: LegacyPlanState): boolean;
   /**
+   * Take the session's lease (ADR-0049) while its run is merged or removed,
+   * which takes git seconds: another host is refused it until the answer is
+   * called. Throws when one may have it. Without it, {@link held} is all that
+   * is asked, before and not during.
+   */
+  hold?(sessionId: string): () => void;
+  /**
    * The modes of a runner installed here, for what makes an AI task a check
    * (ADR-0031), as a session reads them from its registry. A runner it cannot
    * name, or no lookup at all, reads as unknown, and any AI task on it that
@@ -106,6 +113,9 @@ export class LeftoverMergeHold extends LeftoverRefusal {
 
 interface SavedRun { run: IsolationRun; goal: string; plan: LegacyPlanState; unreadable: string[] }
 type Actionable = SavedRun & { kind: 'safe' } | SavedRun & { kind: 'unmerged' };
+/** The bytes a freed run's folder held and the branches its unlanded work was kept on, or why it was not freed. */
+type Freed = { bytes: number; preserved: string[] } | { refused: string };
+const OPENED_MEANWHILE = 'The session was opened meanwhile: act on its run from the session.';
 type Judged = { kind: 'none' } | { kind: 'held' } | Actionable | SavedRun & { kind: 'unreadable' };
 
 /**
@@ -209,10 +219,14 @@ export class LeftoverSweep {
     const passed = flattenTasks(judged.plan.tasks).filter((t) => t.status === 'completed' && t.verdict?.outcome === 'pass');
     const workspaces = passed.flatMap((t) => judged.run.tasks[t.id]?.workspace ?? []);
     if (workspaces.length === 0) return;
+    await this.holding(sessionId, () => this.freeLandedHeld(sessionId, judged, passed.map((t) => t.id), workspaces, into));
+  }
+
+  private async freeLandedHeld(sessionId: string, judged: SavedRun, passed: readonly string[], workspaces: readonly string[], into: LeftoverSweepResult): Promise<void> {
     const saved = readSession(sessionId, this.deps.workspace);
     if (!saved || saved.plan.isolation?.run.id !== judged.run.id || this.deps.held(sessionId, saved.plan) || !this.anchored(judged.run)) return;
     const before = await bytesUnderAll(workspaces);
-    const removed = await this.deps.isolation.removeLandedWorktrees(judged.run, passed.map((t) => t.id)).catch((): string[] => []);
+    const removed = await this.deps.isolation.removeLandedWorktrees(judged.run, passed).catch((): string[] => []);
     if (removed.length === 0) return;
     into.freed.worktrees = (into.freed.worktrees ?? 0) + removed.length;
     into.freed.bytes += Math.max(0, before - (await bytesUnderAll(workspaces)));
@@ -240,6 +254,14 @@ export class LeftoverSweep {
    * Once that leaves nothing of the run their branch lacks, the run is freed.
    */
   async merge(sessionId: string, opts: { pastChecks?: boolean } = {}): Promise<{ result: IsolationMergeResult; freed: boolean }> {
+    const merged = await this.holding(sessionId, () => this.mergeHeld(sessionId, opts));
+    if (merged) return merged.answer;
+    // Why, in the words any act on an open session is refused in, unless it was closed again since.
+    await this.listed(sessionId);
+    throw new LeftoverRefusal(OPENED_MEANWHILE);
+  }
+
+  private async mergeHeld(sessionId: string, opts: { pastChecks?: boolean }): Promise<{ result: IsolationMergeResult; freed: boolean }> {
     const judged = await this.listed(sessionId);
     const checks = checksHolding(judged.run, judged.plan, this.deps);
     if (checks.length > 0 && opts.pastChecks !== true) throw new LeftoverMergeHold(checks);
@@ -332,10 +354,29 @@ export class LeftoverSweep {
    * the bytes freed and the branches unlanded work was kept on, or why not,
    * when the session was taken meanwhile or git kept a worktree back.
    */
-  private async free(sessionId: string, run: IsolationRun, opts: { merged: boolean }): Promise<{ bytes: number; preserved: string[] } | { refused: string }> {
+  private async free(sessionId: string, run: IsolationRun, opts: { merged: boolean }): Promise<Freed> {
+    return (await this.holding(sessionId, () => this.freeHeld(sessionId, run, opts)))?.answer ?? { refused: OPENED_MEANWHILE };
+  }
+
+  /** What `act` answers, done while no other host can open the session; null, and nothing done, when one has it. */
+  private async holding<T>(sessionId: string, act: () => Promise<T>): Promise<{ answer: T } | null> {
+    let letGo: (() => void) | undefined;
+    try {
+      letGo = this.deps.hold?.(sessionId);
+    } catch {
+      return null;
+    }
+    try {
+      return { answer: await act() };
+    } finally {
+      letGo?.();
+    }
+  }
+
+  private async freeHeld(sessionId: string, run: IsolationRun, opts: { merged: boolean }): Promise<Freed> {
     // Asked again just before: a session opened since adopts the run as its own.
     const saved = readSession(sessionId, this.deps.workspace);
-    if (!saved || saved.plan.isolation?.run.id !== run.id || this.deps.held(sessionId, saved.plan)) return { refused: 'The session was opened meanwhile: act on its run from the session.' };
+    if (!saved || saved.plan.isolation?.run.id !== run.id || this.deps.held(sessionId, saved.plan)) return { refused: OPENED_MEANWHILE };
     if (!this.anchored(run)) return { refused: 'The saved run does not lead to this workspace\'s own run folder, so nothing of it was removed.' };
     const folder = runFolderOf(run);
     const before = await bytesUnder(folder);

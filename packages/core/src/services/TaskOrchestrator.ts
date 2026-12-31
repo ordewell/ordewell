@@ -686,6 +686,7 @@ export class TaskOrchestrator {
       },
       landedOn: (taskId) => landedOnOf(taskId, store.allTasks),
       ...(options.sessionId ? { sessionId: options.sessionId } : {}),
+      ...(options.treeId ? { treeId: options.treeId } : {}),
       ...(options.actsForUser ? { actsForUser: options.actsForUser } : {}),
       placeOf: (taskId) => store.placeOf(taskId),
       taskLabels: () => {
