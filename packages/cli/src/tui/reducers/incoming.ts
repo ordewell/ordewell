@@ -60,15 +60,28 @@ const scriptBodyFields = (t: RunTask): Pick<TaskView, 'commands' | 'script' | 't
   ...(typeof t.timeoutMs === 'number' ? { timeoutMs: t.timeoutMs } : {}),
 });
 
-/** A loop's check (ADR-0045), with the verdict that tells it between rounds from a failure; nothing on any other task. */
-const loopFields = (t: RunTask): Pick<TaskView, 'loop' | 'loopRound' | 'verdict'> => {
+/** A loop's check (ADR-0045); nothing on any other task. */
+const loopFields = (t: RunTask): Pick<TaskView, 'loop' | 'loopRound'> => {
   if (!t.loop || !Array.isArray(t.loop.body)) return {};
   return {
     loop: { body: t.loop.body.map((id) => planLabel(id)), maxRounds: t.loop.maxRounds },
     ...(typeof t.loopRound === 'number' ? { loopRound: t.loopRound } : {}),
-    ...(t.verdict ? { verdict: { outcome: t.verdict.outcome, ...(t.verdict.reported ? { reported: t.verdict.reported } : {}) } } : {}),
   };
 };
+
+/**
+ * What the evidence said: it tells a check between rounds from a failure
+ * (ADR-0045), and a task a restart cut from one that failed (ADR-0081).
+ */
+const verdictField = ({ verdict }: RunTask): Pick<TaskView, 'verdict'> => (verdict
+  ? {
+      verdict: {
+        outcome: verdict.outcome,
+        ...(verdict.reported ? { reported: verdict.reported } : {}),
+        ...(verdict.reason ? { reason: planText(verdict.reason) } : {}),
+      },
+    }
+  : {});
 
 /**
  * One run-view task as the pane's `TaskView`, its subtasks already made: every
@@ -126,6 +139,7 @@ function runTaskToView(t: RunTask, subtasks: TaskView[] | undefined): TaskView {
     ...(t.handoff ? { handoff: t.handoff } : {}),
     ...scriptBodyFields(t),
     ...loopFields(t),
+    ...verdictField(t),
     ...(Array.isArray(t.skills) && t.skills.length > 0 ? { skills: t.skills.map((name) => planLabel(name)) } : {}),
     ...(t.addedBy ? { addedBy: t.addedBy } : {}),
     ...(Array.isArray(t.mergeGate) && t.mergeGate.length > 0 ? { mergeGate: t.mergeGate.map((title) => planLabel(title)) } : {}),

@@ -1,6 +1,9 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import * as path from 'path';
 import { describe, it, expect } from 'vitest';
-import { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, grepRegexFromProbe, toPosixClasses, filterFallbackByAnchoredInclude, globMatcher, applyHeadLimit, printedRows, formatSearchOutput, searchOutcome } from '../ripgrepArgs';
+import { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, GREP_PCRE_PROBE_ARGS, grepRegexFromProbe, type GrepRegex, toPosixClasses, filterFallbackByAnchoredInclude, globMatcher, applyHeadLimit, printedRows, formatSearchOutput, searchOutcome } from '../ripgrepArgs';
 import { SEARCH_EXCLUSIONS } from '../../interfaces/IFileSystem';
 
 describe('buildGrepArgs', () => {
@@ -197,6 +200,39 @@ describe('buildFallbackGrepArgs', () => {
     const args = buildFallbackGrepArgs('literal(text)', { literal: true }, '/repo');
     expect(args).toContain('-F');
     expect(args).not.toContain('-P');
+  });
+});
+
+// Against the host's own grep, on Windows too: Git's splits an unquoted argument at a `\r`.
+describe('the grep fallback and `$` at a line end', () => {
+  const regexes: GrepRegex[] = grepRegexFromProbe(spawnSync('grep', GREP_PCRE_PROBE_ARGS).status) === 'pcre' ? ['ere', 'pcre'] : ['ere'];
+
+  function linesFound(text: string, pattern: string, regex: GrepRegex): number[] {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ordewell-grep-'));
+    try {
+      writeFileSync(path.join(dir, 'a.txt'), text);
+      const run = spawnSync('grep', ['-H', ...buildFallbackGrepArgs(pattern, {}, dir, regex)], { encoding: 'utf8' });
+      expect(run.stderr).toBe('');
+      return [...run.stdout.matchAll(/:(\d+):/g)].map((match) => Number(match[1]));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('has a pattern it widened quoted on Windows, where an unquoted one with a `?` loses its backslashes', () => {
+    // A space is what has the argument quoted there.
+    for (const regex of ['pcre', 'ere'] as const) expect(buildFallbackGrepArgs('end\\.$', {}, '/repo', regex).at(-2)).toContain(' ');
+  });
+
+  it.each(regexes.flatMap((regex) => ['\r\n', '\n'].map((end) => [regex, JSON.stringify(end), end] as const)))('finds the same lines with %s where they end %s', (regex, _shown, end) => {
+    // `end;r` is what `end;$` would find too if the `\r` it is widened by lost its backslash.
+    const text = ['end;', 'end; more', '', 'cost $5', 'end;r', ''].join(end);
+    expect(linesFound(text, 'end;$', regex)).toEqual([1]);
+    expect(linesFound(text, '^$', regex)).toEqual([3]);
+    expect(linesFound(text, 'more$|5$', regex)).toEqual([2, 4]);
+    // An escaped `$`, and one in a class, are the character and not the end.
+    expect(linesFound(text, '\\$[0-9]$', regex)).toEqual([4]);
+    expect(linesFound(text, '[$]5', regex)).toEqual([4]);
   });
 });
 

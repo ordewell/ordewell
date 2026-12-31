@@ -38,6 +38,18 @@ function rgGlob(glob: string): string {
   return glob.replace(/^(!?)(?:\.\/)+/, '$1/');
 }
 
+/** An escape or a class, which keep a `$` they hold, or else a `$` that ends the pattern, a branch or a group. */
+const ESCAPE_CLASS_OR_END = /\\.|\[\^?\]?(?:\\.|\[:\^?[a-z]+:\]|[^\\\]])*\]|\$(?=$|[|)])/gs;
+
+/**
+ * `pattern` with each such `$` matching before the `\r` of a CRLF line end too,
+ * which rg and grep leave on the line. A line without one matches as it did,
+ * and so does a pattern that names the `\r` itself, which rg's `--crlf` refuses.
+ */
+function endBeforeCr(pattern: string, cr: string): string {
+  return pattern.replace(ESCAPE_CLASS_OR_END, (token) => (token === '$' ? `${cr}?$` : token));
+}
+
 export interface GrepInvocation {
   args: string[];
   /** Rows beyond this are dropped by the caller — see `applyHeadLimit`. */
@@ -78,7 +90,7 @@ export function buildGrepArgs(pattern: string, opts: GrepOptions, root: string):
   }
 
   // `-e` and `--` keep a pattern or path that begins with `-` from being read as a flag.
-  args.push('-e', pattern, '--', root);
+  args.push('-e', opts.literal ? pattern : endBeforeCr(pattern, '\\r'), '--', root);
   return { args, headLimit: opts.headLimit ?? 100 };
 }
 
@@ -246,8 +258,18 @@ export function buildFallbackGrepArgs(pattern: string, opts: GrepOptions, root: 
   }
   if (opts.include) args.push(`--include=${opts.include}`);
   for (const dir of SEARCH_EXCLUSIONS) args.push(`--exclude-dir=${dir}`);
-  args.push('-e', !opts.literal && regex === 'ere' ? toPosixClasses(pattern) : pattern, root);
+  args.push('-e', opts.literal ? pattern : fallbackPattern(pattern, regex), root);
   return args;
+}
+
+function fallbackPattern(pattern: string, regex: GrepRegex): string {
+  // ERE reads `\r` as the letter in GNU grep, so it takes the byte itself.
+  const ended = endBeforeCr(pattern, regex === 'pcre' ? '\\r' : '\r');
+  const translated = regex === 'pcre' ? ended : toPosixClasses(ended);
+  // Git for Windows' grep takes an unquoted argument with a `?` for a file glob
+  // and drops its backslashes, and splits one at a bare `\r`. A space has it
+  // quoted; it is in a branch that matches no line.
+  return ended === pattern ? translated : `${translated}|a^ `;
 }
 
 /** `*`, `?`, `**`, `**\/`, a `{a,b}` choice or one literal character. */

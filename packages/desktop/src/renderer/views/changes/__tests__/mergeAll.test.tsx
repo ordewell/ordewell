@@ -167,8 +167,7 @@ describe('Merge all', () => {
     const { store, run } = await setup(OVERLAP, 'stash', { 'git.stashPop': { ok: false, status: 409, error } });
     await run();
     await act(async () => { await banner(store, 'changes.restoreStash')!.actions![0]!.run(); });
-    expect(banner(store, 'changes.restoreStash')?.body).toMatch(/: /);
-    expect(banner(store, 'changes.restoreStash')?.body?.endsWith(`: ${error}${added}`)).toBe(true);
+    expect(banner(store, 'changes.restoreStash')?.body).toBe(`${error}${added}`);
   });
 
   it('stops before the merge when the stash fails, and says so', async () => {
