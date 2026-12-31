@@ -27,7 +27,8 @@ export interface PlanGraphProps {
   host: DaemonHost;
   api: FrameApi;
   /** The plan has a dependency loop, so no order exists: the tab falls back to the List and says why. */
-  onCannotDraw(reason: string): void;
+  /** Answers with what takes it back, once the plan can be drawn or the graph is gone. */
+  onCannotDraw(reason: string): () => void;
 }
 
 type MenuState =
@@ -135,7 +136,7 @@ function SessionGraph({ host, api, onCannotDraw }: PlanGraphProps): JSX.Element 
   }, [children, sessionId]);
 
   const reason = read.ok ? null : read.reason;
-  useEffect(() => { if (reason) onCannotDraw(reason); }, [reason, onCannotDraw]);
+  useEffect(() => (reason ? onCannotDraw(reason) : undefined), [reason, onCannotDraw]);
 
   // It opens where it was left, else at the present work: the whole plan is wider than the window, and its oldest stage is no news.
   const scrolled = useRef({ left: 0, top: 0 });

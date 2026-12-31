@@ -223,7 +223,25 @@ describe('Merge all', () => {
     await run();
     expect(runCommand).toHaveBeenCalledWith(FOCUS_COMMIT_COMMAND);
     expect(banner(store, 'changes.mergeAll')?.title).toBe('Your overlapping files could not be staged');
+    // The workspace's own repository needs no name, as in the restore notice.
+    expect(banner(store, 'changes.mergeAll')?.body).toBe('Index.lock exists');
     expect(daemon.calls('plans.isolationMerge')).toEqual([]);
+  });
+
+  it.each<[string, Parameters<typeof setup>, 'run' | 'stashAndMerge']>([
+    ['Your overlapping files could not be staged', [OVERLAP, 'commit', { 'git.stage': { ok: false, status: 500, error: 'index.lock exists' } }], 'run'],
+    ['Merge all could not check your checkout', [null, 'merge'], 'run'],
+    ['Merge all stopped: your changes could not be stashed', [OVERLAP, 'stash', { 'git.stash': { ok: false, status: 500, error: 'index.lock exists' } }], 'run'],
+    ['Stash and merge is not offered now', [OVERLAP, null, {}, async () => null, [runTask({ id: 't3', order: 3, title: 'Deploy', status: 'in_progress', ops: true })]], 'stashAndMerge'],
+  ])('lets "%s" be dismissed', async (title, args, by) => {
+    const { store, host, run } = await setup(...args);
+    if (by === 'run') await run();
+    else await act(() => stashAndMerge(store.api, host));
+    const said = banner(store, 'changes.mergeAll')!;
+    expect(said.title).toBe(title);
+    expect(said.actions?.map((action) => action.label)).toEqual(['Dismiss']);
+    await act(async () => { await said.actions![0]!.run(); });
+    expect(banner(store, 'changes.mergeAll')).toBeUndefined();
   });
 
   it('asks again beside a running ops task, in a dialog, and sends each yes it was given (ADR-0020)', async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback } from 'react';
 import { Workflow } from 'lucide-react';
 import { planProgressCount, withRunStatus } from '@ordewell/core/plan-utils';
 import type { FrameApi, PlanProgress, Unregister } from '../../frame/api';
@@ -14,14 +14,11 @@ import { currentPlanList } from './currentPlanList';
  * Design slice 10 owns the graph itself.
  */
 export function PlanGraphTab({ host, api }: { host: DaemonHost; api: FrameApi }): JSX.Element {
-  const banner = useRef<Unregister | null>(null);
-  useEffect(() => () => banner.current?.(), []);
-
   // A dependency loop has no layers to draw: say so; the plan panel's list still shows it (design W5).
-  const cannotDraw = useCallback((reason: string) => {
-    banner.current?.();
-    banner.current = api.showBanner({ id: 'plan.graph.cycle', tone: 'warning', title: 'The graph cannot draw this plan', body: reason });
-  }, [api]);
+  const cannotDraw = useCallback(
+    (reason: string) => api.showBanner({ id: 'plan.graph.cycle', tone: 'warning', title: 'The graph cannot draw this plan', body: reason }),
+    [api],
+  );
 
   return (
     <div className="session-plan">

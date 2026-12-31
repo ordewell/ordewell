@@ -216,6 +216,7 @@ export function register(api: FrameApi): Unregister {
       show('held', {
         id: 'held',
         tone: 'warning',
+        standing: true,
         title: `Reconnecting to ${who} on :${link.holder.port}…`,
         body: `Its process (pid ${link.holder.pid}) still holds this session. The plan is shown as it was last seen.`,
       });

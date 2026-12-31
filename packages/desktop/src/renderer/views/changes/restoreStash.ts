@@ -3,7 +3,7 @@ import { callDaemon, messageOf } from '../../session/daemon';
 import { windowStore } from '../../session/desktopHostEnv';
 import { onCheckoutChange } from '../checkout/checkoutEvents';
 import { readBranches, readRepos, type Branches } from '../git/gitData';
-import { repoName } from './preflight';
+import { repoLine } from './preflight';
 
 /*
  * Restore my changes (ADR-0062 G8): the offer to give back what Ordewell
@@ -62,9 +62,7 @@ export async function restoreStashes(api: FrameApi, stashes: readonly MadeStash[
       const message = messageOf(error);
       const stash = sha.slice(0, 12);
       // The daemon names the stash itself; a lost connection or an older daemon does not.
-      // The workspace's own repository needs no name, so what was said starts the sentence.
-      const line = repo === '.' ? message.charAt(0).toUpperCase() + message.slice(1) : `${repoName(repo)}: ${message}`;
-      said.push(`${line}${message.includes(stash) ? '' : ` Your changes are kept in stash ${stash}.`}`);
+      said.push(`${repoLine(repo, message)}${message.includes(stash) ? '' : ` Your changes are kept in stash ${stash}.`}`);
     }
   }
   return said;

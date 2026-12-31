@@ -318,6 +318,8 @@ describe('a session another Ordewell daemon holds (W16)', () => {
     const away = await screen.findByRole('region', { name: "Reconnecting to the TUI's daemon on :49213…" });
     expect(away).not.toHaveTextContent(':3700');
     expect(within(away).queryByRole('button', { name: 'Continue here' })).not.toBeInTheDocument();
+    // It goes by itself once the daemon answers: nothing to dismiss, and nothing to lose by accident.
+    expect(within(away).queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument();
 
     w.daemon.joinWith({ ok: true, holder: HOLDER });
     await waitFor(() => expect(screen.queryByRole('region', { name: /Reconnecting to the TUI/ })).not.toBeInTheDocument(), { timeout: 15_000 });

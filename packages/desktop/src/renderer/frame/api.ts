@@ -113,6 +113,8 @@ export interface Banner {
   title: string;
   body?: string;
   actions?: BannerAction[];
+  /** It goes by itself once it is no longer true. Without this, a banner with no actions gets a Dismiss. */
+  standing?: boolean;
 }
 
 /** The plan panel header's progress and its rail's counts. */

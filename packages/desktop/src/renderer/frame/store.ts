@@ -275,15 +275,17 @@ export class FrameStore {
       setReadOnly: (readOnly: boolean) => {
         if (readOnly !== this.state.readOnly) this.set({ readOnly });
       },
-      showBanner: (banner: Banner) => {
+      showBanner: (asked: Banner) => {
+        const close = (): void => {
+          if (this.state.banners.includes(banner)) this.set({ banners: this.state.banners.filter((other) => other !== banner) });
+        };
+        const banner: Banner = asked.standing || asked.actions?.length ? asked : { ...asked, actions: [{ label: 'Dismiss', run: close }] };
         const existing = this.state.banners.find((other) => other.id === banner.id);
         const banners = [...this.state.banners.filter((other) => other.id !== banner.id), banner];
         this.set({ banners });
         // A body that changes as time passes is the same banner: only a new title is said again.
         if (existing?.title !== banner.title) this.api.announce(banner.title);
-        return () => {
-          if (this.state.banners.includes(banner)) this.set({ banners: this.state.banners.filter((other) => other !== banner) });
-        };
+        return close;
       },
       announce: (message: string) => {
         this.set({ announcement: { text: message, serial: this.state.announcement.serial + 1 } });

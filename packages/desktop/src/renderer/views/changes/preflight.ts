@@ -48,6 +48,11 @@ export function repoName(repo: string): string {
   return repo === '.' ? 'the workspace' : repo;
 }
 
+/** What was said about one repository. The workspace's own needs no name, so what was said starts the line. */
+export function repoLine(repo: string, said: string): string {
+  return repo === '.' ? said.charAt(0).toUpperCase() + said.slice(1) : `${repoName(repo)}: ${said}`;
+}
+
 type Handoff = Pick<IsolationHandoff, 'repos' | 'landed'>;
 
 /**
