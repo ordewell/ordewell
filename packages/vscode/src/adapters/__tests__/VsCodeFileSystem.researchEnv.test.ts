@@ -30,4 +30,13 @@ describe.skipIf(process.platform === 'win32')('the research shell VS Code starts
 
     expect(result.output).toContain('hook= token= marker= probe=kept');
   });
+
+  it('reports both streams of a failing command, the errors first', async () => {
+    const fsAdapter = new VsCodeFileSystem(root);
+    fsAdapter.setApproval({ request: async () => true } as unknown as IApproval);
+
+    const result = await fsAdapter.bash('echo "test adds ... FAILED"; echo "error: test failed" >&2; exit 101');
+
+    expect(result).toMatchObject({ success: false, output: 'Command exited 101:\nerror: test failed\n[stdout]\ntest adds ... FAILED' });
+  });
 });

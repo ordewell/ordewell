@@ -121,3 +121,22 @@ export function headLines(text: string, maxChars: number): string {
   const first = text.indexOf('\n');
   return tooLong(first < 0 ? text.length : first, 'show');
 }
+
+/**
+ * What a command that failed printed: stderr, then stdout under its own mark
+ * (`cargo test` names the failing test on stdout, and says on stderr only that
+ * one failed). Each stream is cut by {@link headLines} and says that it was,
+ * and a long stderr still leaves stdout a quarter of `maxChars`.
+ */
+export function failedStreams(out: string, err: string, maxChars: number): { text: string; truncated: boolean } {
+  let truncated = false;
+  const cut = (text: string, room: number, name: string): string => {
+    if (text.length <= room) return text;
+    truncated = true;
+    return `${headLines(text, room)}\n[... ${name} truncated, ${text.length} chars in all]`;
+  };
+  if (!out || !err) return { text: cut(err || out, maxChars, 'output'), truncated };
+  const errors = cut(err, maxChars, 'stderr');
+  const rest = cut(out, Math.max(maxChars - errors.length, maxChars / 4), 'stdout');
+  return { text: `${errors}\n[stdout]\n${rest}`, truncated };
+}

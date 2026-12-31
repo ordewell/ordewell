@@ -398,7 +398,7 @@ describe('PoolFileSystem', () => {
         const result = await new Exposed(tmpDir).exec('cat long-stderr.txt >&2; exit 1');
         expect(result.success).toBe(false);
         expect(result.output, `cut ${into} chars in`).not.toContain(line.slice(into, into + 8));
-        expect(result.output.split('\n').at(-1), `cut ${into} chars in`).toBe(filler);
+        expect(result.output.split('\n').slice(-2), `cut ${into} chars in`).toEqual([filler, expect.stringMatching(/truncated/)]);
       }
     });
 
@@ -423,6 +423,14 @@ describe('PoolFileSystem', () => {
       const result = await fsAdapter.bash('cat nonexistent-file');
       expect(result.success).toBe(false);
       expect(result.output).toMatch(/exited \d+/);
+    });
+
+    it('reports both streams of a failing command, the errors first', async () => {
+      const approving = new PoolFileSystem(tmpDir);
+      approving.setApproval({ request: async () => true });
+
+      const result = await approving.bash('echo "test adds ... FAILED"; echo "error: test failed" >&2; exit 101');
+      expect(result).toMatchObject({ success: false, output: 'Command exited 101:\nerror: test failed\n[stdout]\ntest adds ... FAILED' });
     });
 
     describe('an auto-tier command whose argument names a path outside the workspace', () => {

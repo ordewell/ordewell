@@ -362,7 +362,7 @@ export { TaskLogRecorder } from './services/TaskLogRecorder';
 export type { TaskLogRecorderDeps } from './services/TaskLogRecorder';
 export * from './services/mcp';
 export * from './utils/shell';
-export { headLines } from './utils/lineTail';
+export { failedStreams } from './utils/lineTail';
 export {
   planDirectLaunch,
   windowsCommandLine,
