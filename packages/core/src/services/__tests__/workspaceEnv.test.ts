@@ -399,4 +399,18 @@ describe('parseEnvFile', () => {
     // `~/` is joined onto the home natively.
     expect(env).toEqual({ A: join('/h', 'x'), B: `${join('/h', 'x')}/y`, C: '$A', D: '' });
   });
+
+  it('leaves out a comment after a value, quoted, bare or empty', () => {
+    const env = parseEnvFile([
+      'A="https://proxy.example" # the "work" proxy',
+      "B='x # y' # it's kept",
+      'C= # not set here',
+      "D=don't # note",
+      'E=a#b',
+      'F="{"a": "# 1"}" # "json"',
+      'G="C:\\dir\\"',
+    ].join('\n'), {}, '/h');
+
+    expect(env).toEqual({ A: 'https://proxy.example', B: 'x # y', C: '', D: "don't", E: 'a#b', F: '{"a": "# 1"}', G: 'C:\\dir\\' });
+  });
 });

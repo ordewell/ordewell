@@ -44,14 +44,19 @@ function commentStart(raw: string): number {
   return -1;
 }
 
+/** `raw`, the text after a line's `=`, without a comment at its end and the space around it. */
+export function withoutComment(raw: string): string {
+  const comment = commentStart(raw);
+  return (comment === -1 ? raw : raw.slice(0, comment)).trim();
+}
+
 /**
  * What `raw`, the text after a line's `=`, sets: a comment at its end, the
  * space around it and its quotes dropped. A `#` inside a key, a URL or quotes
  * stays.
  */
 export function envFileValue(raw: string): string {
-  const comment = commentStart(raw);
-  return unquote((comment === -1 ? raw : raw.slice(0, comment)).trim());
+  return unquote(withoutComment(raw));
 }
 
 /**
