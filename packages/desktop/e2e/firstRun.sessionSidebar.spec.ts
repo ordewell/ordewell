@@ -108,6 +108,8 @@ test('Stop during the first turn stops the daemon\'s turn, which never completes
     // The send button turns into the turn's Stop while a turn is in flight.
     await editor.locator('.chat-input').getByRole('button', { name: /^Stop/ }).click();
     await expect(composer).toBeEditable({ timeout: 30_000 });
+    // The window shows the turn as stopped before the daemon has heard of it: a reply let go in between is a plan that came first.
+    await expect.poll(() => planner.abandoned(), { timeout: 30_000 }).toBeGreaterThan(0);
   });
 
   await test.step('the planner would reply now: the stopped turn does not complete', async () => {
@@ -117,6 +119,6 @@ test('Stop during the first turn stops the daemon\'s turn, which never completes
       && await planPanel.getByRole('button', { name: PLANNED }).count() === 0
       && await editor.getByText(PLANNED).count() === 0
     );
-    await holdsFor(15_000, noPlan, `no plan for the stopped first turn, in the window or saved (the daemon's turn was ${planner.abandoned() > 0 ? 'abandoned' : 'still waiting on the planner'})`);
+    await holdsFor(15_000, noPlan, 'no plan for the stopped first turn, in the window or saved');
   });
 });
