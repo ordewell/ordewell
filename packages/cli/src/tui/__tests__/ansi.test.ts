@@ -54,6 +54,10 @@ describe('sanitize', () => {
     expect(sanitize('a\tb')).toBe('a b');
   });
 
+  it('keeps the depth of a line indented with tabs, to the next column of four', () => {
+    expect(sanitize('if ok {\n\treturn\n\t\tdeep\tend\n  \tmixed')).toBe('if ok {\n    return\n        deep end\n    mixed');
+  });
+
   it('is why a tab would otherwise be measured as free width', () => {
     // string-width's own documented behaviour, and the reason a literal tab
     // slipping past `sanitize` renders wider than any layout math believes.

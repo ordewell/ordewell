@@ -77,7 +77,8 @@ export function stripAnsi(text: string): string {
  * frame, which during a run is every 120ms.
  *
  * So it is dropped at the door rather than fought with downstream: tabs and CR
- * normalize (a tab is eight columns wide on screen and zero to `width()`),
+ * normalize (a tab is eight columns wide on screen and zero to `width()`; one
+ * that indents a line keeps its depth, as Markdown nests a list by it),
  * newlines survive because wrapping is built on them, and nothing else that
  * isn't a printable character gets through.
  */
@@ -85,8 +86,16 @@ export function sanitize(text: string): string {
   return text
     .replace(ESCAPE, '')
     .replace(/\r\n?/g, '\n')
+    .replace(/^[ \t]+/gm, spacesFor)
     .replace(/\t/g, ' ')
     .replace(CONTROL, '');
+}
+
+/** An indent with its tabs as spaces, up to the next column of four each: Markdown's tab stop. */
+function spacesFor(indent: string): string {
+  let out = '';
+  for (const char of indent) out += char === '\t' ? ' '.repeat(4 - (out.length % 4)) : char;
+  return out;
 }
 
 /**
