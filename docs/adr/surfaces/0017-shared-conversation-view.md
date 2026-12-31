@@ -166,7 +166,9 @@ own presentation; it never re-derives the conversation from raw messages.
   second says little at that width and pushes the next agent off the screen,
   but both of a failure's; the TUI puts it after the state on the one row, and
   takes a second only for a running one's work or a failure's reason that does
-  not fit. The whole closed card is the switch and its name says what opening
+  not fit. The phone, and a webview too narrow for it, leave the
+  model to the open card and the accessible name, and where the state does not
+  fit beside the brief it takes a row and the answer keeps one. The whole closed card is the switch and its name says what opening
   adds; open, it holds the full brief, the steps, and the answer drawn as
   Markdown. The TUI keeps one detail toggle, ctrl+o, that shows every block's
   arguments, full output, subagent children and digests at once. VS Code folds
@@ -407,3 +409,4 @@ the same word.)
 - 2026-12-22 — U1: the Tasks total is drawn only when an attempt reported a cost, and names the runners that did not by their display names. Seen while recording a demo: `Tasks total: claude-code reports no cost` said nothing a reader could use.
 - 2026-12-28 — U1: a call whose runner states no cost is priced at list price from models.dev until one is stated; charged money and what a subscription covers are never added up; the Tasks total says once that some costs are unknown and that the planner is not in it. Reverses "no estimate made by Ordewell". Seen in one long run: 36 of 662 Claude Code attempts, one of 48 million tokens, held no cost, and $2,870 nobody was charged stood in one sum with the $3 that were, with no word to tell them apart. A stated cost takes the place only of the calls it holds, and the last call Codex tells of again as it resumes a thread is not counted twice.
 - 2026-12-29 — X1: a working line leads with the first sentence of the run's newest thought; a finished line is unchanged. Seen live: Pi tasks on a local model (`faf/mistral-5-nano`) wrote no text between their calls, only thinking, so a task of 165 calls was one folded line until its answer.
+- 2026-12-31 — X1: a closed subagent on the phone, or in a very narrow webview, leaves out the model. Seen on the phone at a large text size: the model took the room and the card read `Fi… cl… done`.
