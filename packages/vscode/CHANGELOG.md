@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## [0.20.3] - 2026-12-31
+
+**Two sessions started at the same moment in one project no longer get in each other's
+way, and files saved on Windows are read and searched like all others.**
+
+### Fixed
+
+- Two sessions started at the same moment in one project no longer get in each other's
+  way. Before, one of them could stop before its tasks were done (#1022).
+- When Ordewell is killed while a run starts, the next start clears what that one left
+  behind (#1022).
+- Settings files that a Windows editor saved with a byte-order mark are now read: the
+  project's MCP servers, Codex's `config.toml`, Claude Code's and Cline's settings,
+  `package.json` and `pnpm-workspace.yaml` (#1020; thanks @FayazNoor).
+- In files with Windows line ends, the built-in agent's search shows short project paths,
+  as in any other file (#1021; thanks @FayazNoor), and a search pattern that ends in `$`
+  finds its lines (#1024).
+- In a very narrow sidebar, a closed subagent shows what it is about, not only a few
+  letters of it. Open it to see its model (#1023).
+
 ## [0.20.2] - 2026-12-31
 
 **When a task asks you a question, you can now answer it in your own words, and a long
