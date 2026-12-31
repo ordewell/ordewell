@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { INTERRUPTED_REASON } from '@ordewell/core';
 import type { AccountLimitSnapshot, ExecutionCommand, StreamStamp, TaskLogEvent } from '@ordewell/core';
 import { TaskLogViewHost, type TaskLogSubject, type TaskLogViewPort } from '../TaskLogViewHost';
 import { taskLogPage, taskLogTail } from '@ordewell/core/plan-utils';
@@ -509,5 +510,12 @@ describe('a log that is read from its end', () => {
     const { host, numbers } = paged({ knows: false });
     expect(numbers()).toHaveLength(150);
     expect(host.status().earlier).toBeUndefined();
+  });
+});
+
+describe('the header of a task a restart cut off (ADR-0081)', () => {
+  it('reads Interrupted, from the verdict of the task the host holds', () => {
+    const cut = (): TaskLogSubject => ({ ...running(), task: { ...running().task!, status: 'failed', verdict: { outcome: 'fail', reason: INTERRUPTED_REASON, checks: [], decidedAt: '2026-10-01T00:00:00Z' } } });
+    expect(fake({ subject: cut }).host.status().header.state).toEqual({ kind: 'awaiting', label: 'Interrupted' });
   });
 });

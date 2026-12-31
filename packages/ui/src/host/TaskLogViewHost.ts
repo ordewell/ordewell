@@ -20,6 +20,7 @@ export interface TaskLogTask {
   title: string;
   type: string;
   status: string;
+  verdict?: { reason?: string } | null;
   assignedRunner?: string;
   assignedModel?: { modelId: string } | null;
   awaitingReason?: AwaitingReason;
@@ -321,6 +322,7 @@ export class TaskLogViewHost {
         ...(task ? { type: task.type } : {}),
         ...(task?.awaitingReason ? { awaitingReason: task.awaitingReason } : {}),
         ...(task?.skipReason !== undefined ? { skipReason: task.skipReason } : {}),
+        ...(task?.verdict ? { verdict: task.verdict } : {}),
         resumeAt: task?.resumeAt ?? null,
         idleSince,
         continuable,

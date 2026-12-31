@@ -1,4 +1,4 @@
-import { INTERRUPTED_REASON } from '../models/cutReasons';
+import { isInterrupted } from '../models/cutReasons';
 import { taskUsageSummary, type AttemptUsage, type TaskUsageSummary } from '../models/Usage';
 import type { AwaitingReason, TaskType, Verdict } from '../models/Task';
 import type { FindingSeverity, HandoffCommit, HandoffDigest } from '../models/Handoff';
@@ -494,7 +494,7 @@ export function taskRowView(task: TaskRowSubject, context: TaskRowContext = {}):
     redoneBy: redoneBy(task, reading, blocked.length > 0),
     skipReason: task.status === 'skipped' ? task.skipReason ?? null : null,
     failure: task.status === 'failed' ? firstSentence(task.verdict?.reason) : null,
-    ...(task.status === 'failed' && task.verdict?.reason === INTERRUPTED_REASON ? { interrupted: true as const } : {}),
+    ...(isInterrupted(task) ? { interrupted: true as const } : {}),
     opsChangedFiles: task.status === 'awaiting_user' && task.awaitingReason === 'files-changed',
     forcedPastGate: task.forcedPastGate?.length ? task.forcedPastGate : null,
     loop,

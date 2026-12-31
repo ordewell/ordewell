@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { EMPTY_TASK_LOG_FOLLOW, type TaskLogFollow } from '../../conversation/taskLogFollow';
 import { EMPTY_TASK_LOG, type TaskLogView } from '../../conversation/taskLog';
+import { INTERRUPTED_REASON } from '../../models/cutReasons';
 import type { AttemptUsage } from '../../models/Usage';
 import { logContinues, logResumes, taskLogCommands, taskLogHeaderView, type TaskLogHeaderTask } from '..';
 
@@ -203,5 +204,17 @@ describe('the log header commands', () => {
 
   it('reports none when the runner loaded none', () => {
     expect(taskLogCommands({ blocks: [] })).toEqual([]);
+  });
+});
+
+describe('the log header of a task a restart cut off (ADR-0081)', () => {
+  const verdict = (reason: string) => ({ reason });
+
+  it('reads Interrupted, marked as waiting, as in the plan list', () => {
+    expect(header({ status: 'failed', verdict: verdict(INTERRUPTED_REASON) }).state).toEqual({ kind: 'awaiting', label: 'Interrupted' });
+  });
+
+  it('still reads Failed for a task that failed', () => {
+    expect(header({ status: 'failed', verdict: verdict('The tests failed.') }).state).toEqual({ kind: 'failed', label: 'Failed' });
   });
 });

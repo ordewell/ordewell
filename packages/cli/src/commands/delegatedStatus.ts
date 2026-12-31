@@ -1,8 +1,8 @@
-import { awaitingLabel, delegatedRowView, resumeLabel, walkPlan, type ChildPlanView, type Escalation, type RunTask, type Task } from '@ordewell/core';
+import { awaitingLabel, delegatedRowView, isInterrupted, resumeLabel, walkPlan, type ChildPlanView, type Escalation, type RunTask, type Task } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
 import { sanitize, visibleQuestion } from '../tui/ansi';
 import { askedText } from '../tui/askedText';
-import { iconFor } from '../utils/output';
+import { taskIcon } from '../utils/output';
 import { planPath, wholeTitle } from './belowRoot';
 
 /** The plan a delegated task of `parentId` has, when the daemon holds or saved one. */
@@ -96,8 +96,8 @@ export function childLines(plans: ChildPlans, parentId: string, delegated: { id:
     const here = [...path, label];
     const waits = waitLines(task, view.run.escalations ?? [], answeredBelow(here, view, task.id, scope));
     if (task.type !== 'delegated' && waits.length === 0) continue;
-    lines.push(`${label}. ${iconFor(task.status)} [${task.id.slice(-8)}]${task.type === 'delegated' ? ' [SUB]' : ''} ${wholeTitle(task.title)}`);
-    const details = [...summaryLines(task), ...waits, ...childLines(plans, view.child.sessionId, task, here, scope)];
+    lines.push(`${label}. ${taskIcon(task)} [${task.id.slice(-8)}]${task.type === 'delegated' ? ' [SUB]' : ''} ${wholeTitle(task.title)}`);
+    const details = [...(isInterrupted(task) ? ['Interrupted'] : []), ...summaryLines(task), ...waits, ...childLines(plans, view.child.sessionId, task, here, scope)];
     lines.push(...details.map((line) => `    ${line}`));
   }
   return lines;

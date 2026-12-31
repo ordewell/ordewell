@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { EMPTY_RUN, replayTaskLog, taskStatusKind, taskStatusLabel, type AttemptUsage, type RunnerCommand, type TaskLogEvent } from '@ordewell/core';
+import { EMPTY_RUN, INTERRUPTED_REASON, replayTaskLog, taskStatusKind, taskStatusLabel, type AttemptUsage, type RunnerCommand, type TaskLogEvent } from '@ordewell/core';
 import { stripAnsi, width } from '../ansi';
 import { chatPaneWidth } from '../geometry';
 import { createInbound } from '../inbound';
@@ -1029,5 +1029,15 @@ describe('a message the runner reads mid-turn (ADR-0023)', () => {
     expect(at('use Postgres')).toBeGreaterThan(at('sleep 20'));
     expect(at('Switching to Postgres.')).toBeGreaterThan(at('use Postgres'));
     expect(state.taskView?.view.working).toBe(true);
+  });
+});
+
+describe('the task view of a task a restart cut off (ADR-0081)', () => {
+  it('says interrupted in its header, not failed', () => {
+    const cut = opened({ tasks: [task({ status: 'failed', verdict: { outcome: 'fail', reason: INTERRUPTED_REASON } })] });
+    expect(plain(cut)).toContain('claude-code · interrupted');
+    expect(plain(cut)).not.toContain('failed');
+    const broke = opened({ tasks: [task({ status: 'failed', verdict: { outcome: 'fail', reason: 'The tests failed.' } })] });
+    expect(plain(broke)).toContain('claude-code · failed');
   });
 });

@@ -1,8 +1,8 @@
 import { assignmentFlagText } from '../tui/blocks';
 import { writeFileSync } from 'fs';
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
-import { iconFor, sessionGoalPreview, sessionStatusWord } from '../utils/output';
-import { blockedByLabel, canContinue, handoffBaseLine, holdLabel, redoneByLabel, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunTask, type RunView, type Task } from '@ordewell/core';
+import { iconFor, sessionGoalPreview, taskIcon, sessionStatusWord } from '../utils/output';
+import { blockedByLabel, canContinue, handoffBaseLine, holdLabel, redoneByLabel, isInterrupted, isolationViewOfPlan, loopRowParts, planBlocks, repairWaitLabel, scriptTaskText, skippedLabel, flattenTasks, taskRowView, tasksTotalText, usageText, waitsForApproval, walkPlan, type ApprovalRecord, type AssignmentScope, type BlockingSubject, type RunTask, type RunView, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
 import { limitAnswers } from '../utils/limitAnswers';
 import { sanitize } from '../tui/ansi';
@@ -141,7 +141,8 @@ function printOneSession(
   if (!run) for (const id of repeating) stranded.add(id);
   // A check between rounds is stored failed, and no failure while its loop goes on (ADR-0045 L3).
   const goesOn = (id: string) => repeating.has(id) && !stranded.has(id);
-  const count = (status: string) => everyTask.filter((t) => (t.status === status && !(status === 'failed' && goesOn(t.id))) || (status === 'blocked' && blocked.has(t.id))).length;
+  // Nor is one a restart cut off (ADR-0081).
+  const count = (status: string) => everyTask.filter((t) => (t.status === status && !(status === 'failed' && (goesOn(t.id) || isInterrupted(t)))) || (status === 'blocked' && blocked.has(t.id))).length;
 
   console.log(`Session:  ${sessionId}`);
   console.log(`Goal:     ${sessionGoalPreview(meta.goal, 200)}`);
@@ -163,12 +164,13 @@ function printOneSession(
     const model = t.assignedModel ? ` (${t.assignedModel.modelLabel})` : '';
     const shortId = (t.id ?? '').slice(-8);
     const row = taskRowView({ ...t, dependencies: t.dependencies ?? [], waitsForApproval: waitsForApproval(t, record), holdReason: holds.get(t.id), loopStranded: stranded.has(t.id) }, { parent, tasks: allTasks, runnerScope });
-    const icon = iconFor(blocked.has(t.id) ? 'blocked' : goesOn(t.id) ? 'pending' : t.status);
+    const icon = blocked.has(t.id) ? iconFor('blocked') : goesOn(t.id) ? iconFor('pending') : taskIcon(t);
     console.log(`${indent}${parent ? label : label.padStart(2)}. ${icon} [${shortId}]${row.kind === 'script' ? ' [SCR]' : row.kind === 'delegated' ? ' [SUB]' : row.research ? ' [RES]' : ''} ${wholeTitle(t.title)}${model}`);
     // What the user approves and what runs: the body as the plan holds it, not a summary (ADR-0035).
     if (t.type === 'script') {
       for (const line of scriptTaskText(t).split('\n')) console.log(line ? `${detailIndent}${line.replace(/\t/g, '    ')}` : '');
     }
+    if (row.interrupted && !row.redoneBy && !goesOn(t.id)) console.log(`${detailIndent}Interrupted`);
     const waiting = approval(row, label);
     if (waiting) console.log(`${detailIndent}${waiting}`);
     if (row.holdReason) console.log(`${detailIndent}${sanitize(holdLabel(row.holdReason))}`);

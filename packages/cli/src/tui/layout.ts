@@ -326,6 +326,7 @@ function logHeaderTask(task: TaskView | undefined): TaskLogHeaderTask {
     ...(task ? { type: task.type } : {}),
     ...(task?.awaitingReason ? { awaitingReason: task.awaitingReason } : {}),
     ...(task?.skipReason !== undefined ? { skipReason: task.skipReason } : {}),
+    ...(task?.verdict ? { verdict: task.verdict } : {}),
     resumeAt: task?.resumeAt ?? null,
     idleSince: task?.idleSince ?? null,
     continuable: task?.continuable === true,
