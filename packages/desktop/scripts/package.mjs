@@ -23,6 +23,7 @@ import { buildWorkspaces } from './workspace-builds.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const ESIGNER_HOOK = fileURLToPath(new URL('esigner-sign.mjs', import.meta.url));
+const DMG_RETRY = fileURLToPath(new URL('dmg-retry.cjs', import.meta.url));
 const require = createRequire(import.meta.url);
 
 export const MAC_CERTIFICATE = ['CSC_LINK', 'CSC_KEY_PASSWORD'];
@@ -311,7 +312,8 @@ async function main() {
   // electron-builder downloads as it packages (Electron's zip, the AppImage
   // and fpm toolsets, node-pty's prebuilt), so a CDN's 504 fails it partway.
   const builderCli = join(dirname(require.resolve('electron-builder/package.json')), 'cli.js');
-  const builderRun = [process.execPath, [builderCli, ...args]];
+  // dmg-retry.cjs builds a disk image again when macOS would not eject it.
+  const builderRun = [process.execPath, ['--require', DMG_RETRY, builderCli, ...args]];
   exitUnlessPassed(...builderRun, await runRetryingNetwork(...builderRun, { cwd: root, env: builderEnv(process.env, plan, { apiKeyPath }) }));
 
   mkdirSync(dirname(manifest), { recursive: true });
