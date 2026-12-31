@@ -5,6 +5,7 @@ import { DEFAULT_PORT, isConnectionRefused } from './daemon';
 import { type ClientSurface, DAEMON_CALL_TIMEOUT_MS, bearerHeaderValue, readDaemonToken, tokenSubprotocols, mintSessionId, DAEMON_ROUTES, DaemonRefusal, refusalOf, machineHeaders, thisMachine, describeLostCall, isDroppedConnection, ownConnection } from '@ordewell/core';
 import { routeRequest, sessionOf, socketPath, type CallParts, type QueryKeys, type RouteRequest } from './routeRequest';
 import type {
+  CheckpointAnswerKind,
   Attachment,
   SessionPlannerChoice,
   AttachmentUploadRequest,
@@ -265,7 +266,7 @@ export interface SessionSocket {
 
 /** A checkpoint in a child plan, by the words it waits on: a raise or a force is the plan above's to give. */
 export interface ChildCheckpointAnswer {
-  answer: 'approve' | 'reject';
+  answer: CheckpointAnswerKind;
   question: string;
   reason?: string;
 }
@@ -676,9 +677,9 @@ export class ApiClient {
     return this.call('plans.checkpointApprove', 'Approve checkpoint failed', { params: { sessionId, taskId }, body: Object.keys(child).length > 0 ? child : undefined });
   }
 
-  /** Turn a task back at its checkpoint; `reason` is what the agent is told. */
-  rejectTaskCheckpoint(sessionId: string, taskId: string, reason?: string, question?: string): Promise<OkResponse> {
-    return this.call('plans.checkpointReject', 'Reject checkpoint failed', { params: { sessionId, taskId }, body: { ...(reason ? { reason } : {}), ...(question ? { question } : {}) } });
+  /** Turn a task back at its checkpoint; `reason` is what the agent is told. With `reply` it is the person's own answer, and no no. */
+  rejectTaskCheckpoint(sessionId: string, taskId: string, reason?: string, question?: string, reply = false): Promise<OkResponse> {
+    return this.call('plans.checkpointReject', 'Reject checkpoint failed', { params: { sessionId, taskId }, body: { ...(reason ? { reason } : {}), ...(question ? { question } : {}), ...(reply ? { reply } : {}) } });
   }
 
   // `revision`: the plan the edit was made on, refused once it has changed (ADR-0084 M8). A one-shot command names none.
@@ -1088,7 +1089,7 @@ export class ApiClient {
   answerChildCheckpoint(rootId: string, childId: string, taskId: string, { answer, question, reason }: ChildCheckpointAnswer): Promise<ChildTaskControlResponse> {
     return this.call(answer === 'approve' ? 'children.checkpointApprove' : 'children.checkpointReject', 'Could not answer the checkpoint', {
       params: { id: rootId, childId, taskId },
-      body: { question, ...(reason ? { reason } : {}) },
+      body: { question, ...(reason ? { reason } : {}), ...(answer === 'reply' ? { reply: true } : {}) },
     });
   }
 

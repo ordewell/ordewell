@@ -3,6 +3,7 @@ import type { Attachment } from '../models/Attachment';
 import type { AccountLimitSnapshot } from '../models/AccountLimits';
 import type { RunnerSignIn } from './signInHint';
 import { rejoinPlanTree, resumesOnItsOwn, type AwaitingReason, type ConversationMessage, type DecisionRecordEntry, type LegacyPlanState, type PlacedTask, type PlanState, type PendingPlanTurn, type PlannerCompaction, type PlanSender, type ReplyRun, type ResearchStep, type RunnerId, type RunSettings, type SkillLoadNotice, type SubagentOutcome, type Task, type TaskSkillNotice, type TaskSnapshot, type Verdict } from '../models/Task';
+import type { CheckpointAnswerKind } from './checkpointAnswer';
 import { planRevision } from './planRevision';
 import type { SessionBilling, AttemptUsage, ContextFill, ModelUsage, PlanUsage, UsageTotals } from '../models/Usage';
 import type { ExecutionRecord } from '../models/Execution';
@@ -212,7 +213,7 @@ export type SurfaceTask<T extends Task = Task> = Omit<T, 'attemptSkills' | 'subt
  * state, minus every skill body, and minus its planner choice, which a client
  * reads from the settings it asks for that session (ADR-0085).
  */
-export type SurfacePlan = Omit<LegacyPlanState, 'tasks' | 'conversationHistory' | 'pendingTurns' | 'queuedMessages' | 'plannerSession' | 'planner' | 'enabledRunners'> & {
+export type SurfacePlan = Omit<LegacyPlanState, 'tasks' | 'conversationHistory' | 'pendingTurns' | 'queuedMessages' | 'plannerSession' | 'planner' | 'enabledRunners' | 'landed'> & {
   tasks: SurfaceTask[];
   conversationHistory?: SerializedConversationMessage[];
   pendingTurns?: SerializedPendingTurn[];
@@ -749,7 +750,7 @@ function surfaceRecord(record: readonly DecisionRecordEntry[]): DecisionRecordEn
 }
 
 /** The one place a plan's skill bodies come off before it leaves the session: every wire path that carries plan state goes through here. */
-export function surfacePlan({ queuedMessages: _carriedOverAtLoad, plannerSession: _hint, planner: _sessionOwn, enabledRunners: _sessionList, ...plan }: LegacyPlanState): SurfacePlan {
+export function surfacePlan({ queuedMessages: _carriedOverAtLoad, plannerSession: _hint, planner: _sessionOwn, enabledRunners: _sessionList, landed: _plannersOwn, ...plan }: LegacyPlanState): SurfacePlan {
   return {
     ...plan,
     ...(plan.decisionRecord ? { decisionRecord: surfaceRecord(plan.decisionRecord) } : {}),
@@ -879,7 +880,7 @@ export type ChildMessageOutcome =
 export type ChildTaskControl =
   | { kind: 'message'; text: string }
   | { kind: 'stop' }
-  | { kind: 'checkpoint'; answer: 'approve' | 'reject'; question: string; reason?: string };
+  | { kind: 'checkpoint'; answer: CheckpointAnswerKind; question: string; reason?: string };
 
 /**
  * What became of a {@link ChildTaskControl}: `id` is the message's, when it

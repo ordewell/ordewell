@@ -970,6 +970,14 @@ export class Attempts implements AttemptReads {
     this.host.emit('onTaskChanged');
   }
 
+  replyToCheckpoint(taskId: string, words: string): void {
+    this.endCheckpointDeadline(taskId);
+    if (!this.awaitsCheckpoint(taskId)) return;
+    this.verifier.replyToCheckpoint(taskId, words);
+    this.deps.store.markInProgress(taskId);
+    this.host.emit('onTaskChanged');
+  }
+
   /** The run was just delegated to Act: a checkpoint already waiting is held to the same deadline from now. */
   delegationChanged(): void {
     for (const taskId of this.live.keys()) if (this.awaitsCheckpoint(taskId)) this.armCheckpointDeadline(taskId);

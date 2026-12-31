@@ -23,11 +23,11 @@ export function daemonWebviewSession(call: DaemonCall, { id, workspace, client, 
     execute: (command) => {
       // Its own routes, which say what a checkpoint nobody waits at is refused with.
       if (command.command === 'answer_checkpoint') {
-        const { task: taskId, answer, reason, raiseTokens, question } = command;
+        const { task: taskId, answer, reply, reason, raiseTokens, question } = command;
         return outcomeOf(call(
           answer === 'approve' ? 'plans.checkpointApprove' : 'plans.checkpointReject',
           { sessionId, taskId },
-          { ...(reason ? { reason } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}), ...(question ? { question } : {}) },
+          { ...(reason ? { reason } : {}), ...(raiseTokens !== undefined ? { raiseTokens } : {}), ...(question ? { question } : {}), ...(reply ? { reply } : {}) },
         ));
       }
       return outcomeOf(call('plans.executeCommand', { sessionId }, command));

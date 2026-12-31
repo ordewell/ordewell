@@ -120,7 +120,7 @@ describe('subplanner navigation', () => {
     it('is answered on the child that holds it, never on the root', () => {
       render(<App />);
       post({ type: 'childView', view: asking(entry()) });
-      fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Approve|Send answer/ }));
       expect(api.post).toHaveBeenCalledWith({ type: 'answerChildCheckpoint', answerId: expect.any(String), childId: 'child', taskId: 'n', question: 'Which rounding?', answer: 'approve' });
       expect(sent('checkpointApprove')).toEqual([]);
       expect(sent('checkpointReject')).toEqual([]);
@@ -139,17 +139,17 @@ describe('subplanner navigation', () => {
       post({ type: 'childView', view: asking(entry(), 'Which rounding?', 'delegated') });
       expect(screen.queryByLabelText(/Raise its budget/)).toBeNull();
       fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Floor.' } });
-      fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
-      expect(api.post).toHaveBeenCalledWith({ type: 'answerChildCheckpoint', answerId: expect.any(String), childId: 'child', taskId: 'n', question: 'Which rounding?', answer: 'approve', reason: 'Floor.' });
+      fireEvent.click(screen.getByRole('button', { name: /Approve|Send answer/ }));
+      expect(api.post).toHaveBeenCalledWith({ type: 'answerChildCheckpoint', answerId: expect.any(String), childId: 'child', taskId: 'n', question: 'Which rounding?', answer: 'reply', reason: 'Floor.' });
     });
     it('holds a second answer until the first comes back, and keeps the words through a refusal', () => {
       render(<App />);
       post({ type: 'childView', view: asking(entry(), 'Which rounding?', 'delegated') });
       fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Floor.' } });
-      fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
-      expect(screen.getByRole('button', { name: /Approve/ })).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: /Approve|Send answer/ }));
+      expect(screen.getByRole('button', { name: /Approve|Send answer/ })).toBeDisabled();
       post({ type: 'checkpointResult', answerId: lastAnswerId(), error: 'The budget is spent.' });
-      expect(screen.getByRole('button', { name: /Approve/ })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /Approve|Send answer/ })).toBeEnabled();
       expect(screen.getByLabelText('Your answer')).toHaveValue('Floor.');
       expect(screen.getByRole('status')).toHaveTextContent('The budget is spent.');
     });
@@ -159,7 +159,7 @@ describe('subplanner navigation', () => {
         render(<App />);
         post({ type: 'childView', view: asking(entry(), 'Which rounding?', 'delegated') });
         fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Floor.' } });
-        fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
+        fireEvent.click(screen.getByRole('button', { name: /Approve|Send answer/ }));
         post({ type: 'childView', view: { ...asking(nested), plan: null, run: noRun } as ChildPlanView });
       };
       const refused = (error = 'The child plan is no longer open.') => post({ type: 'checkpointResult', answerId: lastAnswerId(), error });
@@ -170,12 +170,12 @@ describe('subplanner navigation', () => {
         expect(screen.getByRole('status')).toHaveTextContent('Not answered in Delegate: The child plan is no longer open.');
         post({ type: 'childView', view: asking(entry(), 'Which rounding?', 'delegated') });
         expect(screen.getByLabelText('Your answer')).toHaveValue('Floor.');
-        expect(screen.getByRole('button', { name: /Approve/ })).toBeEnabled();
+        expect(screen.getByRole('button', { name: /Approve|Send answer/ })).toBeEnabled();
       });
       it('tells of a refusal at the root, when the person went there', () => {
         render(<App />);
         post({ type: 'childView', view: asking(entry(), 'Which rounding?', 'delegated') });
-        fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
+        fireEvent.click(screen.getByRole('button', { name: /Approve|Send answer/ }));
         fireEvent.click(screen.getByRole('button', { name: 'Back to parent' }));
         refused();
         expect(screen.getByRole('status')).toHaveTextContent('Not answered in Delegate');
@@ -183,10 +183,10 @@ describe('subplanner navigation', () => {
       it('holds the question shut for a person back while the answer is still out', () => {
         answerThenLeave();
         post({ type: 'childView', view: asking(entry(), 'Which rounding?', 'delegated') });
-        expect(screen.getByRole('button', { name: /Approve/ })).toBeDisabled();
+        expect(screen.getByRole('button', { name: /Approve|Send answer/ })).toBeDisabled();
         expect(screen.getByLabelText('Your answer')).toHaveValue('Floor.');
         refused('The budget is spent.');
-        expect(screen.getByRole('button', { name: /Approve/ })).toBeEnabled();
+        expect(screen.getByRole('button', { name: /Approve|Send answer/ })).toBeEnabled();
         expect(screen.getByLabelText('Your answer')).toHaveValue('Floor.');
       });
       it('reopens a refused rejection with its reason', () => {
@@ -206,7 +206,7 @@ describe('subplanner navigation', () => {
         expect(screen.queryByRole('status')).toBeNull();
         post({ type: 'childView', view: asking(entry(), 'Which rounding?', 'delegated') });
         expect(screen.getByLabelText('Your answer')).toHaveValue('');
-        expect(screen.getByRole('button', { name: /Approve/ })).toBeEnabled();
+        expect(screen.getByRole('button', { name: /Approve|Send answer/ })).toBeEnabled();
       });
       it('does not hand a refused answer to the question that replaced it', () => {
         answerThenLeave();
@@ -228,7 +228,7 @@ describe('subplanner navigation', () => {
       post({ type: 'childView', view: asking(entry({ state: 'ended', refused: 'The budget is spent.' })) });
       expect(screen.getByText('Which rounding?')).toBeTruthy();
       expect(screen.getByText('View only')).toBeTruthy();
-      expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Approve|Send answer/ })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
       expect(screen.queryByLabelText('Message subplanner')).toBeNull();
     });
@@ -237,7 +237,7 @@ describe('subplanner navigation', () => {
       post({ type: 'childView', view: asking(entry({ refused: 'The budget is spent.' })) });
       expect(screen.getByText('The budget is spent.')).toBeTruthy();
       expect(screen.queryByLabelText('Message subplanner')).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: /Approve/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Approve|Send answer/ }));
       expect(api.post).toHaveBeenCalledWith({ type: 'answerChildCheckpoint', answerId: expect.any(String), childId: 'child', taskId: 'n', question: 'Which rounding?', answer: 'approve' });
     });
     it('is found from the root, wherever in the tree it sits', () => {

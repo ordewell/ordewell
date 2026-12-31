@@ -287,6 +287,8 @@ type Rows = ReadonlyMap<string, TaskWithParent>;
 const label = ({ task, ref }: Pick<TaskWithParent, 'task' | 'ref'>): string => `task ${ref} "${task.title}"`;
 
 const RETRY: EscalationOption = { id: 'retry', label: 'Retry' };
+/** Words of the person's own: to a runner that waits for them, or to a checkpoint, where they are neither its yes nor its no. */
+export const REPLY: EscalationOption = { id: 'reply', label: 'Reply', note: 'required' };
 const SKIP: EscalationOption = { id: 'skip', label: 'Skip', note: 'optional' };
 const MERGE_ALL: EscalationOption = { id: 'merge-all', label: 'Merge all' };
 /** An ops task's reverted change into a change task it then depends on, and the ops task retried behind it (ADR-0020). */
@@ -419,7 +421,7 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
         kind: 'checkpoint',
         // A subplanner's question reads as what it is: the ref says which child asks (ADR-0056 M8).
         reason: question ? `${task.type === 'delegated' ? `The child plan of ${row.ref} asks` : 'Checkpoint'}: ${question}` : 'Waiting at a checkpoint.',
-        options: [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject', note: 'optional' }, SKIP],
+        options: [{ id: 'approve', label: 'Approve' }, REPLY, { id: 'reject', label: 'Reject', note: 'optional' }, SKIP],
       };
     }
     case 'question-lost':
@@ -451,7 +453,7 @@ function awaiting(row: TaskWithParent, input: EscalationInput, rows: Rows): Wait
     case 'input':
     case undefined:
       return live
-        ? { kind: 'input', ...inputWords(task.id, input), options: [{ id: 'reply', label: 'Reply', note: 'required' }, SKIP, ...completeOption(row, input.run)] }
+        ? { kind: 'input', ...inputWords(task.id, input), options: [REPLY, SKIP, ...completeOption(row, input.run)] }
         : { kind: 'input', ...ended(row, 'It was waiting for your input, and no runner is left to read a reply.', input, rows) };
   }
 }
@@ -845,7 +847,7 @@ export function escalationAct(escalation: Escalation, option: EscalationOptionId
     case 'deny': return command({ ...request, answer: 'deny', ...(said ? { note: said } : {}) });
     case 'approve': return command(checkpointCommand(task, 'approve', { raiseTokens }));
     case 'reject': return command(checkpointCommand(task, 'reject', { reason: said }));
-    case 'reply': return command({ command: 'message_task', task, text: note ?? '' });
+    case 'reply': return command(escalation.kind === 'checkpoint' ? checkpointCommand(task, 'reply', { reason: said }) : { command: 'message_task', task, text: note ?? '' });
     case 'resume':
     case 'continue': return command({ command: 'retry_task', task, from: 'session', ...(said ? { message: said } : {}) });
     case 'land': return command({ command: 'retry_task', task, from: 'session' });

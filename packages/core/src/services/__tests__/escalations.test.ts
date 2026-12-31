@@ -341,7 +341,7 @@ describe('what waits on a person, task by task', () => {
     ['two approvals on one task, each its own', [task('t1', 1, { status: 'in_progress' })], { live: ['t1'], attempts: { t1: 1 }, approvals: [runnerRequest('ap-1', 't1'), runnerRequest('ap-2', 't1')] },
       [{ id: 'approval:t1:1:ap-1', kind: 'approval', options: ['allow', 'deny'] }, { id: 'approval:t1:1:ap-2', kind: 'approval', options: ['allow', 'deny'] }]],
     ['a checkpoint with its runner there', [task('t1', 1, { status: 'awaiting_user', awaitingReason: 'checkpoint' })], { live: ['t1'], attempts: { t1: 3 }, checkpoints: { t1: 'Ship it?' }, run: { advancing: true } },
-      [{ id: 'checkpoint:t1:3', kind: 'checkpoint', options: ['approve', 'reject', 'skip'] }]],
+      [{ id: 'checkpoint:t1:3', kind: 'checkpoint', options: ['approve', 'reply', 'reject', 'skip'] }]],
     ['a checkpoint reloaded from disk, with no runner left to hear it', [task('t1', 1, { status: 'awaiting_user', awaitingReason: 'checkpoint' })], { attempts: { t1: 3 } },
       [{ id: 'checkpoint:t1:3', kind: 'checkpoint', options: ['retry', 'skip', 'complete'] }]],
     ['input, with its runner there', [task('t1', 1, { status: 'awaiting_user', awaitingReason: 'input' })], { live: ['t1'], attempts: { t1: 1 }, run: { advancing: true } },

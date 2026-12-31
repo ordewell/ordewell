@@ -173,6 +173,7 @@ const QUESTION_UNANSWERED = 'Nobody answered your question in time, so it is clo
 function answerText(answer: Exclude<CheckpointAnswer, { kind: 'withdrawn' }>): string {
   // Not the plan above's words: it said nothing, and a report must not say it did.
   if (answer.kind === 'rejected' && answer.unanswered) return QUESTION_UNANSWERED;
+  if (answer.kind === 'answered') return `The plan above answered your question: ${answer.words}`;
   if (answer.kind === 'rejected') return `The plan above answered your question: rejected. ${answer.reason}`;
   return `The plan above answered your question: approved, so go on.${answer.note ? ` ${answer.note}` : ''}`;
 }

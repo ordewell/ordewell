@@ -232,8 +232,9 @@ describe('speaking to a child plan', () => {
     const t = await opened({ 'children.checkpointApprove': () => ({ message: 'Approved.' }), 'children.checkpointReject': () => ({ message: 'Rejected.' }) });
     await t.host.answer({ ...ANSWER, answer: 'approve' });
     await t.host.answer({ ...ANSWER, answer: 'reject', reason: 'Keep it.' });
+    await t.host.answer({ ...ANSWER, answer: 'reply', reason: 'Only the old one.' });
     expect(t.called('children.checkpointApprove')).toEqual([{ params: { id: ROOT, childId: 'child', taskId: 'n' }, body: { question: 'May I drop the table?' } }]);
-    expect(t.called('children.checkpointReject')).toEqual([{ params: { id: ROOT, childId: 'child', taskId: 'n' }, body: { question: 'May I drop the table?', reason: 'Keep it.' } }]);
+    expect(t.called('children.checkpointReject')).toEqual([{ params: { id: ROOT, childId: 'child', taskId: 'n' }, body: { question: 'May I drop the table?', reason: 'Keep it.' } }, { params: { id: ROOT, childId: 'child', taskId: 'n' }, body: { question: 'May I drop the table?', reason: 'Only the old one.', reply: true } }]);
   });
 
   it('refuses in a surface\'s own words for an ended child, and in the daemon\'s for anything else', async () => {

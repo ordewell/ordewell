@@ -748,6 +748,22 @@ everything below applies per repo of the group.
   the safe one then. At Act it counts as the isolated run it starts. The planner and its research subagents never execute in a worktree: they
   start at the workspace root, and read-only planning keeps its existing envelope
   ([ADR-0008](../planner-envelope/0008-planner-exploration-envelope.md)).
+- **The planner is told what became of landed work.** With its next turn, in one
+  line of counts, once per change: "Landed work: 2 tasks merged into the user's
+  branch; none waits to be merged." It is read off the run's own record as git
+  last marked it, never told by each merge, so Merge all, automatic merging, a
+  merge by hand, Discard, a revert (ADR-0054) and another session's clean-up all
+  count (`landedFates.ts`). The plan keeps each task's fate past the run record a
+  merge or a discard clears. Before a turn git is asked in one call which landed
+  merges no branch of the user's holds, and of each task only where that changed. A
+  merge of a closed run that no branch of theirs holds any more is told as taken out
+  or rewritten, never as merged. Where the integration branch is gone and git finds the work nowhere
+  else, a squash merge and a lost branch look alike, so the planner is told nothing
+  of it, and not that nothing waits. A task that landed in several repositories
+  counts as merged once each holds it. Work that only waits gets no line, nor does
+  a merge the planner made itself. A new live context, and one compacted since, is
+  told the counts once more; a task read says the same of one task
+  ([ADR-0012](../planner/0012-the-task-query-read-channel.md)).
 - **Output belongs to the attempt.** The completion call supplies the durable
   summary; the captured plain-output tail is the fallback for summary text.
   No transcript-directory search determines completion or binds an output to
@@ -1039,3 +1055,4 @@ literal git command lines or private fields.
 - 2026-12-29 — a reopened run keeps the worktree of a task it can continue even with nothing written in it, as a Stop does. Seen live: it was dropped, and with it the run, so the task was continued in a new folder its runner's session did not belong to.
 - 2026-12-30 — the first screen says what is uncommitted in one line (`uncommittedNotice`): the branch, or the repositories of a group, and what a run does about it at the supervisor's level as it is set. It named both levels' answers, the commit and the ops rule before; those stay on the plan's own card.
 - 2026-12-30 — `**` in the workspace globs takes in packages at any depth, as in npm and pnpm: it was read like `*`, so a task found no dependencies of a package in a deeper folder.
+- 2026-12-30 — the planner is told, once per change, what became of landed work. Seen in a walk through a release: after Merge all it said the work still waited to be merged, and after Discard it advised reverting tasks whose work was gone; a merge was only a transcript line, which a live planner never reads, and a discard left none.

@@ -273,3 +273,27 @@ describe('an answer to a question of the main plan', () => {
     expect(pc.kit.drafts).toBe('');
   });
 });
+
+describe('an answer typed in the box of a task that asks', () => {
+  const live = asks('Which name?');
+
+  it('goes to the question the person read, and comes back only while that is still asked', async () => {
+    const pc = await next({}, { live });
+    await openTask(pc);
+    expect(screen.getByRole('note').textContent).toContain('Which name?');
+    await send('Maria');
+    expect(pc.kit.sent).toEqual([{ command: 'answer_checkpoint', task: 't1', answer: 'reject', reply: true, reason: 'Maria', question: 'Which name?' }]);
+    const { drafts } = pc.leave();
+
+    const again = await next({ drafts }, { live });
+    await openTask(again);
+    await waitFor(() => expect(box().value).toBe('Maria'));
+    expect(again.kit.sent).toEqual([]);
+    cleanup();
+
+    const taken = await next({ drafts });
+    await openTask(taken);
+    await waitFor(() => expect(taken.kit.drafts).toBe(''));
+    expect(box().value).toBe('');
+  });
+});

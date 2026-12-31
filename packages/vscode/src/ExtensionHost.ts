@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import {
   AccountLimitMonitor, SettingsService, claimSubplannerNote, delegationOffered, listRunnerAccounts, runnerAccountsFile, assignedRunnerOf, createSession, createSkillsService, detectInstalledPlanner, installedPlannerAnswered, installedPlannerDetected, isPlannerBackend, createEmptyPlan, flattenTasks, parseMaxParallel, sessionRuntimeSettings, sessionTrimmedAt, taskRefOf,
   type IIsolationPreview, type PlannerBackendId, type GlobalRunSettings, type LastGoal, type LegacyPlanState, type RunnerId, type Session, type SessionDeps,
+  walkPlan,
 } from '@ordewell/core';
 import { registerCommands, type CommandDeps } from './commands/CommandRegistry';
 import { followsUnsavedDefault, keepUnsavedDefault, seedSavedRunners, setRunnerEnabled, windowRunners } from './commands/enabledRunners';
@@ -19,7 +20,7 @@ import { ModelDiscovery, sendModelConfig } from './ModelDiscovery';
 import { PlannerSelection } from './PlannerSelection';
 import { recallPlannerModel } from './plan/PlannerModelSwitch';
 import type { ChatViewProvider } from './providers/ChatViewProvider';
-import type { RunBlock } from '@ordewell/ui/host';
+import { questionForBox, type RunBlock } from '@ordewell/ui/host';
 import type { SettingsChange } from '@ordewell/ui/protocol';
 import { TaskLogRegistry } from './providers/TaskLogRegistry';
 import { SecretStore } from './adapters/SecretStore';
@@ -240,6 +241,7 @@ export function createExtension(services: ExtensionServices, vscodeApi: typeof v
     orderLabel: (taskId) => taskRefOf(requireSession().planTasks, taskId)?.replace(/^#/, ''),
     openFile: (path) => { void openWorkspaceFile(path); },
     idleSince: (taskId) => requireSession().runSnapshot().tasks.find((t) => t.id === taskId)?.idleSince ?? null,
+    asks: (taskId) => questionForBox([...walkPlan(requireSession().runSnapshot().tasks)].find((placed) => placed.task.id === taskId)?.task),
     log,
   });
 

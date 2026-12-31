@@ -21,7 +21,7 @@ function asking(question: string | null, child = entry()): ChildPlanView {
 }
 const refused = (error = 'The budget is spent.', answerId = lastAnswerId()) => post({ type: 'checkpointResult', answerId, error });
 const type = (w: string) => fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: w } });
-const approveBtn = () => screen.getByRole('button', { name: /Approve/ });
+const approveBtn = () => screen.getByRole('button', { name: /Approve|Send answer/ });
 const notDelivered = () => screen.queryByRole('region', { name: 'Answers not delivered' });
 const body = () => document.body.textContent ?? '';
 

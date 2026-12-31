@@ -17,6 +17,8 @@ export interface TaskLogRegistryDeps {
   openFile: (path: string) => void;
   /** When the task's runner went quiet, if it has, as the Session's run holds it: a tab opened or restored later learns it from here, as no update need follow. */
   idleSince?: (taskId: string) => string | null;
+  /** What the task's checkpoint asks, where the tab's box can answer it. */
+  asks?: (taskId: string) => string | undefined;
   log: (msg: string) => void;
 }
 
@@ -107,7 +109,7 @@ export class TaskLogRegistry {
     const controller = new TaskLogPanel(
       panel,
       taskId,
-      { session: this.deps.session(), getTask: this.deps.getTask, orderLabel: this.deps.orderLabel, accountLimits: this.deps.accountLimits, idleSince: this.deps.idleSince, openFile: this.deps.openFile, log: this.deps.log },
+      { session: this.deps.session(), getTask: this.deps.getTask, orderLabel: this.deps.orderLabel, accountLimits: this.deps.accountLimits, idleSince: this.deps.idleSince, asks: this.deps.asks, openFile: this.deps.openFile, log: this.deps.log },
       this.deps.extensionUri,
       () => { this.panels.delete(taskId); },
     );

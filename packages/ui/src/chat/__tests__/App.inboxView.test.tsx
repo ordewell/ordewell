@@ -98,8 +98,8 @@ describe('the inbox control on the usage line', () => {
     fireEvent.click(bar());
     fireEvent.click(screen.getByRole('button', { name: 'Reply: #1 Add rate limiting' }));
 
-    fireEvent.keyDown(screen.getByLabelText('Note (required)'), { key: 'Escape' });
-    expect(screen.queryByLabelText('Note (required)')).toBeNull();
+    fireEvent.keyDown(screen.getByLabelText('Your answer'), { key: 'Escape' });
+    expect(screen.queryByLabelText('Your answer')).toBeNull();
     expect(bodyHidden()).toBe(false);
 
     fireEvent.keyDown(document.body, { key: 'Escape' });
@@ -116,12 +116,12 @@ describe('the inbox control on the usage line', () => {
     expect(dockOpen()).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'Reply: #1 Add rate limiting' }));
-    fireEvent.change(screen.getByLabelText('Note (required)'), { target: { value: 'use the staging key' } });
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'use the staging key' } });
     fireEvent.click(bar());
     expect(bodyHidden()).toBe(true);
     fireEvent.click(bar());
 
-    expect((screen.getByLabelText('Note (required)') as HTMLTextAreaElement).value).toBe('use the staging key');
+    expect((screen.getByLabelText('Your answer') as HTMLTextAreaElement).value).toBe('use the staging key');
   });
 
   it('keeps the control after the last entry leaves while a refusal is still to be read', () => {

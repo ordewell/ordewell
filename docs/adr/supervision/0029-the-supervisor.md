@@ -431,7 +431,9 @@ and answers it themselves, by their surface's control for it
 ([ADR-0030](0030-global-run-settings.md), "What the planner is told"), and the
 refusal names that control and tells the planner to tell them what the runner
 asks and what it would answer. The supervisor
-below Act and autorun are refused the same way. A checkpoint is not answered
+below Act and autorun are refused the same way. A person may
+also reply in words of their own, which are neither ([ADR-0053](0053-what-waits-on-a-person-is-derived-and-answered-in-one-call.md));
+no planner can. A checkpoint is not answered
 with `message_task`: that is refused too, and each refusal is worded for who
 asked — the checkpoint tool to the supervisor at Act, the user's own answer
 and their surface's control for it to a planner turn, Approve or Reject to the

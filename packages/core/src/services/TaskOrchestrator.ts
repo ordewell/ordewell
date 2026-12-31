@@ -790,6 +790,11 @@ export class TaskOrchestrator {
     this.attempts.rejectCheckpoint(taskId, reason, by);
   }
 
+  /** Only a person replies in words of their own. */
+  replyToCheckpoint(taskId: string, words: string): void {
+    this.attempts.replyToCheckpoint(taskId, words);
+  }
+
   /** The run was just delegated to Act: a checkpoint already waiting is held to Act's deadline from now. */
   delegationChanged(): void {
     this.attempts.delegationChanged();
@@ -1192,6 +1197,11 @@ export class TaskOrchestrator {
     if (byItself) this.tell('warn', `${what} is held back: ${blockNotices(byItself, inChildPlan).join('; ')}. Ordewell looks again by itself, changing nothing in ${inChildPlan ? 'that worktree' : 'your checkout'}, and merges once that clears.`);
     else if (waits) this.tell('warn', `${what} stopped: ${stoppedForYou(result, inChildPlan)}. ${after}; ${retriesWhen(result, inChildPlan)}.`);
     else this.tell('warn', `${what} stopped. ${after}.`);
+  }
+
+  /** Look for landed work the user merged by hand or took back out, for a planner turn about to be told of it. */
+  async lookAtLanded(): Promise<void> {
+    if (await this.runs.refreshInHead()) this.forgetMergeStop();
   }
 
   /** Nothing stops automatic merging any more: a merge went ahead, by itself or the user's, or a new run began. */

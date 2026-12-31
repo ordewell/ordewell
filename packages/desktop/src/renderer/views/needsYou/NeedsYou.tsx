@@ -1,7 +1,7 @@
 import { useCallback, useId, type ReactNode } from 'react';
 import type { Escalation, EscalationOption } from '@ordewell/core';
 import { EMPTY_RUN, onPerson, waitWords } from '@ordewell/core/plan-utils';
-import { Advice, escalationOrigin, GuideDetails, isRecommended, taskLabel, useAnswersInFlight, useRefusalTold, useWaitAnswers, WITH_PLANNER, type Refusal, type RefusalPlace, type RefusalsTold } from '@ordewell/ui';
+import { Advice, escalationOrigin, GuideDetails, isRecommended, noteLabel, taskLabel, useAnswersInFlight, useRefusalTold, useWaitAnswers, WITH_PLANNER, type Refusal, type RefusalPlace, type RefusalsTold } from '@ordewell/ui';
 import type { EscalationAnswer } from '@ordewell/ui/protocol';
 import type { FrameApi, Unregister } from '../../frame/api';
 import { PLANNER_TAB } from '../../frame/layout';
@@ -213,7 +213,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                   {writing.confirm && <p className="needs-confirm">{writing.confirm}</p>}
                   {writing.note && (
                     <label className="needs-note">
-                      <span>{writing.note === 'required' ? 'Note (required)' : 'Note (optional)'}</span>
+                      <span>{noteLabel(writing)}</span>
                       <textarea value={note} rows={2} autoFocus={form?.asked} onChange={(e) => write(e.target.value)} />
                     </label>
                   )}

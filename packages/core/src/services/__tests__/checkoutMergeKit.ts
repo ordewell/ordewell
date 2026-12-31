@@ -12,7 +12,7 @@ import type { Session } from '../createSession';
 import type { SessionMessage, SessionNotice } from '../SessionMessage';
 import { RUN_SETTINGS_DEFAULTS, type GlobalRunSettings } from '../SettingsService';
 import { create, git, realpath } from './gitWorktreeIsolationKit';
-import { makeSession, taskOf } from './sessionTestKit';
+import { makeSession, taskOf, type SessionOverrides } from './sessionTestKit';
 
 export const USER = { kind: 'user' as const };
 export const roots: string[] = [];
@@ -62,7 +62,7 @@ export function agentGit(agent: FakeRunnerSession, cwd: string, ...args: string[
 }
 
 /** A session over real git whose agents do `work`; each spawn's own directory is kept. */
-export function harness(workspace: string, tasks: Task[], work: Record<string, Work>, saved: Partial<LegacyPlanState> = {}, settings: Partial<GlobalRunSettings> = {}) {
+export function harness(workspace: string, tasks: Task[], work: Record<string, Work>, saved: Partial<LegacyPlanState> = {}, settings: Partial<GlobalRunSettings> = {}, over: Pick<SessionOverrides, 'aiService'> = {}) {
   const spawned: { taskId: string; cwd: string; saw: string[] }[] = [];
   const messages: SessionMessage[] = [];
   const notices: SessionNotice[] = [];
@@ -84,6 +84,7 @@ export function harness(workspace: string, tasks: Task[], work: Record<string, W
   };
   const config = fakeConfig({ worktreeIsolation: true });
   const session = makeSession({
+    ...over,
     isolation: create({ config }), config, runner, workspaceRoot: () => workspace,
     broadcast: (m) => messages.push(m), onNotice: (n) => notices.push(n),
     settings: () => ({ run: { ...RUN_SETTINGS_DEFAULTS, supervisorLevel: 'off', ...settings } }),

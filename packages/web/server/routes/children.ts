@@ -13,6 +13,7 @@ import {
   type PlanTreeResponse,
   type TaskLogAttemptsResponse,
   type TaskLogResponse,
+  REPLY_IS_NO_YES,
 } from '@ordewell/core';
 import { taskLogAnswer } from '../phone/taskLogParts';
 import type { OrchestratorPool } from '../pool/orchestratorPool';
@@ -149,15 +150,16 @@ export function childrenRoute(pool: OrchestratorPool) {
   for (const answer of ['approve', 'reject'] as const) {
     router.post(`/:id/children/:childId/tasks/:taskId/checkpoint/${answer}`, async (c) => {
       try {
-        const body = await jsonObject<{ question?: unknown; reason?: unknown }>(c);
+        const body = await jsonObject<{ question?: unknown; reason?: unknown; reply?: unknown }>(c);
         const child = await childOf(c);
         if (asksAboveItsPlan(body)) return refuse(c, 400, ABOVE_THIS_PLAN, 'refused');
+        if (answer === 'approve' && body.reply === true) return refuse(c, 400, REPLY_IS_NO_YES, 'refused');
         const { question } = body;
         if (typeof question !== 'string' || !question.trim()) return refuse(c, 400, 'question must be the words the task is waiting on', 'refused');
         if (body.reason !== undefined && typeof body.reason !== 'string') return refuse(c, 400, 'reason must be a string', 'refused');
         const reason = body.reason?.trim();
         if (answer === 'reject' && !reason) return refuse(c, 400, 'A rejection needs a reason: it is all the runner has to go on.', 'refused');
-        return controlled(c, await child.control(c.req.param('taskId'), { kind: 'checkpoint', answer, question, ...(reason ? { reason } : {}) }));
+        return controlled(c, await child.control(c.req.param('taskId'), { kind: 'checkpoint', answer: body.reply === true ? 'reply' : answer, question, ...(reason ? { reason } : {}) }));
       } catch (err) {
         return failure(c, err, 'answer child checkpoint');
       }

@@ -8,6 +8,131 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-30
+
+**Merging a run and coming back to it the next day is now clear, your uncommitted
+changes stay where they are, and the first minutes say less and help more.**
+
+**Two things to know when you update:**
+
+- **Did you choose "Stash and continue" in 0.20.0 or earlier?** Your edits may
+  still be in git's stash. `git stash list` shows them as "ordewell: stashed before
+  an isolated run", and `git stash pop` brings them back (`git stash pop stash@{1}`
+  if that entry is number 1 in the list, not 0).
+- **Do you run `ordewell plan` in a script?** When the planner asks a question and
+  no input is left, it now ends with exit status 3 instead of 1 (#977).
+
+### Changed
+
+**Merging and coming back**
+
+- In the desktop app, every **Merge all** asks before it merges, and the question
+  lets you see the changes first. Work you left unmerged still waits for you under
+  **Needs you** after a restart, and a session that is finished and merged no
+  longer offers to be resumed (#979).
+- Resuming a run picks up a task that was cut short where it was, before tasks
+  that never started. If its agent cannot continue that session, the task starts
+  afresh by itself, says so and keeps the files it had written (#992).
+- The merge question tells you once about the `Planned-with: Ordewell` line, in the
+  desktop app, in VS Code and on the phone too (#979).
+
+**Your uncommitted changes**
+
+- Starting a run no longer takes your uncommitted changes out of the folder.
+  "Stash and continue" is gone. The first choice is now "Start from my last
+  commit": your edits stay as they are, and the agents do not see them. Every
+  choice says what it does to your edits. `ordewell run --stash` still works and
+  now means `--from-last-commit` (#983).
+- In the desktop app, discarding files, stashing and popping a stash now work
+  whole, or change nothing and say why. A pop that fails names the stash that still
+  holds your edits (#993).
+- The question before a discard says when a file also loses its staged version, or
+  is deleted because it was staged as new (#998).
+- The first screen names your commit and your uncommitted changes as they are now,
+  also after you commit, switch branch or stash somewhere else (#1001).
+
+**First minutes**
+
+- With no coding agent and no API key, the desktop app and VS Code say so in one
+  sentence with two buttons: **Choose a coding agent** or **Add an API key**. Each
+  agent shows its install command and the account it needs (#966).
+- The first page of a session says less: which agent plans, a few goals that fit
+  your folder, and only the warnings you need. The example goals stay while you
+  type. The desktop app opens on your sessions (#984, #1003).
+- The terminal app and the installer say in a few lines what to do next when there
+  is no agent (#984).
+- After a merge the message box asks "What next?", and while a plan has not run yet
+  it says "Change the plan?" (#984, #992).
+
+### Added
+
+- **Work without a terminal**, in a script or on a server. `ordewell plan --full`
+  or `--json` prints the whole plan, `ordewell plan --reply` answers the planner,
+  and `ordewell run --stop-on-limit` ends at a usage limit instead of waiting for
+  it, with exit status 4 (#977).
+- **Plan on one computer and run on another.** `ordewell sessions take-over` opens
+  a session file only if it is the plan you approved. The fingerprint that says so
+  stands in the printed plan (#976, #981).
+- **Cursor and Grok Build.** If you have the vendor's new Grok Build CLI, Ordewell
+  runs tasks that may write on it, through either agent. Planning and read-only
+  tasks with Cursor still need the earlier Cursor CLI, and Ordewell says so (#975).
+- A folded line of steps shows the model's latest thought while it works, so you
+  can see what it is doing (#978; thanks @SUNsung).
+- New guides: [Ordewell on a small server](https://github.com/ordewell/ordewell/blob/main/docs/server.md),
+  steered from your phone (#990), and
+  [Cline on your own key](https://github.com/ordewell/ordewell/blob/main/docs/planners-and-runners.md),
+  before Cline's credits end on January 15, 2027 (#974).
+
+### Fixed
+
+**Windows**
+
+- `ordewell plan` and `ordewell run` no longer open a black console window for each
+  agent (#991).
+- Ctrl+C in the terminal app during a run asks first: stay, or stop the run (#992).
+- **Restart to update** shows the installer's progress and opens Ordewell again
+  when it is done. You will see this from the update after this one (#992).
+- The one-line uninstall of the desktop app now removes it (#991).
+- The desktop app's message boxes are titled Ordewell (#998).
+
+**What you type**
+
+- When a message, a prompt or a new task could not be sent, your words come back to
+  the box you typed them in (#994).
+
+**Runs and tasks**
+
+- A run no longer starts without a git name and address, and tells you how to set
+  them. A name an agent writes into your repository's git settings is taken out
+  again (#983).
+- Tasks find the dependencies of every package when a monorepo lists its packages
+  with `**` (#1004; thanks @FayazNoor).
+- A task starts even when `node_modules`, `.venv` or another shared folder in your
+  project is a link that points nowhere (#995).
+- The last agent that is on can no longer be switched off by mistake (#995).
+- A lock file dated in the future no longer blocks every save (#995).
+
+**Reading and showing text**
+
+- Web pages are read without the comments hidden in them, and commands and version
+  numbers no longer get spaces in the middle (#989, #996; thanks @FayazNoor).
+- A `<br>` in a reply is shown as a line break, also in tables (#997; thanks
+  @FayazNoor).
+
+**Other**
+
+- **Check for Updates…** no longer says "You're up to date" when it could not ask
+  (#992).
+- With `--json`, commands print only JSON, also when they start the background
+  service first (#988).
+
+**In the next version of the iPhone app**
+
+- A message to a task, an answer in the plan or a new goal that was still on its
+  way when you left or lost the connection is back where you wrote it, unless it
+  arrived (#994, #1000).
+- Unmerged work is counted under **Needs you** after your computer restarts (#979).
+
 ## [0.20.0] - 2026-12-29
 
 **A big part of a goal can now get a planner of its own.** Say what you want, as

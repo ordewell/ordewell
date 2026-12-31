@@ -574,7 +574,7 @@ async function perform(effect: Performed, deps: EffectDeps): Promise<void> {
     case 'answerTaskCheckpoint': {
       const answering = () => (effect.answer === 'approve'
         ? api.approveTaskCheckpoint(effect.sessionId, effect.taskId, { ...(effect.reason ? { reason: effect.reason } : {}), ...(effect.raiseTokens !== undefined ? { raiseTokens: effect.raiseTokens } : {}), ...(effect.question ? { question: effect.question } : {}) })
-        : api.rejectTaskCheckpoint(effect.sessionId, effect.taskId, effect.reason, effect.question));
+        : api.rejectTaskCheckpoint(effect.sessionId, effect.taskId, effect.reason, effect.question, ...(effect.answer === 'reply' ? [true] : [])));
       await (effect.below ? refusable(deps, effect.sessionId, answering, answerWords(effect)) : answering());
       return;
     }

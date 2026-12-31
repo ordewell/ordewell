@@ -12,6 +12,8 @@ export interface TaskSent {
   ahead: number;
   /** It opens an attempt of its own, whose log may begin long after the computer took it. */
   continues?: true;
+  /** It answers this checkpoint, and is no message of the log's. */
+  question?: string;
 }
 
 /** Where they are kept for the session's next page. */

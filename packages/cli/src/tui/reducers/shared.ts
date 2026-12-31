@@ -1,6 +1,6 @@
 import type { ConnectedMachine, LastGoal } from '@ordewell/core';
 import type { AccountLimitSnapshot, AccountsResponse, AddAccountRequest } from '@ordewell/core';
-import type { AiProvider, TreeOverview, TreePlanRow, ChildPlanEntry, ChildPlanView, ApprovalDecision, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerTurnReplay, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, SessionPlannerChoice, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
+import type { AiProvider, TreeOverview, TreePlanRow, ChildPlanEntry, ChildPlanView, ApprovalDecision, CheckpointAnswerKind, ApprovalRequestMessage, DaemonErrorCode, ExecutionSummary, IsolationPreview, PlannerTurnReplay, PlannerUsage, ResearchLogEntry, RunView, SerializedConversationMessage, SerializedPendingTurn, SessionMessage, SettingsResponse, SessionPlannerChoice, GlobalRunSettings, StreamStamp, TaskAction, TaskRevertPreview, TaskLogEvent, TaskStatus } from '@ordewell/core';
 import type { Key } from '../keys';
 import type { ComposerFile } from '../attachFiles';
 import type {
@@ -141,11 +141,11 @@ export type Effect =
   /** A task runner's tool request, answered from its task view (ADR-0018, A1). */
   | { type: 'answerTaskApproval'; sessionId: string; approvalId: string; answer: ApprovalDecision }
   /**
-   * The checkpoint a task waits at, answered; only a rejection carries a reason.
+   * The checkpoint a task waits at, answered; `reply` is the person's own words, a rejection's are its reason.
    * `below`: given from a plan below the one that holds the task, so a refusal
    * has to find that person, and their words, rather than the plan it was sent to.
    */
-  | { type: 'answerTaskCheckpoint'; sessionId: string; taskId: string; answer: 'approve' | 'reject'; reason?: string; raiseTokens?: number; question?: string; below?: true }
+  | { type: 'answerTaskCheckpoint'; sessionId: string; taskId: string; answer: CheckpointAnswerKind; reason?: string; raiseTokens?: number; question?: string; below?: true }
   /** Startup refreshes silently; only a typed `/refresh` sets `announce`. */
   /** `recheck`: the runners whose sign-in the user asked to look at again, by an explicit /refresh (ADR-0052). */
   | { type: 'refresh'; announce?: boolean; sessionId?: string; recheck?: string[] }
@@ -171,7 +171,7 @@ export type Effect =
   | { type: 'messageChild'; rootId: string; childId: string; text: string }
   | { type: 'messageChildTask'; rootId: string; childId: string; taskId: string; text: string }
   /** `question` is the whole of what the task waits on, as the daemon compares it. */
-  | { type: 'answerChildCheckpoint'; rootId: string; childId: string; taskId: string; answer: 'approve' | 'reject'; question: string; reason?: string }
+  | { type: 'answerChildCheckpoint'; rootId: string; childId: string; taskId: string; answer: CheckpointAnswerKind; question: string; reason?: string }
   /** Stops one task from below the root: on the root's own command where the root holds it, on the child's route further down. */
   | ({ type: 'stopTaskBelow' } & StopBelow)
   /** A run's end stood with every task passed: show the first-run feedback notice if this machine still owes it (ADR-0075). */

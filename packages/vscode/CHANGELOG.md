@@ -2,6 +2,61 @@
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-30
+
+**Your uncommitted changes stay where they are when a run starts, a task that was
+cut short picks up where it was, and the first screen says less and helps more.**
+
+**Did you choose "Stash and continue" in 0.20.0 or earlier?** Your edits may still
+be in git's stash. `git stash list` shows them as "ordewell: stashed before an
+isolated run", and `git stash pop` brings them back (`git stash pop stash@{1}` if
+that entry is number 1 in the list, not 0).
+
+### Changed
+
+- Every **Merge all** asks before it merges, and the question tells you once about
+  the `Planned-with: Ordewell` line (#979).
+- Resuming a run picks up a task that was cut short where it was, before tasks
+  that never started. If its agent cannot continue that session, the task starts
+  afresh by itself, says so and keeps the files it had written (#992).
+- Starting a run no longer takes your uncommitted changes out of the folder.
+  "Stash and continue" is gone. The first choice is now "Start from my last
+  commit": your edits stay as they are, and the agents do not see them. Every
+  choice says what it does to your edits (#983).
+- The first screen names your commit and your uncommitted changes as they are now,
+  also after you commit, switch branch or stash somewhere else (#1001).
+- With no coding agent and no API key, the first screen says so in one sentence
+  with two buttons: **Choose a coding agent** or **Add an API key**. Each agent
+  shows its install command and the account it needs (#966).
+- The first page of a session says less: which agent plans, a few goals that fit
+  your folder, and only the warnings you need. The example goals stay while you
+  type (#984, #1003).
+
+### Added
+
+- **Cursor and Grok Build.** If you have the vendor's new Grok Build CLI, Ordewell
+  runs tasks that may write on it, through either agent. Planning and read-only
+  tasks with Cursor still need the earlier Cursor CLI, and Ordewell says so (#975).
+- A folded line of steps shows the model's latest thought while it works, so you
+  can see what it is doing (#978; thanks @SUNsung).
+
+### Fixed
+
+- When a message, a prompt or a new task could not be sent, your words come back to
+  the box you typed them in (#994).
+- A run no longer starts without a git name and address, and tells you how to set
+  them. A name an agent writes into your repository's git settings is taken out
+  again (#983).
+- Tasks find the dependencies of every package when a monorepo lists its packages
+  with `**` (#1004; thanks @FayazNoor).
+- A task starts even when `node_modules`, `.venv` or another shared folder in your
+  project is a link that points nowhere (#995).
+- A lock file dated in the future no longer blocks every save (#995).
+- Web pages are read without the comments hidden in them, and commands and version
+  numbers no longer get spaces in the middle (#989, #996; thanks @FayazNoor).
+- A `<br>` in a reply is shown as a line break, also in tables (#997; thanks
+  @FayazNoor).
+
 ## [0.20.0] - 2026-12-29
 
 **A big part of a goal can now get a planner of its own.** Where a part is large

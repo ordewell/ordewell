@@ -179,8 +179,9 @@ describe('a Continue (ADR-0055 D17)', () => {
 
     expect(await parent.execute({ command: 'retry_task', task: 'd', from: 'session', message: 'go on' }, { kind: 'user' })).toMatchObject({ ok: true });
     await vi.waitFor(() => expect(runner.spawned.filter((id) => id === 'b')).toHaveLength(2), { timeout: 20_000 });
+    // Its run goes on beside the turn that tells it, which asks git first what of its landed work is merged.
+    await vi.waitFor(() => expect(planner.asked.at(-1)).toContain('go on'), { timeout: 20_000 });
     const told = planner.asked.at(-1);
-    expect(told).toContain('go on');
     expect(told).toContain('conflicted with the integration tip');
     const kept = /kept on branch `([^`]+)`/.exec(told ?? '')?.[1] ?? '';
     expect(git(root, 'show', `${kept}:shared.txt`)).toBe('the task left this');

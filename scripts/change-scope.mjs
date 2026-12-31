@@ -261,6 +261,8 @@ const owes = (...checks) => () => ({ checks });
  * IOS_NEVER_HAS names what still cannot reach the ios job.
  */
 const ROOT_OWNERS = [
+  // The Nix flake (packaging only): no workspace build, test or CI job reads it.
+  [/^flake\.(nix|lock)$/, owes()],
   // Root lint (`eslint . --ext .ts,.tsx`) reads it, and so does ui's
   // webviewImports.lint.test.ts, which lints with its overrides. No other
   // suite loads it, and Windows runs none of ui's.

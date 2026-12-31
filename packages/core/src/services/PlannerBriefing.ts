@@ -5,6 +5,7 @@ import type { AboveHeld, BoundFromAbove } from './BoundFromAbove';
 import { tookInLine } from './mergeWording';
 import { AUTORUN_OFF, AUTORUN_ON } from './PlanPrompts';
 import { flaggedTasks, runnersChangedBlock, scopeChange } from './RunnerChange';
+import { landedLine, type LandedFates } from './landedFates';
 import type { WakeBrief } from './PlannerConversation';
 import { adviceOnce } from './wakeAdvice';
 import type { LostContext, RestatedBlocks } from './PromptBlocks';
@@ -22,6 +23,8 @@ export interface BriefingSource {
   compactions(): number;
   /** The SURFACE AND SETTINGS block as it stands now; null for a planner with no user to name controls to. */
   surfaceFacts(): string | null;
+  /** What became of the work the plan's tasks landed, and the branch a merge puts it in. */
+  landed?(): { fates: LandedFates; into: string };
   /** What binds a subplanner from above; undefined at the root. */
   above?(): BoundFromAbove | undefined;
 }
@@ -45,12 +48,15 @@ interface InMessage {
   autorun?: boolean;
   scope?: AssignmentScope;
   brief?: true;
+  landed?: LandedFates;
 }
 
 /** One turn: what makes its briefing told, and apart from it what came from above, and whether it landed. */
 interface OpenBriefing {
   tell: () => void;
   above?: () => void;
+  /** The landed work its context knows of once it is told. */
+  landed: LandedFates;
   heard: boolean;
 }
 
@@ -68,8 +74,8 @@ interface HeldBriefs {
  * What the planner is told once rather than in every turn: that autorun was
  * switched (ADR-0030), that the user changed the runners or allowlist it may
  * assign, run updates no turn has carried yet (ADR-0029), what the run took in
- * from the user's branch (ADR-0013) — each in the next
- * turn, whoever opens it — and a wake-up's level brief: whole the first time a
+ * from the user's branch and what became of the work it landed (ADR-0013) — each
+ * in the next turn, whoever opens it — and a wake-up's level brief: whole the first time a
  * context needs it, as ADR-0012 T10 sends the plan block, and after that a line
  * when it changes (ADR-0057 R5). A context gets the whole of a brief it never
  * held, a change of level included: a line cannot carry a level's rules, an
@@ -105,6 +111,8 @@ export class PlannerBriefing {
   private untold: string[] = [];
   private untoldTookIn: readonly TookIn[] = [];
   private briefs: HeldBriefs | null = null;
+  /** The landed work the live context was told of; empty for a new one, whose transcript never says how it left. */
+  private toldLanded: LandedFates = {};
   /** The facts block the live context holds, and the backend's count when it was told: a compaction since may have taken it out. */
   private toldFacts: { text: string; compactions: number } | null = null;
   /** The digests' advice the live context holds whole, and the backend's count as it was told. */
@@ -122,6 +130,17 @@ export class PlannerBriefing {
     this.untoldTookIn = [...this.untoldTookIn, ...took];
   }
 
+  /** The planner itself moved landed work in the open turn, so its call's answer told it how that stands now. */
+  landedKnown(): void {
+    if (!this.open) return;
+    this.open.landed = this.landedNow().fates;
+    if (this.open.heard) this.toldLanded = this.open.landed;
+  }
+
+  private landedNow(): { fates: LandedFates; into: string } {
+    return this.source.landed?.() ?? { fates: {}, into: '' };
+  }
+
   /** A conversation opened under a prompt stating autorun as given and the runners as they are now. */
   opened(autorun: boolean): void {
     this.toldAutorun = autorun;
@@ -131,6 +150,7 @@ export class PlannerBriefing {
     this.briefs = null;
     this.toldFacts = null;
     this.toldAdvice = null;
+    this.toldLanded = {};
     this.source.above?.()?.opened();
   }
 
@@ -172,6 +192,8 @@ export class PlannerBriefing {
     const counted = this.toldAt === compactions;
     const autorunSaid = autorun !== this.toldAutorun || (!counted && autorun !== this.prompted.autorun);
     const runners = this.runnersChanged(this.toldScope, scope) ?? (counted ? null : this.runnersChanged(this.prompted.scope, scope));
+    const landed = this.landedNow();
+    const landedSaid = landedLine(counted ? this.toldLanded : {}, landed.fates, landed.into);
     const bound = this.source.above?.();
     const takenUp = saved && bound ? { above: bound.news(saved)?.text ?? null } : undefined;
     const above = bound?.news();
@@ -181,6 +203,7 @@ export class PlannerBriefing {
       runners,
       updates.length > 0 ? ['Run update:', ...updates.map((update) => `- ${update}`)].join('\n') : null,
       tookIn.length > 0 ? `${tookInLine(tookIn)}.` : null,
+      landedSaid,
     ];
     const said = (from: string | null) => [from, ...own].filter((block): block is string => block !== null);
     const blocks = said(above?.text ?? null);
@@ -191,9 +214,11 @@ export class PlannerBriefing {
     this.inMessage = {
       ...(facts !== null && !factsHeld ? { facts } : {}), ...(autorunSaid ? { autorun } : {}),
       ...(runners !== null ? { scope } : {}), ...(wake && wakeBrief === wake.whole ? { brief: true } : {}),
+      ...(landedSaid === null ? {} : { landed: landed.fates }),
     };
     const open: OpenBriefing = {
       heard: false,
+      landed: landed.fates,
       above: above?.told,
       tell: () => this.told({ autorun, scope, facts, compactions }, wake && { whole: new Set([...(held?.whole ?? []), wake.key]), line: wake.line, compactions }),
     };
@@ -207,6 +232,7 @@ export class PlannerBriefing {
         open.heard = true;
         open.above?.();
         open.tell();
+        this.toldLanded = open.landed;
         // Updates only ever join at the end, and one turn lands at a time.
         this.untold = this.untold.slice(updates.length);
         this.untoldTookIn = this.untoldTookIn.slice(tookIn.length);
@@ -241,18 +267,23 @@ export class PlannerBriefing {
   private restateOwn(lost: LostContext, open: OpenBriefing | null): Omit<RestatedBlocks, 'binding'> {
     const kept: InMessage = lost === 'all' ? {} : this.inMessage;
     const [facts, autorun, scope, compactions, wake] = [this.source.surfaceFacts(), this.source.autorun(), this.source.scope(), this.source.compactions(), this.openWake];
+    const landed = this.landedNow();
     const blocks = [
       facts === kept.facts ? null : facts,
       autorun === (kept.autorun ?? this.prompted.autorun) && (kept.autorun !== undefined || autorun === this.toldAutorun) ? null : autorun ? AUTORUN_ON : AUTORUN_OFF,
       this.runnersChanged(kept.scope ?? this.prompted.scope, scope) ?? (kept.scope ? null : this.runnersChanged(this.toldScope, scope)),
       !wake || kept.brief ? null : wake.whole,
+      landedLine(kept.landed ?? {}, landed.fates, landed.into),
     ].filter((block): block is string => block !== null);
     return {
       blocks,
       sent: () => {
         if (!open) return;
         open.tell = () => this.told({ autorun, scope, facts, compactions }, wake && { whole: new Set([wake.key]), line: wake.line, compactions });
-        if (open.heard) open.tell();
+        open.landed = landed.fates;
+        if (!open.heard) return;
+        open.tell();
+        this.toldLanded = open.landed;
       },
     };
   }
@@ -278,6 +309,7 @@ export class PlannerBriefing {
     this.briefs = null;
     this.toldFacts = null;
     this.toldAdvice = null;
+    this.toldLanded = {};
   }
 
   /**

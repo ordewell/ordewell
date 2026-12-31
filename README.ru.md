@@ -45,6 +45,7 @@
 | Настольное приложение | [Скачать для macOS, Windows или Linux](https://ordewell.ai/download) |
 | Терминал | `curl -fsSL https://ordewell.ai/install.sh \| sh` (macOS и Linux, для Windows [используйте npm](#установка-в-терминале)) |
 | VS Code | `code --install-extension ordewell.ordewell` |
+| Nix | `nix profile install github:ordewell/ordewell` ([терминальное приложение, Linux](#nix)) |
 | iPhone | [App Store](https://apps.apple.com/app/id6852482132): следите за агентами на своём компьютере и управляйте ими |
 
 **Для работы нужен** установленный агент, например Claude Code или Codex, с активным
@@ -147,6 +148,21 @@ npm install -g ordewell
 сценариев отключено, вводите `npm.cmd` и `ordewell.cmd` или используйте командную строку. Понадобится [Git для Windows](https://gitforwindows.org/).
 Терминальный интерфейс работает в самой Windows. Для поддержки мыши и вставки нужен
 Node.js 22.17 или новее. См. [особенности платформ](https://ordewell.ai/docs#platforms).
+
+### Nix
+
+Флейк собирает терминальное приложение из исходников на Linux:
+
+```bash
+nix run github:ordewell/ordewell -- demo       # попробовать
+nix profile install github:ordewell/ordewell   # установить
+```
+
+На NixOS добавьте `github:ordewell/ordewell` как flake-вход и поместите
+`ordewell.packages.${system}.default` в `environment.systemPackages`.
+Это следует за `main`, а не за последним релизом.
+Обновляйте через `nix profile upgrade ordewell` или `nix flake update ordewell`,
+а не через `ordewell update`.
 
 ### VS Code
 

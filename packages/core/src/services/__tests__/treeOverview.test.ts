@@ -96,7 +96,7 @@ describe('what waits on a person below the root', () => {
       task: { id: 'a', ref: '1/1:#3', title: 'Write a' },
       plan: { sessionId: 'two', node: '1/1', titles: ['Hand over d', 'Hand over n'] },
       reason: 'Checkpoint: Which port? Its subplanner has not answered it.',
-      options: [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject', note: 'required' }],
+      options: [{ id: 'approve', label: 'Approve' }, { id: 'reply', label: 'Reply', note: 'required' }, { id: 'reject', label: 'Reject', note: 'required' }],
     }]);
     expect((await directory.list()).map(({ sessionId, leftToPerson }) => [sessionId, leftToPerson])).toEqual([['one', undefined], ['two', ['a']]]);
   });
@@ -118,7 +118,7 @@ describe('what waits on a person below the root', () => {
     expect(await directory.answerWait(id, 'reject', 'keep it')).toEqual({ ok: true, message: 'Done.' });
     expect(stopped).toEqual(['two/a {"kind":"checkpoint","answer":"reject","question":"Which port?","reason":"keep it"}']);
     expect(await directory.answerWait('below:two:a:gone', 'approve')).toMatchObject({ ok: false });
-    expect(await directory.answerWait(id, 'skip')).toMatchObject({ ok: false, message: expect.stringContaining('"approve" or "reject"') });
+    expect(await directory.answerWait(id, 'skip')).toMatchObject({ ok: false, message: expect.stringContaining('"approve", "reply" or "reject"') });
   });
 
   it('still takes the answer once a planner took the question up after the person read it', async () => {

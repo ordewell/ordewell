@@ -15,6 +15,7 @@ interface FakeChild {
   entry: ChildPlanEntry;
   status: string;
   awaitingReason?: string;
+  asks?: string;
   control: ReturnType<typeof vi.fn<(taskId: string, control: ChildTaskControl) => Promise<ChildControlOutcome>>>;
 }
 
@@ -31,7 +32,7 @@ function tree() {
     view: () => ({
       child: child.entry,
       plan: { tasks: [{ id: 'runner', order: 1, title: 'Runner', type: 'structured', status: child.status, awaitingReason: child.awaitingReason, subtasks: [] }] },
-      run: { tasks: [], runMerge: null, handoff: null, mergeResult: null },
+      run: { tasks: [{ id: 'runner', type: 'ai', status: child.status, awaitingReason: child.awaitingReason, checkpoint: child.asks, subtasks: [] }], runMerge: null, handoff: null, mergeResult: null },
     }),
     watch: () => () => {},
     control: child.control,
@@ -77,6 +78,16 @@ describe('a child runner tab', () => {
 
     await vi.waitFor(() => expect(h.child.control).toHaveBeenCalledWith('runner', { kind: 'message', text: 'Check the edge case.' }));
     expect(h.directory.find).toHaveBeenCalledWith('nested');
+  });
+
+  it('gives its box\'s words as the answer to the question it shows', async () => {
+    const h = tree();
+    Object.assign(h.child, { status: 'awaiting_user', awaitingReason: 'checkpoint', asks: 'Which name?' });
+    const panel = await opened(h);
+    expect(statuses(panel).at(-1)).toMatchObject({ asks: 'Which name?', child: { id: 'nested', plan: 'Nested' } });
+
+    panel.__receive({ type: 'sendTaskMessage', text: 'Maria', question: 'Which name?' });
+    await vi.waitFor(() => expect(h.child.control).toHaveBeenCalledWith('runner', { kind: 'checkpoint', answer: 'reply', question: 'Which name?', reason: 'Maria' }));
   });
 
   it('shows a refusal in the tab', async () => {

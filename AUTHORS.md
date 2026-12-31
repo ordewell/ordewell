@@ -227,6 +227,12 @@ record of who built what, rather than `git log`.
   out of searches (#961).
 - **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)): made a conflict
   git remembers a resolution for be reported and repaired as a conflict (#960).
+- **SunSung** ([@SUNsung](https://github.com/SUNsung)): made a working step show
+  the model's latest thought on its folded line (#978).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)): made web pages read
+  without their hidden comments (#989) and with their words whole (#996), made a
+  `<br>` in a reply a line break (#997) and gave tasks the installs of packages at
+  any depth below a `**` (#1004).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

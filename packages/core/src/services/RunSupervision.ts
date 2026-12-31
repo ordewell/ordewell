@@ -152,8 +152,6 @@ export interface RunSupervisionHost extends Pick<SupervisorHost, 'deliver' | 'pu
    * isolate, or landed nothing.
    */
   landedWork(): 'merged' | 'pending' | null;
-  /** Where a merge of this run's work goes, as an update names it. */
-  mergeTarget?(): string;
   /** What git said when it refused to land a passed task's work, as the run record keeps it. */
   landingError?(taskId: string): string | undefined;
   /** The last few lines a task's runner wrote. */
@@ -712,9 +710,9 @@ export class RunSupervision {
 
   /**
    * The run finished; a handoff deferred to the supervisor is resent once its
-   * wake-up turn on it is over. The update says whether its landed work is
-   * merged already: an automatic Merge all at the run's end comes before it,
-   * and a live planner is told of that nowhere else (ADR-0029).
+   * wake-up turn on it is over. The update says where its landed work
+   * waits to be merged. What an automatic Merge all at the run's end merged, the
+   * turn that carries it says already, once (`landedFates.ts`).
    *
    * The end is concluded for a follower that cannot answer it (`ordewell run`)
    * once no turn of the supervisor's can continue the run: at once below Act,
@@ -731,8 +729,7 @@ export class RunSupervision {
     this.reportChecked(true);
     const { total, completed, failed, blocked, skipped } = executionSummary(flattenTasks([...this.host.tasks()]));
     const landed = this.host.landedWork();
-    const merge = landed === 'merged' ? `; everything it landed is merged into ${this.host.mergeTarget?.() ?? 'the user\'s branch'}, so there is nothing to merge`
-      : landed === 'pending' ? '; its landed work is not merged yet' : '';
+    const merge = landed === 'pending' ? '; its landed work is not merged yet' : '';
     this.gather({ kind: 'run_finished', detail: `${completed} of ${total} tasks completed${failed > 0 ? `, ${failed} failed` : ''}${blocked > 0 ? `, ${blocked} blocked` : ''}${skipped > 0 ? `, ${skipped} skipped` : ''}${merge}` });
     if (!this.supervisor.awaitsRunEnd) this.handOver();
     this.settle();

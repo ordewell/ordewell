@@ -10,7 +10,7 @@ export { default as TaskHandoff } from './chat/components/TaskHandoff';
 export { default as TaskSummary, type TaskSummaryDensity } from './chat/components/TaskSummary';
 // A retried task's child plans told apart, for a host that opens one from a task drawn its own way.
 export { useFocusAfter } from './chat/focusAfter';
-export { escalationOrigin, escalationPlanTitle, taskLabel } from './chat/components/escalationAnswers';
+export { escalationOrigin, escalationPlanTitle, noteLabel, taskLabel } from './chat/components/escalationAnswers';
 // How a wait on the user is answered, for a host that lists them its own way and holds what is written outside the list.
 export { AnswerNotes, AnswersInFlight, useAnswersInFlight, useRefusalTold, useWaitAnswers, type Refusal, type RefusalPlace, type RefusalsTold, type SharedTold, type WaitAnswers } from './chat/components/escalationAnswers';
 export { Advice, GuideDetails, isRecommended, WITH_PLANNER } from './chat/components/EscalationGuideParts';

@@ -496,7 +496,8 @@ nothing is held between the call and the plan.
 **Planner briefing** (`PlannerBriefing`) — what the planner is told once per
 change rather than in every turn: that autorun was switched (ADR-0030), that
 the user changed the runners or allowlist it may assign, the run updates no
-turn has carried yet (ADR-0029), a **Level brief**, and the **SURFACE AND
+turn has carried yet (ADR-0029), what became of landed work (merged, discarded
+or reverted, as one line of counts; ADR-0013), a **Level brief**, and the **SURFACE AND
 SETTINGS** block: the user's surface, automatic merging, autorun, the supervisor
 level, the Parallel limit and the **Surface controls**, sent on the first turn
 of each live context and again when one of them changes (ADR-0030). The next turn carries
@@ -1687,13 +1688,14 @@ goes on: the `checkpoint` tool call. The task is `awaiting_user` with reason
 **Delegated task** parked at its subplanner's question comes back from a restart with
 reason `question-lost`: nothing is left to hear an answer, its row and the inbox say so,
 and Continue picks up its **Child plan**.
-Answered with approve — which carries no note, but on a delegated task can carry the
+Answered with approve, which on a delegated task can carry the
 answer to its subplanner's question and a raise, and at the *token limit* is one of two
-bare answers, the user's alone, or reject with a reason: the
-TUI task view's *checkpoint card* (`enter` replies with the composer text as
-the reason and the task goes on in the same session following it; `ctrl-y`
+bare answers, the user's alone; with reject and a reason; or by a person with a *reply*,
+their own words, neither a yes nor a no (ADR-0053): the
+TUI task view's *checkpoint card* (`enter` replies with the composer text
+and the task goes on in the same session following it; `ctrl-y`
 approves; `ctrl-g` rejects, with nothing typed a plain no), `/checkpoint <id> approve|reject [reason]`, `ordewell checkpoint`,
-or the VS Code card; the supervisor at Act answers with `answer_checkpoint`
+the card, *Needs you* or the task's own box on Desktop, VS Code and the phone; the supervisor at Act answers with `answer_checkpoint`
 (one nobody answers there in ten minutes is rejected),
 and a planner turn in the user's own turn does not, since they answer. A runner
 approval waiting in the same task is answered first. The turn that asked it

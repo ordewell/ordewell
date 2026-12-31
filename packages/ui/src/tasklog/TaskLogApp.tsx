@@ -64,6 +64,12 @@ const STATE_CLASS: Record<TaskLogHeaderView['state']['kind'], string> = {
   todo: 'idle',
 };
 
+/** Why words were not sent the first time: another question than they were written under is on screen now, or none. */
+const HELD_BACK = [
+  'Not sent: the task asks this only since you began to write. Read it, then send your words again to answer it.',
+  'Not sent: the task no longer asks what you were answering. Send your words again to send them as a message.',
+];
+
 /**
  * One structured task's log (ADR-0018, V1), in its own editor tab. It draws
  * the same display blocks as the planner chat through the same components and
@@ -121,7 +127,30 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, 
   const state = header?.state;
   // A child takes a person's words and nothing else (ADR-0056 M8), so nothing here may read as a runner command.
   const child = status?.child;
-  const commands = child ? [] : header?.commands ?? [];
+  // Only the question on screen is answered: behind a tool request the box is as before.
+  const asks = state?.kind === 'checkpoint' ? status?.asks : undefined;
+  // Words written under one question must not answer the next: another window can answer it, and the task ask again, as this one types.
+  const asked = useRef<{ asks: string | undefined } | null>(null);
+  const overtaken = useRef(false);
+  const known = status !== null;
+  useEffect(() => {
+    if (!known) return;
+    if (asked.current && asked.current.asks !== asks && composer.current.trim()) overtaken.current = true;
+    asked.current = { asks };
+  }, [known, asks]);
+  const wordless = !text.trim();
+  useEffect(() => { if (wordless) overtaken.current = false; }, [wordless]);
+  // What was said of words held back is over with them, and with the question.
+  useEffect(() => setError((said) => (HELD_BACK.includes(said) ? '' : said)), [wordless, asks]);
+  /** Whether the words were held back for the person to read them against what is asked now; once. */
+  const heldBack = (): boolean => {
+    if (!overtaken.current) return false;
+    overtaken.current = false;
+    setError(HELD_BACK[asks !== undefined ? 0 : 1]);
+    return true;
+  };
+  // An answer is words, whatever it starts with.
+  const commands = child || asks !== undefined ? [] : header?.commands ?? [];
   const completion = useRunnerCommands(text, setText, commands);
   const field = useRef<HTMLTextAreaElement>(null);
   const messageHere = useFittingPlaceholder(field, touch && commands.length > 0 ? MESSAGE_OR_COMMANDS : undefined, 'Message');
@@ -200,12 +229,12 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, 
   // A script task runs no model (ADR-0035): its log is output only.
   const script = status?.script === true;
   // Only a turn there is reads one: a finished task is continued with words, as a paused one is resumed.
-  const takesFiles = files !== undefined && !child && !script && !continues && !resumes && !['done', 'failed', 'skipped', 'todo'].includes(state?.kind ?? 'todo');
+  const takesFiles = files !== undefined && !child && !script && asks === undefined && !continues && !resumes && !['done', 'failed', 'skipped', 'todo'].includes(state?.kind ?? 'todo');
   const canSend = (files?.ready ?? true) && (text.trim().length > 0 || attached) && (takesFiles || !attached);
 
   const send = (): void => {
     const value = text.trim();
-    if (!canSend) return;
+    if (!canSend || heldBack()) return;
     if (attached) {
       void files?.send((kept) => {
         bridge.post({ type: 'sendTaskMessage', text: value, ...(kept.length > 0 ? { attachments: kept } : {}) });
@@ -225,7 +254,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, 
       setError(err instanceof Error ? err.message : String(err));
       return;
     }
-    bridge.post(continues ? { type: 'continueTask', text: value } : { type: 'sendTaskMessage', text: value });
+    bridge.post(continues ? { type: 'continueTask', text: value } : { type: 'sendTaskMessage', text: value, ...(asks !== undefined ? { question: asks } : {}) });
     setText('');
     setSent((n) => n + 1);
   };
@@ -241,7 +270,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, 
   const forceTarget = removable[0] ?? (child ? undefined : status?.queued.find((m) => m.handedOver && !m.forced && !m.from));
   // Force send needs a turn to interrupt; a finished task's box continues it instead.
   // An empty box sends the queue, so it needs a message to name.
-  const canSendNow = !child && working && !continues && !attached && (canSend ? !(commands.length > 0 && text.trim().startsWith('/')) : forceTarget !== undefined);
+  const canSendNow = !child && asks === undefined && working && !continues && !attached && (canSend ? !(commands.length > 0 && text.trim().startsWith('/')) : forceTarget !== undefined);
 
   // The group's own control sends what is queued only: a draft stays where it is, as in the planner chat.
   const sendQueuedNow = (): void => {
@@ -251,6 +280,7 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, 
   const sendNow = (): void => {
     const value = text.trim();
     if (value) {
+      if (heldBack()) return;
       bridge.post({ type: 'sendTaskMessageNow', text: value });
       setText('');
       setSent((n) => n + 1);
@@ -386,10 +416,10 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, 
     <div className="task-log-container" tabIndex={-1}>
       {headerIn === undefined ? logHeader : headerIn && createPortal(logHeader, headerIn)}
 
-      {/* The question and its answer live on the plan's checkpoint panel, which this tab points to rather than copies. */}
+      {/* What the box below answers, whole; a yes or a no is on the plan's checkpoint panel. */}
       {state?.kind === 'checkpoint' && (
-        <div className="task-log-checkpoint" role="note">
-          <span>{touch ? 'This task has a question for you.' : 'This task waits until you approve or reject it in the plan. Another task\'s checkpoint may come first.'}</span>
+        <div className={`task-log-checkpoint${asks !== undefined ? ' asks' : ''}`} role="note">
+          <span>{asks ?? (touch ? 'This task has a question for you.' : 'This task waits until you approve or reject it in the plan. Another task\'s checkpoint may come first.')}</span>
           {onShowCheckpoint && <button type="button" className="task-log-checkpoint-action" onClick={onShowCheckpoint}>{touch ? 'Answer' : 'Approve or reject…'}</button>}
         </div>
       )}
@@ -452,11 +482,11 @@ export default function TaskLogApp({ composerLabel, onShowCheckpoint, headerIn, 
           {completion.palette}
           {/* The planner composer's box: the button sits inside the field, and the key hint under it. */}
           <div className="chat-input-inner">
-            {files && <DraftFiles draft={files} view={fileView} sayTooMany note={takesFiles ? undefined :'This task is not running, so it takes no files. Remove them to send your words.'} />}
+            {files && <DraftFiles draft={files} view={fileView} sayTooMany note={takesFiles ? undefined :asks !== undefined ? 'An answer takes no files. Remove them to send your words.' : 'This task is not running, so it takes no files. Remove them to send your words.'} />}
             <div className="chat-input-row">
               {files && takesFiles && <AddFiles draft={files} view={fileView} />}
               <textarea ref={field} className="task-log-input" value={text} rows={touch ? 1 : 2} aria-label={composerLabel}
-                placeholder={resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? messageHere : 'Message the task…'}
+                placeholder={asks !== undefined ? 'Type an answer' : resumes ? 'Resume the task…' : continues ? 'Continue the task…' : touch ? messageHere : 'Message the task…'}
                 readOnly={sending} onPaste={files && takesFiles ? (e) => {
                   const pasted = Array.from(e.clipboardData?.files ?? []);
                   if (pasted.length === 0) return;

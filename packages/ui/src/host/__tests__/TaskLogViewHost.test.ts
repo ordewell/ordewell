@@ -70,6 +70,27 @@ describe('TaskLogViewHost: the task log as either host draws it', () => {
     });
   });
 
+  describe('at a checkpoint', () => {
+    const asking = (): TaskLogSubject => ({ ...running(), task: { ...running().task!, status: 'awaiting_user', awaitingReason: 'checkpoint' }, asks: 'Which name?' });
+
+    it('says what it asks, and gives the words of the box as the answer to that question', async () => {
+      const f = fake({ subject: asking });
+      f.host.post({ type: 'ready' });
+      expect(last(f.seen, 'init')).toMatchObject({ status: { asks: 'Which name?' } });
+
+      f.host.post({ type: 'sendTaskMessage', text: 'Maria', question: 'Which name?' });
+      expect(f.port.execute.mock.calls).toEqual([[{ command: 'answer_checkpoint', task: 't1', answer: 'reject', reply: true, reason: 'Maria', question: 'Which name?' }]]);
+    });
+
+    it('gives the words back when the question is gone by then', async () => {
+      const f = fake({ subject: asking });
+      f.port.execute.mockRejectedValueOnce(new Error('It is not waiting at a checkpoint.'));
+      f.host.post({ type: 'ready' });
+      f.host.post({ type: 'sendTaskMessage', text: 'Maria', question: 'Which name?' });
+      await vi.waitFor(() => expect(last(f.seen, 'showError')).toEqual({ type: 'showError', error: 'It is not waiting at a checkpoint.', draft: 'Maria' }));
+    });
+  });
+
   describe('ready', () => {
     it('draws the newest saved attempt, with the header and the attempt switcher', () => {
       const f = fake({}, { 1: attemptOne, 2: attemptTwo });

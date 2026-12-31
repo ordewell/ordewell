@@ -33,6 +33,8 @@ export interface TaskLogPanelDeps {
   openFile: (path: string) => void;
   /** When the task's runner went quiet, if it has: seeds a panel that opens after the stream said so. */
   idleSince?: (taskId: string) => string | null;
+  /** What the task's checkpoint asks, where the tab's box can answer it. */
+  asks?: (taskId: string) => string | undefined;
   log: (msg: string) => void;
 }
 
@@ -78,6 +80,7 @@ export class TaskLogPanel {
           ...(task ? { task } : {}),
           ...(label !== undefined ? { label } : {}),
           idleSince: this.idleSince,
+          ...(task?.awaitingReason === 'checkpoint' ? { asks: deps.asks?.(taskId) } : {}),
           continuable: task ? canContinue(task) : false,
           approvals: session.outstandingApprovals().filter((p) => p.request.kind === 'runner_tool' && p.request.taskId === taskId).length,
           ...(isolation?.state === 'conflict' && isolation.repairWaits ? { repairWaits: isolation.repairWaits } : {}),

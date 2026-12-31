@@ -580,7 +580,8 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
   const paused = pausedOnLimit(task);
   const failed = task.status === 'failed';
   const resumable = row.actions.includes('resume-now');
-  const canMessage = task.type === 'ai'
+  // At a checkpoint the answer field above is the box: two would ask which one answers.
+  const canMessage = task.type === 'ai' && run?.awaitingReason !== 'checkpoint'
     && (row.status === 'running' || row.status === 'quiet' || (row.status === 'awaiting' && (!paused || resumable)))
     && !!onSendMessage && !!onSendMessageNow;
   const words = useBoxWords();
