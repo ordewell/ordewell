@@ -242,7 +242,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
                 <span className="needs-item-title" title={goal}>{goal}</span>
                 <button type="button" className="needs-open" aria-label={`Open ${goal}`} disabled={away} onClick={() => { void openEarlier(row.id, false); }}>Open</button>
               </div>
-              <p className="needs-reason"><span className="needs-kind" data-tone={kindTone('merge-all')}>{KIND_WORDS['merge-all']}</span>Its work is not in your branch yet.</p>
+              <p className="needs-reason"><span className="needs-kind" data-tone={kindTone('merge-all')}>{KIND_WORDS['merge-all']}</span>{row.interrupted ? `Not finished: ${row.interrupted}. What is done is not in your branch yet.` : 'Its work is not in your branch yet.'}</p>
               <span className="needs-actions">
                 <button type="button" className="needs-primary" aria-label={`Merge all: ${goal}`} disabled={away || merging} onClick={() => { void openEarlier(row.id, true); }}>Merge all</button>
               </span>

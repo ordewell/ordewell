@@ -26,6 +26,12 @@ export interface SessionMeta {
    * own record; absent otherwise. A listing adds it: no save writes it.
    */
   unmerged?: true;
+  /**
+   * Beside `unmerged`, how far its run came where it was cut off: "1 of 2
+   * passed, interrupted". By the saved record too, so of a run at work it says
+   * nothing. A listing adds it: no save writes it.
+   */
+  interrupted?: string;
 }
 
 export interface SessionData {

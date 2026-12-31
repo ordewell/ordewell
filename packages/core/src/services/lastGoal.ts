@@ -10,6 +10,7 @@ import { hasOwnHeader, settleFromTaskLogs } from '../utils/sessionStore';
 import { hasLedgeredLanding } from './LandingLedger';
 import { savedRunFault } from './savedRunCheck';
 import { plainLine } from '../utils/textCut';
+import { cut } from './resumeRun';
 
 /*
  * The last goal of a workspace, for a start screen. A list of every session
@@ -95,7 +96,9 @@ async function described({ meta, plan }: SessionData, workspace: string, deps: L
   const tasks = flattenTasks(plan.tasks);
   const count = (...statuses: string[]): number => tasks.filter((task) => statuses.includes(task.status)).length;
   const completed = tasks.filter((task) => task.status === 'completed');
-  const [failed, skipped] = [count('failed'), count('skipped')];
+  // Opened since its host went, a task it cut is saved as failed: still an interruption, until it is run again.
+  const cutTasks = running ? 0 : tasks.filter(cut).length;
+  const [failed, skipped] = [count('failed') - cutTasks, count('skipped')];
   const waiting = Math.max(count('awaiting_user'), running ? deps.needsYou?.(meta.id) ?? 0 : 0);
   const merge = running ? undefined : await mergeOf(plan, meta.id, workspace, deps);
   return {
@@ -108,7 +111,7 @@ async function described({ meta, plan }: SessionData, workspace: string, deps: L
     ...(failed ? { failed } : {}),
     ...(waiting ? { waiting } : {}),
     ...(skipped ? { skipped } : {}),
-    ...(running ? { run: 'running' as const } : count('in_progress') ? { run: 'interrupted' as const } : {}),
+    ...(running ? { run: 'running' as const } : count('in_progress') || cutTasks ? { run: 'interrupted' as const } : {}),
     ...(merge ? { merge } : {}),
   };
 }

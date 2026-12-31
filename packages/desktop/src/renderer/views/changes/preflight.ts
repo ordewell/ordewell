@@ -59,7 +59,7 @@ type Handoff = Pick<IsolationHandoff, 'repos' | 'landed'>;
  * is not offered (ADR-0020): it takes the person's files out of the checkout
  * the task acts from, and puts them back after, under its feet.
  */
-export function preflightModel(response: MergePreflightResponse, handoff: Handoff | null, midRun: boolean, opsRunning: readonly string[] = []): PreflightModel {
+export function preflightModel(response: MergePreflightResponse, handoff: Handoff | null, midRun: boolean, opsRunning: readonly string[] = [], interrupted?: string): PreflightModel {
   // A repository the run left as it was gets no merge, so it is not said to.
   const landing = handoff ? response.repos.filter((r) => reposWithWork(handoff).includes(r.repo) || !handoff.repos.some(({ path }) => path === r.repo)) : response.repos;
   const rows = landing.map((r) => ({
@@ -71,7 +71,7 @@ export function preflightModel(response: MergePreflightResponse, handoff: Handof
   }));
   const overlapping = rows.some((r) => r.overlap.length > 0);
   const target = handoff ? mergeTarget(handoff) : 'the branch you have checked out';
-  const merge = mergeAllConfirmation(target, handoff ? checkoutRule(handoff) : '', midRun);
+  const merge = mergeAllConfirmation(target, handoff ? checkoutRule(handoff) : '', midRun, undefined, interrupted);
   const detail: string[] = [];
   if (handoff && handoff.repos.length > 0) {
     // Once the run is over the question itself says what is removed; mid-run it does not.

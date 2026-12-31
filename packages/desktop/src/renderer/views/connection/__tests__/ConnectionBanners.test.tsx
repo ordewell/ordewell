@@ -462,6 +462,28 @@ describe('the restored-session banner', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Run resumed' })).not.toBeInTheDocument());
   });
 
+  it.each([
+    ['takes Run resumed away once that run ends', ok(RESUMED), 'Run resumed', false],
+    ['leaves the tasks that wait for the person once that run ends', ok({ message: '', result: LEFT }), 'Run resumed, with tasks left for you', true],
+  ])('%s', async (_what, answer, name, stays) => {
+    const w = restored({ 'plans.resumeRun': answer });
+    const { host } = mount(CONNECTED);
+    await act(() => host.open('s1'));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'This run is not finished' })).getByRole('button', { name: 'Resume run' }));
+    await screen.findByRole('region', { name });
+    let seq = 0;
+    const run = (on: boolean) => act(async () => { w.daemon.push('s1', { type: 'connected', sessionId: 's1' }, {
+      type: 'run_snapshot', sessionId: 's1', stream: 'd1', seq: seq++,
+      view: { tasks: PLAN.tasks, runMerge: null, handoff: null, mergeResult: null, activity: { starting: false, running: on, scheduled: on, resumable: false, advancesOnItsOwn: on } },
+    }); });
+    await run(false);
+    expect(screen.getByRole('region', { name })).toBeInTheDocument();
+    await run(true);
+    expect(screen.getByRole('region', { name })).toBeInTheDocument();
+    await run(false);
+    expect(screen.queryAllByRole('region', { name })).toHaveLength(stays ? 1 : 0);
+  });
+
   it('removes the Resume run outcome when the user opens another session', async () => {
     restored({ 'plans.resumeRun': ok(RESUMED) });
     const { host } = mount(CONNECTED);

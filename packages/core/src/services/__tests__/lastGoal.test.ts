@@ -6,7 +6,7 @@ import { createEmptyPlan, createTask, type LegacyPlanState, type Task } from '..
 import { FakeWorktreeIsolation, removeDir } from '../../testing';
 import { forgetSavedRun, saveSession } from '../../utils/sessionStore';
 import { findLastGoal, type LastGoalDeps } from '../lastGoal';
-import { lastGoalFacts, lastGoalState } from '../lastGoalWords';
+import { interruptedFacts, lastGoalFacts, lastGoalState } from '../lastGoalWords';
 import type { LastGoal } from '../../daemonContract';
 
 const roots: string[] = [];
@@ -152,6 +152,13 @@ describe('findLastGoal', () => {
     expect(lastGoalFacts((await findLastGoal(dir, deps({ running: (id) => id === 'session-aaaaaaaa' })))!)).toBe('2 of 4 passed, running');
   });
 
+  it('still says so once it was opened, which saves the task that was cut as failed', async () => {
+    const dir = workspace();
+    const reason = 'It was interrupted when Ordewell stopped, and nothing is running it now.';
+    saved(dir, 'session-aaaaaaaa', 'Cut off', planOf([done(1), task(2, { status: 'failed', verdict: { outcome: 'fail', reason, checks: [], decidedAt: '2026-12-30T10:00:00.000Z' } }), task(3, { status: 'failed' })]));
+    expect(lastGoalFacts((await findLastGoal(dir, deps()))!)).toBe('1 of 3 passed, 1 failed, interrupted');
+  });
+
   it('says what failed and what waits for the user', async () => {
     const dir = workspace();
     saved(dir, 'session-aaaaaaaa', 'Mixed', planOf([done(1), task(2, { status: 'failed' }), task(3, { status: 'awaiting_user' }), task(4, { status: 'skipped' })]));
@@ -258,16 +265,31 @@ describe('findLastGoal and the user\'s branch', () => {
   });
 });
 
+describe('interruptedFacts', () => {
+  const failed = (order: number, reason: string) => task(order, { status: 'failed', verdict: { outcome: 'fail', reason, checks: [], decidedAt: '2026-12-30T10:00:00.000Z' } });
+  const CUT = 'It was interrupted when Ordewell stopped, and nothing is running it now.';
+
+  it.each([
+    ['a task still saved at work', [done(1), task(2, { status: 'in_progress' })], '1 of 2 passed, interrupted'],
+    ['a task failed as cut', [done(1), failed(2, CUT)], '1 of 2 passed, interrupted'],
+    ['a cut subtask', [done(1), task(2, { subtasks: [failed(3, CUT)] })], '1 of 3 passed, interrupted'],
+    ['a failure of its own', [done(1), failed(2, 'The tests fail.')], undefined],
+    ['a run that ended', [done(1), done(2)], undefined],
+  ])('of %s', (_what, tasks, words) => {
+    expect(interruptedFacts(tasks)).toBe(words);
+  });
+});
+
 describe('lastGoalState', () => {
   const last = (over: Partial<LastGoal>): LastGoal => ({ sessionId: 'session-1', goal: 'g', done: 4, total: 4, passed: true, ...over });
 
   it.each<[string, Partial<LastGoal>, string]>([
     ['work the branch lacks', { merge: 'unmerged' }, 'Not merged'],
-    ['work the branch lacks, of a run cut off', { done: 2, run: 'interrupted', merge: 'unmerged' }, 'Not merged'],
+    ['work the branch lacks, of a run cut off', { done: 2, run: 'interrupted', merge: 'unmerged' }, '2 of 4 passed, interrupted, not merged'],
     ['a run at work', { done: 1, run: 'running' }, 'Running'],
     ['a run at work with a task waiting on the user', { done: 1, run: 'running', waiting: 1 }, 'Needs you'],
     ['a question left waiting, before the merge it holds up', { done: 1, waiting: 1, merge: 'unmerged' }, 'Needs you'],
-    ['a run cut off', { done: 2, run: 'interrupted' }, 'Interrupted'],
+    ['a run cut off', { done: 2, run: 'interrupted' }, '2 of 4 passed, interrupted'],
     ['a failed task', { done: 3, failed: 1 }, 'Failed'],
     ['all of it merged', { merge: 'merged' }, 'Merged'],
     ['merged, with a task still to do', { done: 2, merge: 'merged' }, '2 of 4 done'],

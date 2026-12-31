@@ -345,9 +345,9 @@ merge automatically on, it looks again by itself and merges once they are gone.
   repository that has them, merges, then offers **Restore my changes**. A later
   Stash and merge adds its stash to that offer, and Restore my changes gives
   them all back, the oldest first. If they cannot be put back as they were, the
-  stash is kept and named. After a restart the offer is gone, but the stash is
-  not: the Git view lists it as `ordewell: before Merge all of <run>`, with
-  **Pop**.
+  stash is kept and named. The offer is made again when you open the project,
+  until you restore the stash, drop it or press **Dismiss**. The Git view
+  always lists it, as `ordewell: before Merge all of <run>`, with **Pop**.
 - **Terminal UI, command line, VS Code:** commit or stash those files yourself
   (`git stash push --include-untracked -- <file>`, which also takes a new file
   the run adds too), merge, then `git stash pop`.

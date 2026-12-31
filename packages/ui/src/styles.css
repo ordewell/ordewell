@@ -2692,6 +2692,7 @@ body.vscode-high-contrast-light .planner-pill-login::before {
 /* The last session: one line, whose goal gives way before its state does. It takes some of the screen's side padding, for a narrow panel's goal. */
 .empty-state-last {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   width: calc(100% + 36px);
@@ -2717,8 +2718,9 @@ body.vscode-high-contrast-light .planner-pill-login::before {
   color: var(--text-secondary);
 }
 
+/* What an interrupted run says is long: it takes a line of its own before the goal is squeezed away. */
 .empty-state-last-goal {
-  flex: 1;
+  flex: 1 1 120px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

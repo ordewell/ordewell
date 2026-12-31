@@ -16,7 +16,7 @@ import { useFollowOutput } from '../followOutput';
 import { planRowLine, planRowLook } from '../planFilter';
 import { BranchToggle, PlanBranch, useBranches } from './PlanBranch';
 import { useRowQuestion } from './RowAnswer';
-import { useBoxDraft, useBoxWords, useWordsCameBack } from '../boxWords';
+import { useBoxDraft, useBoxWords, useRefusal, useWordsCameBack } from '../boxWords';
 import { useDraftText } from '../touch';
 import SubTaskRow, { RowAskButtons } from './SubTaskRow';
 import { PromptEditor, usePromptEditor } from './PromptEditor';
@@ -358,7 +358,9 @@ export function TaskMessageBox({ taskId, onSend, onSendNow, working = false, res
   /** The task takes no message now: the box is drawn for the words that came back to it. */
   closed?: boolean;
 }) {
-  const draft = useBoxDraft(useBoxWords(), `message:${taskId}`);
+  const words = useBoxWords();
+  const draft = useBoxDraft(words, `message:${taskId}`);
+  const refused = useRefusal(words, `message:${taskId}`);
   const [text, setText] = useDraftText(draft);
   const [error, setError] = useState('');
   const { commands, invoke } = useTaskCommands(taskId);
@@ -388,7 +390,7 @@ export function TaskMessageBox({ taskId, onSend, onSendNow, working = false, res
   return (
     <div className="task-message-box" onClick={(e) => e.stopPropagation()}>
       {completion.palette}
-      {error && <span className="task-command-error" role="alert">{error}</span>}
+      {(error || refused) && <span className="task-command-error" role="alert">{error || refused}</span>}
       {closed && <span className="task-message-unsent" role="status">Not confirmed as sent, and this task takes no message now. Your words are kept here.</span>}
       {/* One row in a card as narrow as the plan panel: the key lives on the button's title, so the placeholder fits. */}
       <textarea className="task-message-input" value={text} rows={1}

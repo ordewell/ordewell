@@ -213,10 +213,8 @@ export class WebviewHandler {
   async taskMessage(message: TaskComposerAction & { taskId: string }): Promise<void> {
     const { session } = this.port;
     const outcome = await settled(() => session.execute(taskMessageCommand(message.taskId, message)));
-    this.said(outcome);
-    if (!outcome.ok && (message.type === 'sendTaskMessage' || message.type === 'sendTaskMessageNow')) {
-      this.wordsBack(session, { box: 'message', taskId: message.taskId, text: message.text });
-    }
+    if (message.type !== 'sendTaskMessage' && message.type !== 'sendTaskMessageNow') this.said(outcome);
+    else if (!outcome.ok) this.messageRefused(session, message.taskId, message.text, outcome.message);
   }
 
   async invokeTaskCommand({ taskId, name, args }: Message<'invokeTaskCommand'>): Promise<void> {
@@ -224,8 +222,7 @@ export class WebviewHandler {
     try {
       await session.invokeTaskCommand(taskId, name, args);
     } catch (error) {
-      this.surface.refuse(error);
-      this.wordsBack(session, { box: 'message', taskId, text: `/${name} ${args}`.trim() });
+      this.messageRefused(session, taskId, `/${name} ${args}`.trim(), messageOf(error));
     }
   }
 
@@ -494,6 +491,12 @@ export class WebviewHandler {
 
   private said(outcome: Settled): void {
     if (!outcome.ok) this.surface.refuse(new Error(outcome.message));
+  }
+
+  /** Said in the box it was typed in, never as the planner's error. */
+  private messageRefused(session: WebviewSession, taskId: string, text: string, refused: string): void {
+    this.port.refused?.(refused);
+    this.wordsBack(session, { box: 'message', taskId, text, refused });
   }
 
   /** Task ids repeat across sessions, so words go back only while the one they were typed in is shown. */

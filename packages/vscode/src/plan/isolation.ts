@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { claimTrailerDisclosure, TRAILER_DISCLOSURE } from '@ordewell/core';
+import { claimTrailerDisclosure, interruptedFacts, TRAILER_DISCLOSURE } from '@ordewell/core';
 import type { ConfirmationRequest, IsolationBlockedChoice, MergePort } from '@ordewell/ui/host';
 import { confirm } from './confirm';
 import type { PlanManagerDeps } from './PlanManager';
@@ -33,6 +33,7 @@ export function mergePort(deps: Pick<PlanManagerDeps, 'session'>): MergePort {
     sessionId: () => deps.session.rootSessionId,
     handoff: () => deps.session.isolationView()?.handoff,
     isExecuting: () => deps.session.isExecuting,
+    interrupted: () => interruptedFacts(deps.session.planTasks),
     // The user's Merge all, through the command seam as the other controls are.
     mergeCall: () => async (yes) => {
       const merged = await deps.session.execute({ command: 'merge_all', ...yes }, { kind: 'user' });

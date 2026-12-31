@@ -712,7 +712,8 @@ run's, and the app only reads them.
   repository's branch and the uncommitted files of yours that the merge also
   changes. With an overlap you can **Commit first** (the commit box opens with
   those files staged), **Stash and merge** (only the overlapping paths, restored
-  afterwards by **Restore my changes** on the banner), or **Cancel**. A
+  afterwards by **Restore my changes** on the banner, which is offered again when
+  you open the project), or **Cancel**. A
   repository that has moved off the branch the run started on is named there,
   before anything merges.
 - **A merge your edits hold back offers the same.** When a merge gate waits

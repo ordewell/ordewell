@@ -27,6 +27,15 @@ describe('the empty screen\'s last session', () => {
     expect(api.post).toHaveBeenLastCalledWith({ type: 'openSession', sessionId: 'session-1' });
   });
 
+  // Bug: the desktop's button showed the sidebar that was open already.
+  it.each([['chat', 1], ['conversation', 0]] as const)('in the %s layout has Load Previous Session beside it %i times', (layout, times) => {
+    render(<App layout={layout} />);
+    canPlan();
+    post({ type: 'lastGoal', last: LAST });
+    expect(screen.getByRole('button', { name: /^Last: Add rate limiting/ })).toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: 'Load Previous Session' })).toHaveLength(times);
+  });
+
   it('is asked for anew when the screen comes back, with nothing of the one before shown meanwhile', () => {
     render(<App />);
     canPlan();

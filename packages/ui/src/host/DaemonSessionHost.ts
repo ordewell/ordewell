@@ -1,5 +1,5 @@
 import { questionForBox } from './taskMessages';
-import { attachedNames, DISCONNECTED_CLOSE_CODE, EMPTY_RUN, type DaemonRouteId, type RouteBody, type RouteResponse } from '@ordewell/core/plan-utils';
+import { attachedNames, DISCONNECTED_CLOSE_CODE, EMPTY_RUN, interruptedFacts, type DaemonRouteId, type RouteBody, type RouteResponse } from '@ordewell/core/plan-utils';
 import type { ConnectedMachine, PresenceFrame } from '@ordewell/core';
 import type {
   AccountChangeResponse, AddAccountRequest, AdoptSessionResponse, AiProvider, ChildPlanEntry, ConversationForkResponse, ConversationRewindResponse, ExecutionCommand, GlobalRunSettings, LastGoal, ModelsResponse, PlanResponse, RunTask,
@@ -688,6 +688,7 @@ export class DaemonSessionHost {
       settled: () => this.refreshPlan(),
       handoff: () => this.view.run.current.handoff ?? this.view.run.current.runMerge,
       isExecuting: () => this.snapshot.state.isExecuting,
+      interrupted: () => interruptedFacts(this.view.run.current.tasks),
       mergeCall: () => this.mergeCall(this.sessionId),
       trailerDisclosure: () => this.trailerDisclosure(),
     }, this.chatHostPort());

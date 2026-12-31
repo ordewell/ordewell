@@ -124,7 +124,11 @@ start below Act stays the existing escalation (G9). Editing is confined to the c
   *Commit* opens the commit box with those files staged. *Stash* stashes only
   the overlapping paths, under the message
   `ordewell: before Merge all of <run>`, and offers to pop them after the
-  merge. *Cancel* does nothing. ADR-0013's abort on a dirty overlap stays the
+  merge. Opening the project makes that offer again while such a stash is
+  there, one of 0.20.0 or before (`ordewell: stashed before an isolated run`)
+  included, until it is restored, dropped or dismissed for good. A stash made on
+  a branch checked out in another worktree is that folder's. *Cancel* does
+  nothing. ADR-0013's abort on a dirty overlap stays the
   backstop for anything that changes between the preflight and the merge.
   Where a merge is held by the user's uncommitted changes (a merge gate the
   automatic merge waits at, or a Merge all that stopped on them), the surface
@@ -268,3 +272,4 @@ still holds the edits.
 - 2026-12-02 — G9 holds below Act; at Act a dirty tree does not block a start ([ADR-0078](../supervision/0078-act-is-the-one-delegation-dial.md)).
 - 2026-12-27 — a dirty start below Act has a third answer, Start from my last commit (ADR-0013).
 - 2026-12-30 — a discard, stash or pop that would lose something or stop half way is refused whole, and a failed pop names its stash.
+- 2026-12-30 — G3: a discard says which files no commit has, so that it deletes them; G8: the offer to restore a stash outlives a restart.

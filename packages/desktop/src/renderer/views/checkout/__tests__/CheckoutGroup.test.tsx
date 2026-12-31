@@ -186,7 +186,7 @@ describe('the checkout group', () => {
   // Bug: the question did not say that Discard also takes what is staged.
   it.each([
     ['staged and edited', { path: 'src/app.ts', status: 'M' }, 'Discard the changes to src/app.ts? Its staged version goes too.'],
-    ['staged as new', { path: 'src/app.ts', status: 'A' }, 'Discard the changes to src/app.ts? It is staged as new, so it is deleted.'],
+    ['staged as new', { path: 'src/app.ts', status: 'A' }, 'Delete src/app.ts? It is new, so it is gone for good.'],
   ])('says what else goes for a file %s', async (_case, staged, question) => {
     const { off } = await mounted({ 'git.status': ok({ ...STATUS, staged: [staged] }) });
     fireEvent.click(screen.getByRole('button', { name: 'Discard changes to src/app.ts' }));
@@ -205,8 +205,44 @@ describe('the checkout group', () => {
       }),
     });
     fireEvent.click(screen.getByRole('button', { name: 'Discard all…' }));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Discard the changes to 3 files? 1 also loses its staged version. 1 is staged as new and is deleted.');
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Discard the changes to 2 files and delete 1 new one? 1 also loses its staged version. The new one is gone for good.');
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    off();
+  });
+
+  // Bug: a new file was deleted for good by a question about discarding changes.
+  it('says a file git never had is deleted, with Delete to do it', async () => {
+    const { daemon, off } = await mounted();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes to notes.txt' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Delete notes.txt? It is new, so it is gone for good.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(daemon.calls('git.discard')).toHaveLength(1));
+    off();
+  });
+
+  it('marks the new files among those of Discard all', async () => {
+    const { off } = await mounted();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard all…' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Discard the changes to 1 file and delete 1 new one? The new one is gone for good.');
+    expect(dialog).toHaveTextContent('notes.txt (new, deleted)');
+    expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    off();
+  });
+
+  it('asks again when a file it was to restore is in no commit by the time of the yes', async () => {
+    let now: object = STATUS;
+    const { daemon, off } = await mounted({ 'git.status': () => ok(now) });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes to src/app.ts' }));
+    const first = await screen.findByRole('dialog');
+    now = { ...STATUS, unstaged: [], untracked: ['notes.txt', 'src/app.ts'] };
+    fireEvent.click(within(first).getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText(/^Delete src\/app\.ts\?/)).toBeInTheDocument();
+    expect(daemon.calls('git.discard')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(daemon.calls('git.discard')).toHaveLength(1));
     off();
   });
 

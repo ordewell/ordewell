@@ -84,6 +84,14 @@ describe('HandoffCard (ADR-0013)', () => {
   });
 });
 
+describe('HandoffCard of a run that was cut off', () => {
+  it('says how far it came, and never that it is complete', () => {
+    render(<HandoffCard {...handoff} interrupted="1 of 2 passed, interrupted" onAction={vi.fn()} />);
+    expect(screen.getByText('Run not finished: 1 of 2 passed, interrupted')).toBeTruthy();
+    expect(screen.queryByText(/Run complete/)).toBeNull();
+  });
+});
+
 describe('HandoffCard — deferred to the supervisor', () => {
   it('says the supervisor may merge this when it wakes, and keeps every action', () => {
     const onAction = vi.fn();

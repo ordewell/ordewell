@@ -114,7 +114,8 @@ export type TaskEdit = CardEdit;
  * again by itself, since a call that was lost may have arrived.
  */
 export type UnsentWords =
-  | { box: 'message'; taskId: string; text: string }
+  /** `refused` says why: the box shows it, since it is no error of the planner's. */
+  | { box: 'message'; taskId: string; text: string; refused?: string }
   | { box: 'prompt'; taskId: string; text: string }
   | { box: 'newTask'; draft: TaskDraft };
 

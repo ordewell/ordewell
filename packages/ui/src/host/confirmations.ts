@@ -115,13 +115,14 @@ export function isolationBlockedConfirmation(message: string, fromLastCommit = f
 
 /**
  * Merge all, mid-run or once it is over (ADR-0020). `target` and `rule` are
- * the handoff's own wording, from core's `mergeTarget` and `checkoutRule`.
+ * the handoff's own wording, from core's `mergeTarget` and `checkoutRule`,
+ * and `interrupted` how far a run that was cut off came (`interruptedFacts`).
  */
-export function mergeAllConfirmation(target: string, rule: string, midRun: boolean, trailerDisclosure?: string): ConfirmationRequest<'merge'> {
+export function mergeAllConfirmation(target: string, rule: string, midRun: boolean, trailerDisclosure?: string, interrupted?: string): ConfirmationRequest<'merge'> {
   const said = trailerDisclosure ? ` ${trailerDisclosure}` : '';
   return yes('merge_all', (midRun
     ? `Merge what the run has landed so far into ${target}.${rule} This cannot be undone from Ordewell. The run goes on: tasks waiting for Merge all start once it has merged, and later tasks land on the same branch.`
-    : `Merge the isolated run into ${target}.${rule} This cannot be undone from Ordewell. The run's worktrees and branches are then removed, unless a task still has work that has not landed.`) + said,
+    : `Merge the isolated run into ${target}.${interrupted ? ` The run is not finished: ${interrupted}.` : ''}${rule} This cannot be undone from Ordewell. The run's worktrees and branches are then removed, unless a task still has work that has not landed.`) + said,
   'merge', 'Merge');
 }
 
@@ -142,18 +143,25 @@ export function discardRunConfirmation(): ConfirmationRequest<'discard'> {
 /** The user's own uncommitted changes (ADR-0062 G3): the files shown are echoed back with the action. */
 export function discardChangesConfirmation(
   files: readonly string[],
-  takes: { staged: number; added: number } = { staged: 0, added: 0 },
+  takes: { staged: number; fresh: readonly string[] } = { staged: 0, fresh: [] },
 ): ConfirmationRequest<'discard'> {
-  const one = files.length === 1;
-  const what = one ? files[0]! : `${files.length} files`;
+  const named = (count: number) => (files.length === 1 ? files[0]! : `${count} file${count === 1 ? '' : 's'}`);
+  const { staged, fresh } = takes;
+  const edited = files.length - fresh.length;
   // What goes beyond the unstaged edits the person is looking at.
-  const also = [
-    takes.staged > 0 && (one ? 'Its staged version goes too.'
-      : `${takes.staged} also ${takes.staged === 1 ? 'loses its staged version' : 'lose their staged versions'}.`),
-    takes.added > 0 && (one ? 'It is staged as new, so it is deleted.'
-      : `${takes.added} ${takes.added === 1 ? 'is staged as new and is' : 'are staged as new and are'} deleted.`),
-  ].filter(Boolean);
-  return yes('discard_changes', [`Discard the changes to ${what}?`, ...also].join(' '), 'discard', 'Discard', files.join('\n'));
+  const also = staged === 0 ? '' : files.length === 1 ? ' Its staged version goes too.'
+    : ` ${staged} also ${staged === 1 ? 'loses its staged version' : 'lose their staged versions'}.`;
+  if (fresh.length === 0) return yes('discard_changes', `Discard the changes to ${named(edited)}?${also}`, 'discard', 'Discard', files.join('\n'));
+  // Git has no version of a new file to go back to: discarding it deletes it.
+  const one = fresh.length === 1;
+  if (edited === 0) return yes('discard_changes', `Delete ${named(fresh.length)}? ${one ? 'It is new, so it is' : 'They are new, so they are'} gone for good.`, 'discard', 'Delete', files.join('\n'));
+  return yes(
+    'discard_changes',
+    `Discard the changes to ${named(edited)} and delete ${fresh.length} new ${one ? 'one' : 'ones'}?${also} The new ${one ? 'one is' : 'ones are'} gone for good.`,
+    'discard',
+    'Delete',
+    files.map((file) => (fresh.includes(file) ? `${file} (new, deleted)` : file)).join('\n'),
+  );
 }
 
 /**

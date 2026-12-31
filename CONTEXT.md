@@ -3144,7 +3144,8 @@ plan".
 ADR-0062 G8) — what a surface asks before Merge all: per repository, the branch
 it lands on, the user's uncommitted files that overlap the incoming work, and
 whether other uncommitted files exist. With an overlap the surface offers Commit,
-Stash (only the overlapping paths, named `ordewell: before Merge all of <run>`)
+Stash (only the overlapping paths, named `ordewell: before Merge all of <run>`,
+offered back after the merge and on each opening of the project until restored, dropped or dismissed)
 or Cancel, and no Stash while an *ops task* runs in the checkout (ADR-0020). Merge all's own preflight, which aborts on a dirty overlap, stays the
 backstop.
 *Avoid:* "Merge all's preflight" for this (that one is inside `mergeRun` and

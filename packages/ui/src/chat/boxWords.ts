@@ -17,6 +17,8 @@ export class BoxWords {
   private readonly texts = new Map<BoxKey, string>();
   /** The boxes holding words that came back: shown even where nothing more can be sent from them. */
   private readonly returned = new Set<BoxKey>();
+  /** Why a box's words were refused, until something is typed there. */
+  private readonly refusals = new Map<BoxKey, string>();
   private readonly listeners = new Set<() => void>();
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -31,6 +33,7 @@ export class BoxWords {
   /** Undefined lets the box go. */
   write(key: BoxKey, text: string | undefined): void {
     if (text === this.texts.get(key)) return;
+    this.refusals.delete(key);
     if (text === undefined) {
       this.texts.delete(key);
       this.returned.delete(key);
@@ -44,16 +47,25 @@ export class BoxWords {
     return this.returned.has(key);
   }
 
+  refusal(key: BoxKey): string | undefined {
+    return this.refusals.get(key);
+  }
+
   readonly receive = (msg: HostToWebview): void => {
     // Another session, or none yet.
     if (msg?.type === 'restoreChat' || (msg?.type === 'setState' && msg.state === 'empty')) {
       this.texts.clear();
       this.returned.clear();
+      this.refusals.clear();
       this.said();
       return;
     }
     if (msg?.type !== 'wordsBack') return;
     const key = keyOf(msg);
+    if (msg.box === 'message' && msg.refused) {
+      this.refusals.set(key, msg.refused);
+      this.said();
+    }
     // Only into an empty box: what was typed since is newer.
     if (this.texts.get(key)?.trim()) return;
     this.returned.add(key);
@@ -86,4 +98,8 @@ export function useBoxDraft(words: BoxWords, key: BoxKey): KeptDraft {
 
 export function useWordsCameBack(words: BoxWords, key: BoxKey): boolean {
   return useSyncExternalStore(words.subscribe, () => words.cameBack(key));
+}
+
+export function useRefusal(words: BoxWords, key: BoxKey): string | undefined {
+  return useSyncExternalStore(words.subscribe, () => words.refusal(key));
 }

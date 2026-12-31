@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LastGoalResponse } from '@ordewell/core';
 import type { DaemonStatus, RecentGit, RecentSession, RecentWorkspace } from '../../shared/bridge';
-import { awaitsMerge } from '@ordewell/core/plan-utils';
+import { awaitsMerge, lastGoalState, type LastGoalState } from '@ordewell/core/plan-utils';
 import { parseSessions } from '../sessions';
 import { gitFromRepos, needsYouCount } from './model';
 
@@ -11,7 +11,7 @@ export interface LiveFacts {
   /** Null: the daemon lists no session for it. */
   session?: RecentSession | null;
   /** The daemon asked git, and the session's work is not in the user's branch. */
-  unmerged?: true;
+  unmerged?: LastGoalState;
   needsYou?: number;
 }
 
@@ -50,10 +50,10 @@ async function readLive(path: string): Promise<{ facts: LiveFacts; lastSession?:
 }
 
 /** Whether the work of the session a card names is still to be merged: read apart, since git may take its time. */
-async function readUnmerged(path: string, session: RecentSession): Promise<boolean> {
+async function readUnmerged(path: string, session: RecentSession): Promise<LastGoalState | undefined> {
   const answer = await window.ordewell.daemon.call('sessions.last', { workspace: path });
   const last = answer.ok ? (answer.data as LastGoalResponse | null)?.last : undefined;
-  return last?.sessionId === session.id && awaitsMerge(last);
+  return last?.sessionId === session.id && awaitsMerge(last) ? lastGoalState(last) : undefined;
 }
 
 /**
@@ -92,9 +92,9 @@ export function useLiveFacts(recents: RecentWorkspace[] | undefined, status: Dae
         if (mounted.current) setAnswers((seen) => ({ ...seen, [entry.path]: read?.facts ?? null }));
         const facts = read?.facts;
         if (!facts?.session || facts.session.status === 'running') return;
-        void readUnmerged(entry.path, facts.session).catch(() => false).then((unmerged) => {
+        void readUnmerged(entry.path, facts.session).catch(() => undefined).then((unmerged) => {
           // Only onto the answer it was read for.
-          if (unmerged && mounted.current) setAnswers((seen) => (seen[entry.path] === facts ? { ...seen, [entry.path]: { ...facts, unmerged: true } } : seen));
+          if (unmerged && mounted.current) setAnswers((seen) => (seen[entry.path] === facts ? { ...seen, [entry.path]: { ...facts, unmerged } } : seen));
         });
       });
     }
