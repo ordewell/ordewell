@@ -8,6 +8,21 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.20.4] - 2026-12-31
+
+**Every notice in the desktop app can be closed or goes away by itself, and
+`ordewell status` and a task's log say when a task was cut short.**
+
+### Fixed
+
+- In the desktop app, the notices about **Merge all** have a **Dismiss** button (#1028).
+- In the desktop app, the notice that the graph cannot draw a plan goes away once it can
+  (#1028).
+- When your files cannot be staged before a merge, the desktop app's notice no longer
+  starts with "the workspace:" (#1028).
+- A task that was cut short because Ordewell stopped now reads "interrupted", not failed, in
+  `ordewell status` and at the top of its log (#1028).
+
 ## [0.20.3] - 2026-12-31
 
 **Two sessions started at the same moment in one project no longer get in each other's
