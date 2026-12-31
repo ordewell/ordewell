@@ -56,6 +56,7 @@ const withoutRg = (s: ReturnType<typeof scratch>): ToolContext => ({ ...s.contex
 
 const CRLF_FILE = 'const needle = 1;\r\nconst other = 2;\r\nneedle(\u2028);\r\n';
 const CRLF_ROWS = 'src/crlf.ts:1: const needle = 1;\nsrc/crlf.ts:3: needle(\u2028);';
+const CRLF_END_ROWS = 'src/crlf.ts:1: const needle = 1;\nsrc/crlf.ts:2: const other = 2;';
 
 describe('globMatcher', () => {
   it('matches the shapes models write', () => {
@@ -116,6 +117,12 @@ describe.skipIf(process.platform === 'win32')('grep and glob without ripgrep', (
     const s = scratch();
     put(s.worktree, 'src/crlf.ts', CRLF_FILE);
     expect((await runTool(grepTool, { pattern: 'needle' }, withoutRg(s))).text).toBe(CRLF_ROWS);
+  });
+
+  it('grep matches $ at the end of a CRLF line', async () => {
+    const s = scratch();
+    put(s.worktree, 'src/crlf.ts', CRLF_FILE);
+    expect((await runTool(grepTool, { pattern: '= [0-9];$' }, withoutRg(s))).text).toBe(CRLF_END_ROWS);
   });
 
   it('grep reports no matches, and refuses a path outside the worktree', async () => {
@@ -187,6 +194,13 @@ describe.skipIf(!haveRg)('grep and glob with ripgrep', () => {
     const s = scratch();
     put(s.worktree, 'src/crlf.ts', CRLF_FILE);
     expect((await runTool(grepTool, { pattern: 'needle' }, withRg(s))).text).toBe(CRLF_ROWS);
+  });
+
+  it('grep matches $ at the end of a CRLF line, and still takes a pattern that names the \\r', async () => {
+    const s = scratch();
+    put(s.worktree, 'src/crlf.ts', CRLF_FILE);
+    expect((await runTool(grepTool, { pattern: '= [0-9];$' }, withRg(s))).text).toBe(CRLF_END_ROWS);
+    expect((await runTool(grepTool, { pattern: '= [0-9];\\r?$' }, withRg(s))).text).toBe(CRLF_END_ROWS);
   });
 
   it('grep reads a literal pattern literally', async () => {
