@@ -297,6 +297,12 @@ describe('the winget manifests', () => {
     assert.match(locale, /^PackageUrl: https:\/\/ordewell\.ai$/m);
     assert.match(locale, /^PackageLocale: en-US$/m);
   });
+
+  // winget-pkgs policy 1.5.1: a moderator held the first submission until the link was there.
+  it('link the privacy policy, where the schema orders PrivacyUrl', () => {
+    const locale = byName.get('Ordewell.Ordewell.locale.en-US.yaml');
+    assert.match(locale, /^PublisherSupportUrl: .*\nPrivacyUrl: https:\/\/ordewell\.ai\/privacy\nAuthor: /m);
+  });
 });
 
 describe('rendering a release', () => {
