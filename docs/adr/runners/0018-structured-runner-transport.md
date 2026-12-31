@@ -512,7 +512,12 @@ and completion evidence.
   to inspect it before recovering it. Unrecovered branches are saved with the
   task's isolation record until it lands, so another continue or a reload
   still reports them while the task remains unfinished. A landing clears that
-  reminder; the preserved branches remain available for inspection.
+  reminder. The user is told of a preserved branch only where the work on it is
+  theirs to deal with: not where it was put back and the task goes on with it,
+  nor, on opening a plan, of a kept worktree a continue takes up. Once the task
+  has landed, each branch its continues kept is deleted, if git shows that its
+  tip as it is then is in the run's integration branch; one that is not, or that
+  git cannot say of, stays, and is named to the user unless it was already.
   Fresh retries still start clean from the integration tips. Shared runs
   continue in the same checkout with their
   uncommitted work already in place, and say so. A carry-over (U1) — a
@@ -968,3 +973,4 @@ transport is retained for take-over.
 - 2026-12-29: U1: a run says when it stands still on usage limits alone and until when, and `ordewell run --stop-on-limit` stops it there. Seen in a trial on a build server: a rented machine idled until the reset.
 - 2026-12-29: K1: a continue whose runner cannot take the session up starts the task afresh by itself, with its files and what was asked, instead of failing. Seen on Windows with OpenCode: a run reopened before a task had written anything got a new folder, the prompt was refused with a 404, and the task waited for input nobody could give.
 - 2026-12-30: K1: a continue whose runner could not start keeps its session and its worktree, as does the fresh start in a refused session's place. Seen in review: a second failure, a usage limit or a crash there left the task with no session and its files only on a preserved branch.
+- 2026-12-30: K1: work a continue puts back is no longer announced as work to rescue, and its preserved branch goes once the landing holds all of it. Seen in a walk through the app as a new user: a resumed run told them to cherry-pick a branch while the task went on with that very work, and the branch stayed for good.

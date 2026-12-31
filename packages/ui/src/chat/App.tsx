@@ -1285,7 +1285,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
           repos={run.handoff.repos}
           landed={run.handoff.landed}
           deferredTo={run.handoff.deferredTo}
-          mergeResult={run.mergeResult}
+          mergeResult={layout === 'plan' ? run.mergeResult : null}
           failed={liveTasks.filter((t) => t.status === 'failed').length}
           interrupted={interruptedFacts(liveTasks)}
           onAction={(action) => handleIsolationAction(action)}
@@ -1295,7 +1295,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
         <HandoffCard
           repos={run.runMerge.repos}
           landed={run.runMerge.landed}
-          mergeResult={run.mergeResult}
+          mergeResult={layout === 'plan' ? run.mergeResult : null}
           midRun={{ paused: run.runMerge.paused }}
           onAction={(action) => handleIsolationAction(action)}
         />

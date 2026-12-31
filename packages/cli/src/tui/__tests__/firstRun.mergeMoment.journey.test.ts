@@ -104,16 +104,14 @@ async function confirmMerge(tui: RunTui): Promise<string[]> {
 }
 
 describe('machine B, mergeMoment: /merge in the terminal UI', () => {
-  it('shows exactly one "Merged" line, with both the reply and the daemon\'s merge notice in play', async () => {
+  it('shows exactly one "merged" line, with both the reply and the timeline in play', async () => {
     const machine = await machineB();
     const tui = await ranToHandoff(machine, 's1', shout, 'Add --shout to hello.py');
     askToMerge(tui);
 
     const said = await confirmMerge(tui);
 
-    // The key phrase as the merge's notice words it, and no second line announcing the same merge ("You merged …").
-    expect(said.filter((line) => /\bMerged\b/.test(line))).toHaveLength(1);
-    expect(said.filter((line) => /\bmerged\b/i.test(line))).toHaveLength(1);
+    expect(said.filter((line) => /\bmerged\b/i.test(line))).toEqual(['You merged the run\'s work into your branch.']);
   });
 });
 

@@ -115,7 +115,7 @@ describe('/merge', () => {
     expect(asked.effects).toEqual([]);
     expect(asked.state.overlay).toMatchObject({ kind: 'confirm', title: 'Merge into your branch?', action: { kind: 'merge-run' } });
     expect(press(asked.state, 'enter').effects).toEqual([
-      { type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration' },
+      { type: 'isolationMerge', sessionId: 's1' },
     ]);
   });
 
@@ -216,7 +216,7 @@ describe('the handoff overlay', () => {
     expect((asked.state.overlay as { message: string }).message).toContain("Once merged, the run's worktrees and branches are removed; if a task's worktree holds unlanded work, the run and that work stay.");
 
     const confirmed = press(asked.state, 'enter');
-    expect(confirmed.effects).toEqual([{ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration' }]);
+    expect(confirmed.effects).toEqual([{ type: 'isolationMerge', sessionId: 's1' }]);
     expect(confirmed.state.overlay).toBeNull();
   });
 
@@ -232,7 +232,7 @@ describe('the handoff overlay', () => {
       expect((asked.state.overlay as { message: string }).message).toContain('ordewell/r1/integration');
 
       const confirmed = press(asked.state, 'enter');
-      expect(confirmed.effects).toEqual([{ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration', pastChecks: true }]);
+      expect(confirmed.effects).toEqual([{ type: 'isolationMerge', sessionId: 's1', pastChecks: true }]);
       expect(confirmed.state.overlay).toBeNull();
     });
 
@@ -259,7 +259,7 @@ describe('the handoff overlay', () => {
       expect((asked.state.overlay as { message: string }).message).toContain(ASKED);
 
       const confirmed = press(asked.state, 'enter');
-      expect(confirmed.effects).toEqual([{ type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration', pastChecks: true, besideOps: true }]);
+      expect(confirmed.effects).toEqual([{ type: 'isolationMerge', sessionId: 's1', pastChecks: true, besideOps: true }]);
     });
 
     it('merges nothing when the user declines', () => {
@@ -273,7 +273,7 @@ describe('the handoff overlay', () => {
     const asked = press(press(session({ handoff: repaired, overlay: { kind: 'handoff', index: 0, diff: null } }), 'down').state, 'enter');
 
     expect(press(asked.state, 'enter').effects).toEqual([
-      { type: 'isolationMerge', sessionId: 's1', branch: 'ordewell/r1/integration', repaired: [{ ...handoff.landed[0], repairedFiles: ['a.ts'] }] },
+      { type: 'isolationMerge', sessionId: 's1' },
     ]);
   });
 
@@ -630,7 +630,7 @@ describe('a run over a repo group', () => {
   it('sends the merge with the group marked, so its answer is worded for a group', () => {
     const asked = press(typed(inGroup(), '/merge').state, 'enter');
 
-    expect(press(asked.state, 'enter').effects).toEqual([{ type: 'isolationMerge', sessionId: 's1', branch, group: true }]);
+    expect(press(asked.state, 'enter').effects).toEqual([{ type: 'isolationMerge', sessionId: 's1' }]);
   });
 
   it('asks before discarding, naming every repo', () => {
@@ -644,69 +644,24 @@ describe('a run over a repo group', () => {
   });
 });
 
-describe('a merge result the pane did not ask for', () => {
+describe('a merge result', () => {
   const blocked = { outcome: 'blocked' as const, blocked: [{ repo: '.', reason: 'conflict' as const, files: ['a.ts'] }] };
+  const triggers = [undefined, { kind: 'gate' as const, taskId: 't1' }, { kind: 'run_end' as const }];
+  const heard = (result: typeof blocked | { outcome: 'merged' }, trigger: (typeof triggers)[number]) =>
+    apply(withHandoff(), { type: 'runMessage', message: { type: 'isolation_merge', result, ...(trigger ? { trigger } : {}) }, sessionId: 's1' });
 
-  it('says why an automatic Merge all stopped, in the words of /merge', () => {
-    const { state } = apply(withHandoff(), { type: 'runMessage', message: { type: 'isolation_merge', result: blocked, trigger: { kind: 'run_end' } }, sessionId: 's1' });
-
-    expect(lastMessage(state)).toMatchObject({ role: 'error', text: expect.stringContaining('Merged nothing: your checkout would conflict in a.ts') });
-  });
-
-  it('adds no second line for an automatic Merge all that landed, which the transcript already says', () => {
-    const before = withHandoff();
-    for (const trigger of [{ kind: 'gate' as const, taskId: 't1' }, { kind: 'run_end' as const }]) {
-      const { state } = apply(before, { type: 'runMessage', message: { type: 'isolation_merge', result: { outcome: 'merged' }, trigger }, sessionId: 's1' });
-
-      expect(messagesOf(state)).toHaveLength(messagesOf(before).length);
-      expect(state.handoff).toBeNull();
+  it('adds no line, whoever merged: the Session writes the one line of it, which the conversation draws', () => {
+    for (const trigger of triggers) {
+      for (const result of [blocked, { outcome: 'merged' as const }]) {
+        expect(messagesOf(heard(result, trigger).state)).toHaveLength(messagesOf(withHandoff()).length);
+      }
+      expect(heard({ outcome: 'merged' }, trigger).state.handoff).toBeNull();
     }
-  });
-
-  it('says where a merge landed that Ordewell did not run by itself', () => {
-    const { state } = apply(withHandoff(), { type: 'runMessage', message: { type: 'isolation_merge', result: { outcome: 'merged' } }, sessionId: 's1' });
-
-    expect(lastMessage(state)).toMatchObject({ role: 'system', text: expect.stringContaining('Merged ordewell/r1/integration into your checked-out branch') });
   });
 
   // The welcome names the commit runs fork from, which a merge has just moved.
   it('reads the isolation preview again once a merge has landed, and not when it merged nothing', () => {
-    for (const trigger of [undefined, { kind: 'run_end' as const }]) {
-      const merged = apply(withHandoff(), { type: 'runMessage', message: { type: 'isolation_merge', result: { outcome: 'merged' }, ...(trigger ? { trigger } : {}) }, sessionId: 's1' });
-      expect(merged.effects).toContainEqual({ type: 'loadIsolationPreview' });
-    }
-    const refused = apply(withHandoff(), { type: 'runMessage', message: { type: 'isolation_merge', result: blocked }, sessionId: 's1' });
-    expect(refused.effects).not.toContainEqual({ type: 'loadIsolationPreview' });
-  });
-
-  it('says what a supervisor\'s or another window\'s Merge all did, which carries no trigger', () => {
-    const { state } = apply(withHandoff(), { type: 'runMessage', message: { type: 'isolation_merge', result: blocked }, sessionId: 's1' });
-
-    expect(lastMessage(state)?.text).toContain('would conflict in a.ts');
-  });
-
-  it('stays silent on the answer to the /merge it asked for, whose words the request brings', () => {
-    const asked = apply(withHandoff({ overlay: { kind: 'confirm', title: 't', message: 'm', action: { kind: 'merge-run' } } }), key('enter')).state;
-    const before = messagesOf(asked).length;
-
-    const { state } = apply(asked, { type: 'runMessage', message: { type: 'isolation_merge', result: blocked }, sessionId: 's1' });
-
-    expect(messagesOf(state)).toHaveLength(before);
-  });
-
-  it('speaks again once the request it asked for is answered', () => {
-    const asked = apply(withHandoff({ overlay: { kind: 'confirm', title: 't', message: 'm', action: { kind: 'merge-run' } } }), key('enter')).state;
-    const answered = apply(apply(asked, { type: 'runMessage', message: { type: 'isolation_merge', result: blocked }, sessionId: 's1' }).state, { type: 'runMessage', message: { type: 'isolation_merge', result: blocked }, sessionId: 's1' }).state;
-
-    expect(lastMessage(answered)?.text).toContain('would conflict in a.ts');
-  });
-
-  it('speaks again when its request failed before any merge was made', () => {
-    const asked = apply(withHandoff({ overlay: { kind: 'confirm', title: 't', message: 'm', action: { kind: 'merge-run' } } }), key('enter')).state;
-    const abandoned = apply(asked, { type: 'mergeAbandoned', sessionId: 's1' }).state;
-
-    const { state } = apply(abandoned, { type: 'runMessage', message: { type: 'isolation_merge', result: blocked }, sessionId: 's1' });
-
-    expect(lastMessage(state)?.text).toContain('would conflict in a.ts');
+    for (const trigger of triggers) expect(heard({ outcome: 'merged' }, trigger).effects).toContainEqual({ type: 'loadIsolationPreview' });
+    expect(heard(blocked, undefined).effects).not.toContainEqual({ type: 'loadIsolationPreview' });
   });
 });

@@ -297,6 +297,73 @@ describe('a task Ordewell stopped under', () => {
     expect(landed(second)).toEqual(expect.arrayContaining(['half-c1.txt', 'half-c2.txt', 'half-c3.txt', 'c1.txt', 'c2.txt', 'c3.txt', 'n1.txt', 'n2.txt']));
   });
 
+  const backups = (root: string) => git(root, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/ordewell-preserved').split('\n').filter(Boolean);
+  const KEPT = /kept|cherry-pick|review it by hand/;
+
+  it('says nothing of kept work while it goes on with that work, and leaves no branch of it behind once it landed', async () => {
+    const { root, go, reopen, landed } = await cutOff(['t1']);
+    const told: string[] = [];
+    const second = reopen(2, told);
+
+    expect(await resume(second)).toMatchObject({ payload: { result: { continued: [{ id: 't1' }], left: [] } } });
+    // The way back stands for as long as the work has not landed.
+    expect(backups(root)).toHaveLength(1);
+    writeFileSync(go, '');
+    await vi.waitFor(() => expect(second.planTasks[0].status).toBe('completed'), { timeout: patient(20_000), interval: 100 });
+
+    expect(landed(second)).toContain('half-t1.txt');
+    expect(told.filter((line) => KEPT.test(line))).toEqual([]);
+    expect(backups(root)).toEqual([]);
+  });
+
+  it('keeps the branch of work the continued task threw away, and says once where it is', async () => {
+    const { root, go, reopen, landed } = await cutOff(['t1']);
+    const told: string[] = [];
+    const second = reopen(2, told);
+    await resume(second);
+    const { run } = second.planState!.isolation!;
+    git(run.tasks.t1.repos['.'].worktree, 'reset', '-q', '--hard', run.repos[0].integrationBranch);
+    writeFileSync(join(run.tasks.t1.repos['.'].worktree, 'other-way.txt'), 'done differently\n');
+    writeFileSync(go, '');
+    await vi.waitFor(() => expect(second.planTasks[0].status).toBe('completed'), { timeout: patient(20_000), interval: 100 });
+
+    expect(landed(second)).not.toContain('half-t1.txt');
+    const [branch, ...more] = backups(root);
+    expect(more).toEqual([]);
+    expect(git(root, 'show', `${branch}:half-t1.txt`)).toBe('half');
+    expect(told.filter((line) => KEPT.test(line))).toEqual([expect.stringContaining(branch)]);
+  });
+
+  it('keeps a branch of continued work that someone added a commit to since', async () => {
+    const { root, go, reopen } = await cutOff(['t1']);
+    const told: string[] = [];
+    const second = reopen(2, told);
+    await resume(second);
+    const [branch] = backups(root);
+    git(root, 'update-ref', `refs/heads/${branch}`, git(root, 'commit-tree', '-p', branch, '-m', 'by hand', `${branch}^{tree}`));
+    writeFileSync(go, '');
+    await vi.waitFor(() => expect(second.planTasks[0].status).toBe('completed'), { timeout: patient(20_000), interval: 100 });
+
+    expect(backups(root)).toEqual([branch]);
+    expect(told.filter((line) => KEPT.test(line))).toEqual([expect.stringContaining(branch)]);
+  });
+
+  it('says where the work is when the person starts the cut task over instead', async () => {
+    const { root, go, reopen } = await cutOff(['t1']);
+    const told: string[] = [];
+    const second = reopen(2, told);
+    await resume(second);
+    await second.execute({ command: 'stop_task', task: 't1' }, { kind: 'user' });
+    writeFileSync(go, '');
+    expect(told.filter((line) => KEPT.test(line))).toEqual([]);
+    expect(await second.execute({ command: 'retry_task', task: 't1', from: 'fresh' }, { kind: 'user' })).toMatchObject({ ok: true });
+    await vi.waitFor(() => expect(second.planTasks[0].status).toBe('completed'), { timeout: patient(20_000), interval: 100 });
+
+    const said = told.filter((line) => KEPT.test(line));
+    expect(said).toHaveLength(1);
+    for (const branch of backups(root)) expect(said[0]).toContain(branch);
+  });
+
   it('takes up one past the limit by itself where nothing else is left to run', async () => {
     const { go, reopen } = await cutOff(['c1', 'c2']);
     const second = reopen(1, [], (opts) => {

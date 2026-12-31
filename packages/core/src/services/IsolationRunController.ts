@@ -40,7 +40,7 @@ import type {
 } from '../interfaces/IWorktreeIsolation';
 import { discardChildRun } from './childRuns';
 import { refusedRunLine, savedRunFault } from './savedRunCheck';
-import { describeMergeResult, repairedLanded } from './mergeResultNotice';
+import { describeMergeResult, mergeWording, repairedLanded, repairedNotice, type MergeWording } from './mergeResultNotice';
 import type { ChildSessionPlace } from '../utils/sessionStore';
 import { quotedList } from '../utils/quotedList';
 import { gitConfigNotice, type GitConfigChange } from './gitConfigWatch';
@@ -200,6 +200,8 @@ export interface IsolationRunControllerDeps {
   liveTasks: () => ReadonlySet<string>;
   /** Whether a Continue could take the task up in its saved session (ADR-0018 K1). */
   continuable?: (taskId: string) => boolean;
+  /** Whether a cut or paused task is taken up again with its kept work, by Resume run or by itself: narrower than `continuable`, which a finished task is too. */
+  goesOn?: (taskId: string) => boolean;
   /** What a task depends on now, directly or not, read as it lands: the plan may let go of that later, and a revert may not (ADR-0054). */
   landedOn: (taskId: string) => readonly string[];
   /**
@@ -293,6 +295,13 @@ const tasksNamed = (tasks: readonly IsolationTaskRef[]): string => `${tasks.leng
 /** What one removal kept on a branch, and how to get it back. */
 function preservedNotice(kept: PreservedWork[]): string {
   const [first] = kept;
+  // One attempt's work has one branch name in every repo; what earlier Continues kept can stand on others.
+  const names = [...new Set(kept.map((k) => k.branch))];
+  if (names.length > 1) {
+    const at = kept.map((k) => `${k.branch} (${k.repo === SELF_REPO ? '' : `${k.repo}, `}${k.commit.slice(0, 7)})`).join(', ');
+    return `Task "${first.task?.title}" had work that never landed. It was kept on branches ${at}. `
+      + 'Look at each with `git log`; merge or cherry-pick what you want back, and delete the branches once you no longer need them.';
+  }
   const where = kept.some((k) => k.repo !== SELF_REPO) ? ` in ${kept.map((k) => `${k.repo} (${k.commit.slice(0, 7)})`).join(', ')}` : ` (${first.commit.slice(0, 7)})`;
   const owner = first.task ? `Task "${first.task.title}"` : 'A leftover task workspace no record accounted for';
   return `${owner} had work that never landed, so before its worktree was removed it was kept on branch ${first.branch}${where}. `
@@ -354,6 +363,7 @@ export class IsolationRunController {
   private readonly listener: IsolationRunListener;
   private readonly liveTasks: () => ReadonlySet<string>;
   private readonly continuable: (taskId: string) => boolean;
+  private readonly goesOn: (taskId: string) => boolean;
   /**
    * The tasks an adopted run was left with at work whose saved session a
    * Continue could take up, until the prune has kept their records: that
@@ -436,6 +446,7 @@ export class IsolationRunController {
     this.listener = deps.listener;
     this.liveTasks = deps.liveTasks;
     this.continuable = deps.continuable ?? (() => false);
+    this.goesOn = deps.goesOn ?? (() => false);
     this.landedOn = deps.landedOn;
     this.sessionId = deps.sessionId ?? (() => '');
     this.actsForUser = deps.actsForUser ?? (() => false);
@@ -745,7 +756,10 @@ export class IsolationRunController {
       const pruned = await this.isolation.pruneOrphans(run, interrupted);
       // Never silently: work kept back from the sweep has to be named, or the
       // user has a worktree they do not know about and a task that looks done.
+      // But not where Resume run goes on with it (ADR-0081): that is offered as
+      // the plan opens, and nothing of the work is the user's to rescue.
       for (const task of pruned.kept) {
+        if (this.goesOn(task.taskId)) continue;
         this.tell('warn', `Task "${task.title}" was still holding unlanded work when this plan was re-opened, so its worktree and branch were kept. Retry it to land the work, or review it by hand.`);
       }
       this.report(pruned);
@@ -1011,7 +1025,8 @@ export class IsolationRunController {
     const { cwd, copied, setupFailed, preserved, restoration } = result;
     this.reportCopies(copied);
     this.reportSetupFailures(setupFailed ?? []);
-    if (preserved) this.report({ preserved, refused: [] });
+    // Put back in the new worktree, it goes on as it was: its branch is Ordewell's own way back until it lands.
+    if (preserved && restoration !== 'restored') this.report({ preserved, refused: [] });
     const workspace = this.madeUnder(decision, run, task.id)?.workspace;
     const prepared = { cwd, worktree: true, ...(workspace ? { workspace } : {}) };
     if (!restoration) return prepared;
@@ -1100,7 +1115,11 @@ export class IsolationRunController {
     if (record) this.reached.set(record, 'landed');
     const outcome = await this.isolation.integrate(task, run, () => this.listener.changed(), commit, this.placeOf?.(task.id)).catch((): IsolationOutcome => 'failed');
     if (outcome === 'merged') this.keepLandedOn(run, task.id);
+    const landed = run.tasks[task.id];
+    const unlanded = outcome === 'merged' ? landed?.continuedFrom : undefined;
+    if (unlanded) delete landed.continuedFrom;
     this.listener.changed();
+    if (unlanded) this.report({ preserved: unlanded, refused: [] });
     // A run no edits were left beside has nothing to say, and its landing settles on the same tick as it always has.
     if (outcome === 'merged' && (this.actsForUser() || run.fromLastCommit)) await this.sayUncommittedOverlap(run, task);
     return outcome;
@@ -1178,9 +1197,10 @@ export class IsolationRunController {
    * Close the open run. An isolated one hands its integration branch over for
    * review — unless everything it landed is merged already, at merge gates or
    * by the run's automatic Merge all, which leaves nothing to hand over, so it
-   * is cleared up as a Merge all would have.
+   * is cleared up as a Merge all would have. `merged`: the merge at the run's
+   * end has just said that it is, so it is not said again.
    */
-  async close(): Promise<void> {
+  async close({ merged = false }: { merged?: boolean } = {}): Promise<void> {
     const mode = this.mode;
     // An activation in flight does not open the run this ends, but a start a
     // dirty tree parked is still the user's to replay: only a stop or a plan
@@ -1192,7 +1212,7 @@ export class IsolationRunController {
     await this.refreshInHead();
     if (this.allMerged(run)) {
       // A child's landed work goes into its delegated task's branch, never the user's (ADR-0055 D12).
-      this.tell('info', `Everything this run landed is merged into ${this.inChildPlan ? 'its delegated task\'s branch' : 'your branch'} already.`);
+      if (!merged) this.tell('info', `Everything this run landed is merged into ${this.inChildPlan ? 'its delegated task\'s branch' : 'your branch'} already.`);
       await this.clearMerged(run);
       return;
     }
@@ -1417,22 +1437,32 @@ export class IsolationRunController {
    * tasks still to land. Once a settled run merged everything, it has nothing
    * left to hand over, so it is cleared up and forgotten; a branch the user's
    * HEAD somehow does not contain stays for the next run's sweep.
-   * `says`: whether to say how it went, which an automatic merge that
-   * stopped the same way as before does not. `follow`: what follows from how
+   * `says`: how much of how it went is said here, which is what whoever asked
+   * does not say itself (ADR-0029): nothing, all of it, or only which work
+   * landed through a repair. `follow`: what follows from how
    * git went, before it is said and a settled run is cleared up.
    */
-  async merge(says: (result: IsolationMergeResult) => boolean = () => true, follow: (result: IsolationMergeResult) => Promise<IsolationMergeResult> = (result) => Promise.resolve(result)): Promise<IsolationMergeResult> {
+  async merge(says: (result: IsolationMergeResult) => 'all' | 'repairs' | 'none' = () => 'all', follow: (result: IsolationMergeResult) => Promise<IsolationMergeResult> = (result) => Promise.resolve(result)): Promise<IsolationMergeResult> {
     const run = this.requireRun();
     const repaired = repairedLanded(handoffOf(run));
     const result = await follow(await this.isolation.mergeIntoCheckedOut(run, this.takeIn(run).takeIn));
     const branch = handoffBranchName(run);
     const group = run.repos.some((r) => r.path !== SELF_REPO);
     const { level, message } = describeMergeResult(result, branch, group, repaired, this.inChildPlan);
-    if (says(result)) this.tell(level, message);
+    const said = says(result);
+    if (said === 'all') this.tell(level, message);
+    else if (said === 'repairs' && repaired.length > 0) this.tell('info', repairedNotice({ landed: repaired }).trim());
     if (result.outcome !== 'merged') return result;
     await this.refreshInHead();
     if (!this.isOpen) await this.clearMerged(run);
     return result;
+  }
+
+  /** The words for a merge of the run in force; see {@link mergeWording}. */
+  mergeWords(): MergeWording {
+    const { run } = this;
+    if (!run) return mergeWording('the run\'s branch', false, [], this.inChildPlan);
+    return mergeWording(handoffBranchName(run), run.repos.some((r) => r.path !== SELF_REPO), repairedLanded(handoffOf(run)), this.inChildPlan);
   }
 
   /** What would keep Merge all back now, merging nothing; null where the isolation cannot tell without merging, or no run is isolated. */

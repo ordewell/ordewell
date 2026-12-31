@@ -179,7 +179,8 @@ export function fromTranscript(
   const cutoff = compacted ? (kept[0]?.timestamp ?? compacted.timestamp) : '';
 
   const placed: Placed[] = [
-    ...kept.flatMap((entry, i): Placed[] => (entry.runs
+    // Told in the reply of the call it is about, and kept for the planner.
+    ...kept.flatMap((entry, i): Placed[] => (entry.execution?.answered ? [] : entry.runs
       // ADR-0017 A1: each run of a reply where it streamed, among the research.
       ? entry.runs.map((run, n, all) => ({ at: run.startedAt, rank: SETTLED, build: (id) => runBlock(id(), entry, run.text, n === all.length - 1) }))
       : [{ at: entry.timestamp, rank: rankOf(entry), build: fromEntry(entry, loadsAfter(kept, i)) }])),

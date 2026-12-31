@@ -300,3 +300,15 @@ describe('a child plan\'s run, which merges into its delegated task\'s branch (A
     expect(stoppedForYou({ outcome: 'failed', repo: '.' }, true)).toBe('its delegated task\'s branch could not take the merge: look at it with git');
   });
 });
+
+describe('what the user does next about a merge that was stopped', () => {
+  const said = (reason: 'uncommitted-changes' | 'merge-in-progress' | 'index-locked', repos = ['.']) =>
+    describeMergeResult({ outcome: 'blocked', blocked: repos.map((repo) => ({ repo, reason, files: ['a.ts'] })) }, 'ordewell/r1/integration', repos.length > 1).message;
+
+  it('names the step that clears it, in one sentence after why', () => {
+    expect(said('uncommitted-changes')).toBe('Merged nothing: your checkout has uncommitted changes to a.ts. Commit or stash them, then merge again.');
+    expect(said('merge-in-progress')).toBe('Merged nothing: your checkout has a merge in progress. Finish or abort it, then merge again.');
+    expect(said('merge-in-progress', ['api', 'web'])).toMatch(/Finish or abort them, then merge again\.$/);
+    expect(said('index-locked')).toMatch(/index lock \(\.git\/index\.lock\)\. Merge again once it is done\.$/);
+  });
+});

@@ -1096,6 +1096,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
 
         if (intent === 'restore') {
           restoration = await this.restorePrevious(record, preserved);
+          const now = preserved.map((kept) => (restoration === 'fallback' ? { ...kept, told: true as const } : kept));
+          const from = [...(previous?.continuedFrom ?? []).filter((was) => !now.some((kept) => kept.repo === was.repo && kept.branch === was.branch)), ...now];
+          if (from.length > 0) record.continuedFrom = from;
         }
 
         // A group re-takes its loose paths for every task, so a file the user
@@ -1171,7 +1174,9 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         await this.removeTask(run, record, { dropRecord: false, preserve: false });
         keepChild(preserved);
         // The attempt this one replaced is gone with its record; where its work went is the one thing left to say.
-        throw preserved.length > 0 ? new PrepareFailedError(err, preserved) : err;
+        const untold = intent === 'restore' ? (previous?.continuedFrom ?? []).filter((was) => !was.told && !preserved.some((kept) => kept.repo === was.repo && kept.branch === was.branch)) : [];
+        const unsaid = [...preserved, ...untold];
+        throw unsaid.length > 0 ? new PrepareFailedError(err, unsaid) : err;
       }
       run.tasks[task.id] = record;
       return {
@@ -3050,7 +3055,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     }
     // The work is on the integration branches already; a stuck cleanup must
     // not turn that into a failure. `pruneOrphans` sweeps up whatever it leaves.
-    await this.admin(stateRootOf(run), () => this.removeTask(run, record, { dropRecord: false })).catch(() => undefined);
+    await this.admin(stateRootOf(run), async () => {
+      const unlanded = await this.settleContinued(run, record);
+      await this.removeTask(run, record, { dropRecord: false });
+      // For whoever asked for the landing to say: its outcome has no place for it.
+      if (unlanded.length > 0) record.continuedFrom = unlanded;
+    }).catch(() => undefined);
     return 'merged';
   }
 
@@ -3706,6 +3716,12 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
         return removal;
       }
     }
+    // A Continue takes them over with the work; any other end of the record is the last that knows of them.
+    if (opts.intent !== 'restore') {
+      for (const kept of await this.settleContinued(run, record)) {
+        if (!removal.preserved.some((p) => p.repo === kept.repo && p.branch === kept.branch)) removal.preserved.push(kept);
+      }
+    }
     let deferred = false;
     for (const repo of run.repos) {
       const entry = record.repos[repo.path];
@@ -3736,6 +3752,30 @@ class GitWorktreeIsolation implements IWorktreeIsolation {
     }
     if (opts.dropRecord) delete run.tasks[record.taskId];
     return removal;
+  }
+
+  /**
+   * Let go of the branches a Continue kept the task's work on (ADR-0018): one
+   * goes only where git shows that its tip, as it is now, is in what the run
+   * landed, so a commit made on it since keeps it, and so does a git that cannot
+   * say. `branch -D` refuses one that is checked out, whose work has landed all
+   * the same. Returns those with work that did not land and nobody told of.
+   */
+  private async settleContinued(run: IsolationRun, record: IsolationTaskRecord): Promise<PreservedWork[]> {
+    const unlanded: PreservedWork[] = [];
+    for (const { told, ...kept } of record.continuedFrom ?? []) {
+      const repo = run.repos.find(({ path: at }) => at === kept.repo);
+      // The record is a file anyone can edit: no branch but one of this run's own is read or deleted by it.
+      if (!repo || !kept.branch.startsWith(`${PRESERVED_BRANCHES}/${run.id}/`)) continue;
+      const tip = await this.tryGit(repo.root, ['rev-parse', '--verify', '-q', `refs/heads/${kept.branch}`]);
+      // Gone already: whoever deleted it knew of it.
+      if (!tip.ok && tip.code === 1) continue;
+      const commit = tip.ok ? tip.stdout.trim() : kept.commit;
+      if (tip.ok && (await this.isAncestor(repo.root, commit, `refs/heads/${repo.integrationBranch}`)) === 'yes') await this.tryGit(repo.root, ['branch', '-D', kept.branch]);
+      else if (!told) unlanded.push({ ...kept, task: { taskId: record.taskId, order: record.order, title: record.title }, commit });
+    }
+    delete record.continuedFrom;
+    return unlanded;
   }
 
   /**
