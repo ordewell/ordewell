@@ -7,7 +7,7 @@ import type { FrameApi } from '../../frame/api';
 import { confirmWith, type WindowConfirmation } from '../../session/ConfirmDialog';
 import { callDaemon, messageOf } from '../../session/daemon';
 import type { DaemonHost } from '../../session/DaemonHost';
-import { parsePreflight, preflightModel, repoName, stashPlan, type PreflightChoice, type PreflightRow } from './preflight';
+import { parsePreflight, preflightModel, repoLine, repoName, stashPlan, type PreflightChoice, type PreflightRow } from './preflight';
 import { offerRestore, restoreStashes, withoutOffer, type MadeStash } from './restoreStash';
 
 /**
@@ -61,7 +61,7 @@ async function stageOverlap(api: FrameApi, plan: Array<{ repo: string; paths: st
     try {
       await callDaemon('git.stage', {}, { workspace: api.workspace, repo, paths });
     } catch (error) {
-      problems.push(`${repoName(repo)}: ${messageOf(error)}`);
+      problems.push(repoLine(repo, messageOf(error)));
     }
   }
   if (problems.length > 0) {

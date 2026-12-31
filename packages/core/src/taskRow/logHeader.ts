@@ -1,3 +1,4 @@
+import { isInterrupted } from '../models/cutReasons';
 import type { TaskLogView } from '../conversation/taskLog';
 import type { TaskLogFollow } from '../conversation/taskLogFollow';
 import type { RunnerCommand } from '../models/RunnerCommand';
@@ -16,6 +17,8 @@ export interface TaskLogHeaderTask {
   type?: string;
   awaitingReason?: AwaitingReason;
   skipReason?: string;
+  /** Its reason tells a task a restart cut from one that failed (ADR-0081). */
+  verdict?: { reason?: string } | null;
   resumeAt?: string | null;
   /** A runner silent for a while leaves the store's `in_progress`; only the row knows. */
   idleSince?: string | null;
@@ -67,6 +70,8 @@ export interface TaskLogHeaderView {
  */
 function stateOf(task: TaskLogHeaderTask, follow: TaskLogFollow, approvals: number): TaskLogHeaderView['state'] {
   if (task.status === 'completed') return { kind: 'done', label: taskStatusLabel('done') };
+  // Marked as in the plan list: it waits to be taken up again.
+  if (isInterrupted(task)) return { kind: 'awaiting', label: 'Interrupted' };
   if (task.status === 'failed') return { kind: 'failed', label: taskStatusLabel('failed') };
   if (task.status === 'skipped') return { kind: 'skipped', label: skippedLabel(task.skipReason ?? null) };
   const approval = approvalLabel(approvals);

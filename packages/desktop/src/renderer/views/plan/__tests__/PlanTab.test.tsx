@@ -85,6 +85,29 @@ describe('the plan graph tab', () => {
   });
 });
 
+describe('the plan graph tab\'s banner', () => {
+  it('goes once the plan can be drawn again', async () => {
+    const loop = surfacePlan([
+      surfaceTask({ id: 'a', order: 1, title: 'One', dependencies: ['b'] }),
+      surfaceTask({ id: 'b', order: 2, title: 'Two', dependencies: ['a'] }),
+    ]);
+    const saved = { plan: loop };
+    const daemon = fakeDaemon({ 'sessions.load': () => ok({ ok: true, plan: saved.plan, goal: 'Ship' }) });
+    const host = new DaemonHost('/work/acme');
+    hosts.push(host);
+    await act(() => host.open('s1'));
+    await act(async () => daemon.push('s1', { type: 'connected', sessionId: 's1' }, { type: 'run_snapshot', sessionId: 's1', view: { tasks: loop.tasks, runMerge: null, handoff: null, mergeResult: null }, stream: 'd1', seq: 0 }));
+    const { api, unregister } = frameApi();
+    render(<PlanGraphTab host={host} api={api} />);
+    await vi.waitFor(() => expect(api.showBanner).toHaveBeenCalled());
+    expect(unregister).not.toHaveBeenCalled();
+
+    saved.plan = surfacePlan(TASKS);
+    await act(async () => daemon.push('s1', { type: 'plan_generated', plan: saved.plan }, { type: 'run_snapshot', sessionId: 's1', view: { tasks: saved.plan.tasks, runMerge: null, handoff: null, mergeResult: null }, stream: 'd1', seq: 1 }));
+    await vi.waitFor(() => expect(unregister).toHaveBeenCalled());
+  });
+});
+
 describe('planProgress', () => {
   it('counts each task by its status, settled ones as done', async () => {
     const host = await openedHost([

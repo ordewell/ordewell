@@ -3,7 +3,7 @@ import http from 'http';
 import { readFileSync, mkdtempSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import { saveSession, type LegacyPlanState } from '@ordewell/core';
+import { INTERRUPTED_REASON, saveSession, type LegacyPlanState } from '@ordewell/core';
 import { ApiClient } from '../../apiClient';
 import { stripAnsi } from '../../tui/ansi';
 import { readLastSession } from '../../utils';
@@ -763,5 +763,33 @@ describe('handleStatus for one session', () => {
     } as unknown as ApiClient;
     const { handleStatus } = await import('../status');
     expect((await capture(() => handleStatus(['--session-id', meta.id], api))).stdout).toContain('Status: started');
+  });
+});
+
+describe('a task a restart cut off (ADR-0081)', () => {
+  const failed = (id: string, order: number, title: string, reason: string) =>
+    ({ id, order, type: 'ai', title, status: 'failed', verdict: { outcome: 'fail', reason, checks: [], decidedAt: '2026-10-01T00:00:00Z' } });
+  const api = {
+    getSession: async () => ({
+      meta: SESSION.meta,
+      plan: { pendingTasks: [failed('t1', 1, 'Cut off', INTERRUPTED_REASON), failed('t2', 2, 'Broke', 'The tests failed.')] },
+    }),
+    getSessions: async () => [SESSION.meta],
+    getRunners: async () => ({ runners: [] }),
+    getSettings: async () => ({}),
+    getModels: async () => ({}),
+  } as unknown as ApiClient;
+
+  it('reads as interrupted, and only the task that failed is counted as failed', async () => {
+    const { handleStatus } = await import('../status');
+    const { stdout } = await capture(() => handleStatus(['--session-id', 'session-1'], api));
+    const lines = stripAnsi(stdout).split('\n').map((l) => l.trim());
+    expect(lines.find((l) => l.startsWith('Tasks:'))).toContain('|  1 failed  |');
+    const cut = lines.findIndex((l) => l.includes('Cut off'));
+    expect(lines[cut]).toContain('1. ? ');
+    expect(lines[cut + 1]).toBe('Interrupted');
+    const broke = lines.findIndex((l) => l.includes('Broke'));
+    expect(lines[broke]).toContain('2. ✗ ');
+    expect(lines.slice(broke)).not.toContain('Interrupted');
   });
 });

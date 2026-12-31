@@ -1,4 +1,4 @@
-import { taskStatusKind, type SessionRunActivity } from '@ordewell/core';
+import { isInterrupted, taskStatusKind, type SessionRunActivity } from '@ordewell/core';
 import { graphemes, sanitize, stripAnsi, truncate, width } from '../tui/ansi';
 
 export function iconFor(status: string): string {
@@ -12,6 +12,11 @@ export function iconFor(status: string): string {
     case 'awaiting': return '\x1b[33m?\x1b[0m';
     case 'todo': return '\x1b[90m○\x1b[0m';
   }
+}
+
+/** A task's mark: one a restart cut off did not fail, and waits to be taken up again (ADR-0081). */
+export function taskIcon(task: Parameters<typeof isInterrupted>[0]): string {
+  return iconFor(isInterrupted(task) ? 'awaiting_user' : task.status);
 }
 
 /**

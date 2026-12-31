@@ -632,6 +632,29 @@ describe('panels, banners and the title bar', () => {
     expect(screen.queryByRole('heading', { name: 'Reconnecting' })).not.toBeInTheDocument();
   });
 
+  it('gives a banner nobody else can close a Dismiss, and none to one that stands until it stops being true', () => {
+    const { store } = mount();
+    let close = (): void => {};
+    act(() => {
+      close = store.api.showBanner({ id: 'said', tone: 'warning', title: 'Something went wrong' });
+      store.api.showBanner({ id: 'link', tone: 'warning', title: 'Reconnecting', standing: true });
+    });
+    const region = (name: string) => within(screen.getByRole('region', { name }));
+    expect(region('Reconnecting').queryByRole('button')).not.toBeInTheDocument();
+    fireEvent.click(region('Something went wrong').getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('region', { name: 'Something went wrong' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Reconnecting' })).toBeInTheDocument();
+    act(() => close());
+  });
+
+  it('closes a banner it gave a Dismiss by the function it answered with', () => {
+    const { store } = mount();
+    let close = (): void => {};
+    act(() => { close = store.api.showBanner({ id: 'said', tone: 'warning', title: 'Something went wrong' }); });
+    act(() => close());
+    expect(screen.queryByRole('region', { name: 'Something went wrong' })).not.toBeInTheDocument();
+  });
+
   it('badges Needs you and runs the primary action', () => {
     const { store } = mount();
     const go = vi.fn();
