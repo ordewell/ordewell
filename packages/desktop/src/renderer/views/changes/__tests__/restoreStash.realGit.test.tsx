@@ -149,6 +149,20 @@ describe('Restore my changes, when the project is opened', () => {
     expect(offer()?.title).toBe('Some changes could not be restored as they were');
   });
 
+  it('says a conflict with what was committed since as a sentence of its own, and can be closed', async () => {
+    write('a.txt', 'mine\n');
+    const sha = stash(OWN);
+    write('a.txt', 'merged\n');
+    git(workspace, 'commit', '-q', '-am', 'merged');
+    const { offer, press } = openWindow();
+    await vi.waitFor(() => expect(offer()).toBeDefined());
+    await press('Restore my changes');
+    expect(offer()?.body).toMatch(/^The stash and your checkout both changed a\.txt/);
+    await press('Dismiss');
+    expect(offer()).toBeUndefined();
+    expect(git(workspace, 'stash', 'list', '--format=%H').trim()).toBe(sha);
+  });
+
   it('is not made in another folder of the same repository, whose stash it is not', async () => {
     const other = path.join(tmp, 'other');
     git(workspace, 'worktree', 'add', '-q', '-b', 'side', other);

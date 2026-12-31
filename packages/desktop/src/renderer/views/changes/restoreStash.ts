@@ -62,7 +62,9 @@ export async function restoreStashes(api: FrameApi, stashes: readonly MadeStash[
       const message = messageOf(error);
       const stash = sha.slice(0, 12);
       // The daemon names the stash itself; a lost connection or an older daemon does not.
-      said.push(`${repoName(repo)}: ${message}${message.includes(stash) ? '' : ` Your changes are kept in stash ${stash}.`}`);
+      // The workspace's own repository needs no name, so what was said starts the sentence.
+      const line = repo === '.' ? message.charAt(0).toUpperCase() + message.slice(1) : `${repoName(repo)}: ${message}`;
+      said.push(`${line}${message.includes(stash) ? '' : ` Your changes are kept in stash ${stash}.`}`);
     }
   }
   return said;
@@ -103,7 +105,7 @@ function show(api: FrameApi, stashes: MadeStash[], title: string): void {
         for (const { sha } of stashes) offer.tried.add(sha);
         const problems = await withoutOffer(api, () => restoreStashes(api, stashes));
         if (problems.length === 0) { api.announce('Your changes are restored.'); return; }
-        api.showBanner({ id: BANNER, tone: 'warning', title: 'Some changes could not be restored as they were', body: problems.join('\n') });
+        const close = api.showBanner({ id: BANNER, tone: 'warning', title: 'Some changes could not be restored as they were', body: problems.join('\n'), actions: [{ label: 'Dismiss', run: () => close() }] });
       },
     }, {
       // For good: the Git view still lists them.
