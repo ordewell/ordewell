@@ -110,8 +110,8 @@ export interface TaskView {
   loop?: { body: string[]; maxRounds: number };
   /** The round of the check's latest run, past its first. */
   loopRound?: number;
-  /** What a check's evidence said, so the pane can tell a check between rounds from one that failed outright (ADR-0045 L2). */
-  verdict?: { outcome: string; reported?: string };
+  /** What the evidence said, so the pane can tell a check between rounds (ADR-0045 L2) and a task a restart cut (ADR-0081) from a failure. */
+  verdict?: { outcome: string; reported?: string; reason?: string };
   /** Task skills attached by name, put in the runner's prompt at spawn. */
   skills?: string[];
   /** Set on a task an Act supervisor added during a run (ADR-0029). */

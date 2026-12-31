@@ -44,15 +44,22 @@ const status = (state: TuiState, id: string, to: string, over: Record<string, un
   reduce(state, { type: 'runMessage', sessionId: 's1', message: { type: 'status_update', tasks: [{ id, status: to, verdict: null, attempted: true, ...over }], escalations: WAITS } } as Action).state;
 
 describe('a task Ordewell stopped under', () => {
+  const failedWith = (reason: string): TuiState => status(pane([task(1, 'Write the notes', { status: 'in_progress', attempted: true })]), 't1', 'failed', {
+    verdict: { outcome: 'fail', reason, checks: [], decidedAt: '2026-12-30T10:00:00.000Z' },
+  });
+
   it('reads as interrupted, with no failure mark, while it waits to be resumed', () => {
-    const cut = pane([task(1, 'Write the notes', { status: 'failed', attempted: true, verdict: { outcome: 'fail', reason: 'It was interrupted when Ordewell stopped, and nothing is running it now.', checks: [], decidedAt: '2026-12-30T10:00:00.000Z' } as TaskView['verdict'] })]);
+    const cut = failedWith('It was interrupted when Ordewell stopped, and nothing is running it now.');
 
     expect(text(cut)).toContain('interrupted');
     expect(text(cut)).not.toMatch(/✗|failed/);
   });
 
   it('still reads as failed when it failed itself', () => {
-    expect(text(pane([task(1, 'Write the notes', { status: 'failed', attempted: true })]))).toMatch(/✗.*Write the notes/);
+    const failed = text(failedWith('The tests did not pass.'));
+
+    expect(failed).toMatch(/✗.*Write the notes/);
+    expect(failed).not.toContain('interrupted');
   });
 });
 
