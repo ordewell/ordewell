@@ -73,7 +73,7 @@ import {
   SessionHeldError,
   leaseFile,
   readLeaseRecord,
-  processAlive,
+  holderMayLive,
   keepDeletionClock,
   describeHolder,
   type SessionLeaseRecord,
@@ -683,7 +683,7 @@ export class OrchestratorPool {
   private leaseUnheld(sessionId: string, workspace: string): SessionLease {
     // A program that was asleep, or a computer that just woke, has not refreshed its lease yet and still has the session open.
     const holder = readLeaseRecord(leaseFile(sessionId, workspace));
-    if (holder && holder.pid !== process.pid && processAlive(holder.pid)) throw new SessionHeldError({ holder });
+    if (holder && holder.pid !== process.pid && holderMayLive(holder)) throw new SessionHeldError({ holder });
     const lease = (this.leaseHost ?? processLeaseHost()).lease(() => undefined);
     lease.claim(sessionId, workspace);
     return lease;

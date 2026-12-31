@@ -151,8 +151,9 @@ lets go of nothing.
   ([ADR-0013](0013-worktree-isolation.md)) and takes nothing while the holder's
   pid, or a runner group it recorded, still answers, however old the heartbeat
   is: a computer that just woke, or whose clock moved, has a stale heartbeat
-  and a live host. Only a heartbeat a week old outweighs a pid that answers,
-  since that pid is another process's by then. A sweep takes no lease to ask.
+  and a live host. Only a heartbeat a week from now, past or future, outweighs
+  a pid that answers, since that pid is another process's by then. A sweep
+  takes no lease to ask.
   The clean-up of an opened workspace takes the lease of each session whose
   run it removes, for as long as that takes.
 

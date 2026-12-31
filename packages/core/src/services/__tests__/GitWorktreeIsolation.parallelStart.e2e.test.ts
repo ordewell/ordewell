@@ -2,7 +2,7 @@
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { spawn, type ChildProcess } from 'child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { build } from 'esbuild';
@@ -12,7 +12,7 @@ import { saveSession } from '../../utils/sessionStore';
 import { leaseFile, type SessionLeaseRecord } from '../../utils/leaseRecord';
 import { defaultExecFile, type GitExecFn } from '../gitExec';
 import { LeaseHost } from '../sessionLease';
-import { create, git, hasGit, pair, realpath, repo, roots, task } from './gitWorktreeIsolationKit';
+import { branches, create, git, hasGit, pair, realpath, repo, roots, task, worktreePaths } from './gitWorktreeIsolationKit';
 import { mark, marked } from './mergingSession';
 import type { Starting } from './startingSession';
 
@@ -231,6 +231,67 @@ describe.skipIf(!hasGit)('what a start clears of other sessions', () => {
     expect(integrations(dir)).toEqual(branchesOf(run, here));
   });
 
+  it('a run of a session that is gone, whose clock was years ahead and whose pid another program has now', async () => {
+    const dir = repo();
+    const close = opens('session-a', dir);
+    const run = await iso().startRun(dir, undefined, { session: 'session-a' });
+    const file = leaseFile('session-a', dir);
+    const record = JSON.parse(readFileSync(file, 'utf8')) as SessionLeaseRecord;
+    close();
+    mkdirSync(join(file, '..'), { recursive: true });
+    writeFileSync(file, JSON.stringify({ ...record, pid: process.ppid, heartbeatAt: '2099-01-01T00:00:00.000Z' }));
+
+    const here = await startsHere(dir);
+
+    expect(integrations(dir)).not.toContain(run.repos[0].integrationBranch);
+    expect(integrations(dir)).toEqual(branchesOf(here));
+  });
+
+  it.each([
+    ['a repository', repo, 'whole'],
+    ['a group', pair, 'whole'],
+    ['a repository, git itself cut off as it made the worktree', repo, 'locked'],
+    ['a repository, git cut off and the folder gone', repo, 'gone'],
+  ] as const)('what a start killed as it tried a worktree left in %s, and nothing of one still trying', async (_where, make, left) => {
+    const dir = make();
+    const repos = make === pair ? [join(dir, 'api'), join(dir, 'web')] : [dir];
+    const close = opens('session-a', dir);
+    const tried = await new Promise<string>((resolve) => {
+      const killed = iso(async (file, args, opts) => {
+        const said = await defaultExecFile(file, args, opts);
+        if (!args.includes('worktree') || !args.includes('add')) return said;
+        resolve(args.find((arg) => arg.includes('worktrees'))!);
+        return new Promise(() => undefined);
+      });
+      void killed.startRun(dir, undefined, { session: 'session-a' });
+    });
+    if (left !== 'whole') git(repos[0], 'worktree', 'lock', '--reason', 'initializing', tried);
+
+    const during = await startsHere(dir, 'session-b');
+    expect(existsSync(tried)).toBe(true);
+    close();
+    if (left === 'gone') await removeDir(tried);
+    const after = await startsHere(dir, 'session-c');
+
+    for (const root of repos) {
+      expect(integrations(root)).toEqual(branchesOf(during, after));
+      expect(worktreePaths(root)).toEqual([realpath(root)]);
+    }
+    expect(existsSync(tried)).toBe(false);
+    expect(readdirSync(join(dir, '.ordewell', 'worktrees')).filter((id) => ![during.id, after.id].includes(id))).toEqual([]);
+  });
+
+  it('a merged task branch whose integration branch is gone, though another session is open', async () => {
+    const dir = repo();
+    opens('session-a', dir);
+    saved(dir, 'session-a');
+    git(dir, 'branch', 'ordewell/earlier/1-add-a-file');
+
+    await startsHere(dir);
+
+    expect(branches(dir)).not.toContain('ordewell/earlier/1-add-a-file');
+  });
+
   it('a run in a repository that keeps no logs of its branches', async () => {
     const dir = repo();
     git(dir, 'config', 'core.logAllRefUpdates', 'false');
@@ -259,6 +320,27 @@ describe.skipIf(!hasGit)('what a start clears of other sessions', () => {
     });
 
     await startsHere(dir, 'session-here', sweeping);
+
+    expect(landed).not.toBe('');
+    expect(git(dir, 'rev-parse', branch)).toBe(landed);
+  });
+
+  it('nor one a commit reached as its own session let it go', async () => {
+    const dir = repo();
+    const run = await iso().startRun(dir, undefined, { session: 'session-a' });
+    const branch = run.repos[0].integrationBranch;
+    let landed = '';
+    let reads = 0;
+    const discarding = iso(async (file, args, opts) => {
+      const said = await defaultExecFile(file, args, opts);
+      if (args.includes('rev-parse') && args.some((arg) => arg.startsWith(`refs/heads/${branch}`)) && ++reads === 1) {
+        landed = git(dir, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'Landed just now');
+        git(dir, 'update-ref', `refs/heads/${branch}`, landed);
+      }
+      return said;
+    });
+
+    await discarding.discard(run, { integration: 'delete-merged' });
 
     expect(landed).not.toBe('');
     expect(git(dir, 'rev-parse', branch)).toBe(landed);

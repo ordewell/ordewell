@@ -110,7 +110,7 @@ export function holderLives(record: SessionLeaseRecord, now: number, alive: (pid
   return alive(record.pid);
 }
 
-/** Past this, a pid that answers is another process's: no host goes this long without a beat, asleep or not. */
+/** This far from now either way, a heartbeat says nothing of the pid it came with, which is another process's by then: a live host writes the time of its own clock within seconds, whatever it was before. */
 const LEASE_ABANDONED_MS = 7 * 24 * 60 * 60_000;
 
 /**
@@ -122,7 +122,7 @@ const LEASE_ABANDONED_MS = 7 * 24 * 60 * 60_000;
 export function holderMayLive(record: SessionLeaseRecord): boolean {
   if (record.deleted) return false;
   if (record.runnerGroups.some((group) => groupAlive(group))) return true;
-  return processAlive(record.pid) && !(Date.now() - Date.parse(record.heartbeatAt) > LEASE_ABANDONED_MS);
+  return processAlive(record.pid) && Math.abs(Date.now() - Date.parse(record.heartbeatAt)) <= LEASE_ABANDONED_MS;
 }
 
 export interface LiveHolderProbes {

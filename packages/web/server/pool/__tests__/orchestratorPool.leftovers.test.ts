@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import type { WebSocket } from 'ws';
-import { LeaseHost, loadSession, saveSession, sessionDataDir, SessionHeldError, type IsolationRun, type LegacyPlanState } from '@ordewell/core';
+import { LeaseHost, loadSession, leaseFile, saveSession, sessionDataDir, SessionHeldError, type IsolationRun, type LegacyPlanState } from '@ordewell/core';
 import { FakeWorktreeIsolation } from '@ordewell/core/testing';
 import { OrchestratorPool } from '../orchestratorPool';
 
@@ -78,6 +78,22 @@ describe('the leftovers sweep at a workspace\'s first socket', () => {
     expect(refused).toEqual([expect.any(SessionHeldError), expect.any(SessionHeldError)]);
     other.claim('s1', root);
     other.release();
+  });
+
+  it.each([
+    ['not a run whose holder may only have slept', 3 * 60 * 60_000, 1],
+    ['a run whose holder is long gone, though another program has its pid', 8 * 24 * 60 * 60_000, 2],
+  ])('frees %s', async (_what, ago, runs) => {
+    const root = workspace();
+    const beat = new Date(Date.now() - ago).toISOString();
+    mkdirSync(sessionDataDir('s1', root), { recursive: true });
+    writeFileSync(leaseFile('s1', root), JSON.stringify({ hostId: 'gone', pid: process.ppid, since: beat, heartbeatAt: beat, runnerGroups: [] }));
+    const isolation = new FakeWorktreeIsolation();
+    isolation.runUnmerged = false;
+    const pool = new OrchestratorPool({ accountLimitCollectors: () => [], leftovers: { isolation, delayMs: 60_000 } });
+    pools.push(pool);
+
+    expect((await pool.leftovers(root).run()).freed.runs).toBe(runs);
   });
 
   it('counts what waits for the user, and sweeps a workspace once however many sockets open on it', async () => {
