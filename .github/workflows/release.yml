@@ -148,9 +148,39 @@ jobs:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: npx vsce publish --packagePath packages/vscode/*.vsix --skip-duplicate
 
-      # Same .vsix as the Marketplace, so Open VSX (Cursor, VSCodium, Windsurf) never
-      # lags a release. --skip-duplicate here and on the Marketplace keeps a
-      # re-pushed tag, or a version already published by hand, from failing the job.
+      - name: Keep the published .vsix for Open VSX
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: vsix
+          path: packages/vscode/*.vsix
+          if-no-files-found: error
+          overwrite: true
+
+  # Same .vsix as the Marketplace, so Open VSX (Cursor, VSCodium, Windsurf) does
+  # not lag a release. A job nothing else needs: v0.20.4 was refused there after
+  # npm and the Marketplace had published, and the desktop app, Homebrew and
+  # winget waited behind it. It still fails the run, by its own name.
+  # --skip-duplicate here and on the Marketplace keeps a re-pushed tag, or a
+  # version already published by hand, from failing the job, so it can be re-run.
+  openvsx-publish:
+    needs: vscode-publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    steps:
+      - name: Use Node.js 22.x
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22.x
+          package-manager-cache: false
+
+      - name: Download the .vsix the Marketplace got
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: vsix
+          path: vsix
+
       - name: Publish to Open VSX
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
@@ -159,7 +189,7 @@ jobs:
             echo "::error::OVSX_PAT secret is not set; Open VSX would be stranded at the previous version"
             exit 1
           fi
-          npx --yes ovsx@1.1.1 publish --packagePath packages/vscode/*.vsix --skip-duplicate
+          npx --yes ovsx@1.1.1 publish --packagePath vsix/*.vsix --skip-duplicate
 
   github-release:
     runs-on: ubuntu-24.04

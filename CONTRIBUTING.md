@@ -753,11 +753,12 @@ verify the tag matches every `package.json` and build, then:
 - **npm**: publishes in dependency order — `core`, `web`, `cli`, then
   `cli-alias` (not a workspace — see Layout) — each one's `dependencies` must
   already resolve on the registry when it lands.
-- **VS Code**: packages the extension, publishes it to the Marketplace, then
-  publishes the same `.vsix` to Open VSX so Cursor, VSCodium and Windsurf never
-  lag a release.
+- **VS Code**: packages the extension and publishes it to the Marketplace. A job of
+  its own then publishes the same `.vsix` to Open VSX, for Cursor, VSCodium and
+  Windsurf. Nothing waits for it: when Open VSX refuses, the run is red and the rest
+  of the release goes on. Re-run that job alone once the reason is gone.
 
-Once both have published, the workflow creates the GitHub Release, attaches the
+Once npm and the Marketplace have published, the workflow creates the GitHub Release, attaches the
 CLI archives, `install.sh` and `SHA256SUMS` (and the desktop installers when the
 repository variable `ORDEWELL_RELEASE_DESKTOP` is `true`), and marks it latest
 if it is the highest version. From those files it publishes to
@@ -770,8 +771,8 @@ changed. It is a run of its own, so its failure is never the release's. What it
 did is in its summary.
 
 Secrets required: `NPM_TOKEN` (npm publish access), `VSCE_PAT` (Marketplace
-scope) and `OVSX_PAT` (an Open VSX access token). The Open VSX step fails the
-job when `OVSX_PAT` is unset, after npm and the Marketplace are already
+scope) and `OVSX_PAT` (an Open VSX access token). The Open VSX job fails
+when `OVSX_PAT` is unset, after npm and the Marketplace are already
 published — set it before tagging. `prepublishOnly` rebuilds each npm package
 first, so `dist/` can never be stale. Versions on npm are immutable — bump
 carefully, and keep all versions in lockstep.

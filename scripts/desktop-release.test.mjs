@@ -211,6 +211,18 @@ describe('the desktop job in release.yml', () => {
     assert.match(desktop, /permissions:\n\s+contents: write/);
   });
 
+  it('publishes to Open VSX what the Marketplace got, in a job nothing else waits for', () => {
+    const openVsx = job(release, 'openvsx-publish');
+    assert.match(openVsx, /needs: vscode-publish\n/);
+    assert.doesNotMatch(openVsx, /continue-on-error/);
+    assert.match(openVsx, /ovsx@[\d.]+ publish --packagePath vsix\/\*\.vsix --skip-duplicate/);
+    const marketplace = job(release, 'vscode-publish');
+    assert.doesNotMatch(marketplace, /ovsx|OVSX/);
+    assert.match(marketplace, /name: vsix\n\s+path: packages\/vscode\/\*\.vsix/);
+    assert.match(openVsx, /name: vsix\n\s+path: vsix\n/);
+    assert.doesNotMatch(release.replace(openVsx, ''), /needs:.*openvsx-publish/);
+  });
+
   it('leaves the existing jobs as they were: only the package managers wait for the installers', () => {
     for (const name of ['ci', 'npm-publish', 'vscode-publish', 'github-release']) assert.ok(job(release, name));
     assert.match(job(release, 'github-release'), /needs: \[npm-publish, vscode-publish\]/);
