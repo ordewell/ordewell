@@ -379,7 +379,8 @@ export function printedRows(result: { stdout: string; timedOut: boolean }): stri
 
 /** Apply the global row cap and report honestly whether anything was dropped. */
 export function applyHeadLimit(stdout: string, headLimit: number, timedOut = false): CappedRows {
-  const all = stdout.split('\n').filter((line) => line.length > 0);
+  // A row of a file with CRLF line ends still ends in its `\r`.
+  const all = stdout.split(/\r?\n/).filter((line) => line.length > 0);
   return { rows: all.slice(0, headLimit), truncated: timedOut || all.length > headLimit, total: all.length, ...(timedOut ? { timedOut } : {}) };
 }
 

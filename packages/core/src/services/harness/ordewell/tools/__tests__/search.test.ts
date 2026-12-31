@@ -54,6 +54,9 @@ function pathWithoutRg(root: string): string {
 const withRg = (s: ReturnType<typeof scratch>): ToolContext => s.context;
 const withoutRg = (s: ReturnType<typeof scratch>): ToolContext => ({ ...s.context, env: { ...process.env, PATH: pathWithoutRg(s.root) } });
 
+const CRLF_FILE = 'const needle = 1;\r\nconst other = 2;\r\nneedle(\u2028);\r\n';
+const CRLF_ROWS = 'src/crlf.ts:1: const needle = 1;\nsrc/crlf.ts:3: needle(\u2028);';
+
 describe('globMatcher', () => {
   it('matches the shapes models write', () => {
     expect(globMatcher('**/*.ts')('src/a.ts')).toBe(true);
@@ -107,6 +110,12 @@ describe.skipIf(process.platform === 'win32')('grep and glob without ripgrep', (
     expect(globstar.text).toBe('src/a.ts:1: const needle = 1;');
     const inPath = await runTool(grepTool, { pattern: 'needle', path: 'src/deep' }, withoutRg(s));
     expect(inPath.text).toBe('src/deep/c.md:1: needle in prose');
+  });
+
+  it('grep gives the same rows for a file with CRLF line ends', async () => {
+    const s = scratch();
+    put(s.worktree, 'src/crlf.ts', CRLF_FILE);
+    expect((await runTool(grepTool, { pattern: 'needle' }, withoutRg(s))).text).toBe(CRLF_ROWS);
   });
 
   it('grep reports no matches, and refuses a path outside the worktree', async () => {
@@ -172,6 +181,12 @@ describe.skipIf(!haveRg)('grep and glob with ripgrep', () => {
     const s = project();
     expect((await runTool(grepTool, { pattern: 'other', path: 'src/a.ts' }, withRg(s))).text).toBe('src/a.ts:2: const other = 2;');
     expect((await runTool(grepTool, { pattern: 'needle', glob: 'src/*.ts' }, withRg(s))).text).toBe('src/a.ts:1: const needle = 1;');
+  });
+
+  it('grep gives the same rows for a file with CRLF line ends', async () => {
+    const s = scratch();
+    put(s.worktree, 'src/crlf.ts', CRLF_FILE);
+    expect((await runTool(grepTool, { pattern: 'needle' }, withRg(s))).text).toBe(CRLF_ROWS);
   });
 
   it('grep reads a literal pattern literally', async () => {
