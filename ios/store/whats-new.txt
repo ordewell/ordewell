@@ -1,6 +1,4 @@
-- What you type is safe: if a message to a task, an answer or a new goal did not reach your computer, your words are back where you wrote them.
-- Work that still waits to be merged is counted under Needs you, also after your computer restarts.
-- The note about uncommitted changes is right again when you come back to the app.
-- While an agent works, the folded line shows its latest thought, so you can see what it is doing.
-- A folder with many sessions is no longer given up while its list is still arriving, and an upload always shows when it is done.
-- Line breaks in replies are shown as line breaks, also in tables.
+- When a task asks you a question, you can answer it in your own words, not only with yes or no.
+- A subagent's long answer no longer fills the screen. Tap it to read all of it.
+- Code has buttons to copy it and to wrap long lines.
+- Merging says how it went in one clear line.

@@ -233,6 +233,13 @@ record of who built what, rather than `git log`.
   without their hidden comments (#989) and with their words whole (#996), made a
   `<br>` in a reply a line break (#997) and gave tasks the installs of packages at
   any depth below a `**` (#1004).
+- **Nik Pavlov** ([@npyramid](https://github.com/npyramid)): made the terminal app
+  installable with Nix (#980).
+- **SunSung** ([@SUNsung](https://github.com/SUNsung)): gave code blocks buttons to
+  copy and to wrap them (#1006).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)): made a plan that
+  follows an unclosed quote be read (#1013) and showed the planner all that a
+  failed command printed (#1014).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 

@@ -2,7 +2,7 @@
   "name": "ordewell",
   "displayName": "Ordewell",
   "description": "Open source agent orchestrator: run Claude Code, Codex and OpenCode on the sign-ins you have, no extra API key. One goal becomes a plan, each code task in its own git worktree.",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "private": true,
   "publisher": "ordewell",
   "license": "Apache-2.0",
@@ -432,8 +432,8 @@
     }
   },
   "dependencies": {
-    "@ordewell/core": "0.20.1",
-    "@ordewell/ui": "0.20.1"
+    "@ordewell/core": "0.20.2",
+    "@ordewell/ui": "0.20.2"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",
