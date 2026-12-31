@@ -53,9 +53,13 @@ export async function startHeldPlanner(upstream: number, options: { held?: boole
       if (req.method !== 'POST' || !req.url?.includes('/chat/completions')) { res.writeHead(404).end('not found'); return; }
       requests += 1;
       let closed = false;
-      res.on('close', () => { if (!res.writableFinished) closed = true; });
+      res.on('close', () => {
+        if (res.writableFinished) return;
+        closed = true;
+        if (waiting.delete(go)) abandoned += 1;
+      });
       const go = (): void => {
-        if (closed) { abandoned += 1; return; }
+        if (closed) return;
         const failure = failOnce ?? options.failWith;
         failOnce = undefined;
         if (failure !== undefined) {
