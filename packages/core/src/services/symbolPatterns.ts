@@ -101,6 +101,20 @@ const METHOD_MODIFIERS = ['public', 'private', 'protected', 'static', 'async', '
 const DECLARATION_OPENERS = ['public', 'private', 'protected', 'internal', 'static', 'virtual', 'override', 'abstract', 'sealed', 'extern', 'inline'];
 const C_TYPES = ['void', 'bool', 'char', 'short', 'int', 'long', 'float', 'double', 'signed', 'unsigned', 'const', 'struct', 'enum', 'union'];
 
+/**
+ * Declarations with something between the keyword and the name, or against the keyword, each in a form that only a
+ * definition has: C's `#define Name`, Java's `@interface Name`, a generator's `function* Name`, PHP's `function &Name`,
+ * Lua's `function M:Name`, and the type parameters of Kotlin's `fun <T> Name` and Rust's `impl<T> Name`. Kotlin's may
+ * run on into the type it extends, `fun <K, V> Map<K, V>.Name`; they are bounded as `typeArgs` is.
+ */
+const MARKED_DECLARATIONS = [
+  '#define\\s+',
+  '@interface\\s+',
+  'function\\s*[*&]\\s*',
+  'function\\s+(?:\\w+\\.)*\\w+:',
+  '(?:fun|val|var|impl)\\s*<[^()]{0,160}>(?:\\s+(?:\\w+\\.)*|\\??\\.)',
+].join('|');
+
 /** `\b` on the side of a name that ends in a word character; beside `valid?`, `save!` or `$store` it would ask for one that is not there. */
 const nameStart = (symbol: string): string => (/^\w/.test(symbol) ? '\\b' : '');
 const nameEnd = (symbol: string): string => (/\w$/.test(symbol) ? '\\b' : '');
@@ -109,7 +123,8 @@ const nameEnd = (symbol: string): string => (/\w$/.test(symbol) ? '\\b' : '');
  * Build the definition pattern for `symbol`. These shapes cover essentially
  * every mainstream language:
  *
- *   1. `keyword Name`            — declarations across all of them, `def self.Name` and `fun Type.Name` too
+ *   1. `keyword Name`            — declarations across all of them, `def self.Name`, `fun Type.Name` and
+ *                                  `fun <T> Name` too
  *   2. `Name = function|(`       — assigned function expressions and arrows
  *   3. `… Name(args) {`          — C/Java-style bodies with a return type before the name
  *   4. `Name(args): Type {`      — TypeScript methods, and C++ constructors with an initializer list
@@ -131,7 +146,7 @@ export function definitionPattern(symbol: string, language?: SymbolLanguage): st
   const owner = '(?:\\w+(?:<[\\w<>?]*>)?\\??(?:\\.|::))';
   const qualifying = keywords.filter((k) => QUALIFYING_KEYWORDS.has(k));
 
-  const declaration = `(?:^|[\\s(,;])(?:(?:${oneOf(keywords)})\\s+|(?:${oneOf(qualifying)})\\s+${owner}+)${name}${end}`;
+  const declaration = `(?:^|[\\s(,;])(?:(?:${oneOf(keywords)})\\s+|(?:${oneOf(qualifying)})\\s+${owner}+|${MARKED_DECLARATIONS})${name}${end}`;
   const assignment = `${nameStart(symbol)}${name}\\s*[:=]\\s*(?:async\\s+)?(?:function\\b|\\()`;
   const word = '[\\w<>\\[\\]*&:.~,?]+[\\t ]+';
   // Bounded, so that on a long minified line a backtracking grep does no more than read it.
