@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { INTERRUPTED_REASON, UNCHECKED_REASON, isInterrupted, isInterruptedWait, statusName } from '../../models/cutReasons';
+import { betweenRounds } from '../../models/Loop';
 import { createTask, type Task } from '../../models/Task';
 import { escalations, type Escalation, type EscalationInput } from '../../services/escalations';
 import { EMPTY_RUN, reduceRun } from '../../services/runView';
@@ -72,6 +73,15 @@ describe('what waits on the person after a restart', () => {
     expect(script.guide?.recommended.option).toBeNull();
   });
 
+  it('leaves a subplanner that only a fresh start could run to the person, since that gives up what it landed', () => {
+    const child = { type: 'delegated' as const, goal: 'g', assignedRunner: 'codex' as const, runnerSessionId: 'child' };
+    const [going] = waitsOf([cutTask('d', 1, { ...child, runnerSessionOwner: 'codex' })]);
+    expect(going.guide?.recommended.option).toBe('continue');
+    const [moved] = waitsOf([cutTask('d', 1, { ...child, runnerSessionOwner: 'claude-code' })]);
+    expect(moved.options.map(({ id }) => id)).toContain('retry');
+    expect(moved.guide?.recommended).toEqual({ option: null, reason: 'Starting it over gives up what its subplanner did.' });
+  });
+
   it('is no failure in the count behind a session row, and a real one still is', () => {
     expect(needsYou(waitsOf([cutTask('cut', 1)]))).toEqual({ count: 1 });
     expect(needsYou(waitsOf([cutTask('cut', 1), broken('broke', 2)]))).toEqual({ count: 2, failed: true });
@@ -139,5 +149,25 @@ describe('the other words a cut task is said in', () => {
     expect(taskRowView(held as unknown as Task).status).toBe('interrupted');
     const again = reduceRun({ ...EMPTY_RUN, tasks: [{ ...held, verdict: undefined }] }, { type: 'plan_snapshot', plan }).tasks[0];
     expect(taskRowView(again as unknown as Task).status).toBe('interrupted');
+  });
+
+  // A subplanner's plan is read again over the one held, with no status update between the two.
+  it('goes by the newer plan where a cut task has failed since, or a failed one was cut', () => {
+    const read = (view: typeof EMPTY_RUN, one: Task) => reduceRun(view, { type: 'plan_snapshot', plan: surfacePlan({ tasks: [one], conversationHistory: [] } as unknown as Parameters<typeof surfacePlan>[0]) });
+    const shown = (view: typeof EMPTY_RUN) => taskRowView(view.tasks[0] as unknown as Task);
+    const failedSince = shown(read(read(EMPTY_RUN, cutTask('a', 1)), broken('a', 1)));
+    expect(failedSince).toMatchObject({ status: 'failed', failure: 'The tests failed.' });
+    // What a loop's check reported is what puts it between rounds, and no failure (ADR-0045 L3).
+    const loop = { body: ['b'], maxRounds: 3 };
+    const round = read(read(EMPTY_RUN, cutTask('a', 1, { loop })), broken('a', 1, { loop, verdict: { ...failed('Two tests fail.').verdict, reported: 'failed' } }));
+    expect(betweenRounds(round.tasks[0])).toBe(true);
+    const held = { ...EMPTY_RUN, tasks: [broken('a', 1)] as unknown as RunTask[] };
+    expect(shown(read(held, cutTask('a', 1))).status).toBe('interrupted');
+  });
+
+  it('reads as failed where the newer plan gives a failure no verdict', () => {
+    const read = (view: typeof EMPTY_RUN, one: Task) => reduceRun(view, { type: 'plan_snapshot', plan: surfacePlan({ tasks: [one], conversationHistory: [] } as unknown as Parameters<typeof surfacePlan>[0]) });
+    const again = read(read(EMPTY_RUN, cutTask('a', 1)), cutTask('a', 1, { verdict: undefined }));
+    expect(taskRowView(again.tasks[0] as unknown as Task).status).toBe('failed');
   });
 });

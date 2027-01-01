@@ -60,7 +60,7 @@ export { PLAN_FIELDS, type PlanField } from './models/TaskExecution';
 export { commandLine, scriptBodyOf, scriptBodyText, scriptTaskText, timeLimitText, DEFAULT_SCRIPT_TIMEOUT_MS, type ScriptBody } from './models/ScriptTask';
 export type { SkipOrigin } from './models/SkipOrigin';
 export { betweenRounds, outOfRounds, loopRoundOf, checkOf, inLoop, loopRemovalRefusal, DEFAULT_LOOP_ROUNDS, MAX_LOOP_ROUNDS, type TaskLoop, type LoopSubject } from './models/Loop';
-export { INTERRUPTED_REASON, UNCHECKED_REASON, isInterrupted, isInterruptedWait, statusName } from './models/cutReasons';
+export { INTERRUPTED_REASON, isInterrupted, isInterruptedWait, statusName } from './models/cutReasons';
 export * from './models/RunnerCommand';
 export * from './models/Execution';
 export * from './models/Attachment';

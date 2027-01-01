@@ -795,7 +795,7 @@ function withGuides(list: Escalation[], input: EscalationInput, rows: Rows): Esc
       carried: row ? input.carried(row.task.id) : false,
       ...(row && escalation.kind === 'unapproved' ? { startHeld: startHeld(row, input, rows) } : {}),
       ...(escalation.script !== undefined && row ? { exclusion: input.exclusion?.(row.task) } : {}),
-      ...(row ? { ref: row.ref, byHand: row.task.type === 'user', repeatsEffect: row.task.type === 'script' || runsAsOps(row.task) } : {}),
+      ...(row ? { ref: row.ref, byHand: row.task.type === 'user', repeatsEffect: row.task.type === 'script' || runsAsOps(row.task), delegated: row.task.type === 'delegated' } : {}),
       ...(escalation.resolver ? { resolver: refOf(escalation.resolver) } : {}),
     });
     return { ...escalation, guide };

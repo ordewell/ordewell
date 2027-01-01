@@ -17,35 +17,33 @@ function split({ verdict, idleSince, completionReceived, attaching, runningLong,
   return { plan, status: { verdict, idleSince, completionReceived, attaching, runningLong, isolation, checkpoint, queued, continuable, awaitingApproval, mergeGate, forcedPastGate, waitsForApproval, holdReason, roomWait, loopStranded, handoff, attempted, delegation } };
 }
 
-/** A task as a plan lists it, with the verdict of one a restart cut. */
+/** A task as a plan lists it, with a failed one's verdict, null where it has none. */
 type SavedTask = Omit<SerializedTask, 'subtasks'> & Pick<RunTask, 'verdict'> & { subtasks: SavedTask[] };
 
-/**
- * A saved plan may have no status update after it, and only a task's verdict
- * tells one a restart cut from one that failed (ADR-0081).
- */
 function asSaved(task: SurfaceTask): SavedTask {
   const { verdict } = task;
   return {
     ...serializeTask(task),
-    ...(verdict && isInterrupted(task) ? { verdict: { outcome: verdict.outcome, reason: verdict.reason, checks: verdict.checks ?? [] } } : {}),
+    ...(task.status === 'failed' ? { verdict: verdict ? { ...verdict, checks: verdict.checks ?? [] } : null } : {}),
     subtasks: (task.subtasks ?? []).map(asSaved),
   };
 }
 
 /**
  * The plan's tasks over what the view already holds: plan fields from the
- * plan, absent meaning none; status-only fields as the stream last said.
+ * plan, absent meaning none; status-only fields as the stream last said. But
+ * whether a restart cut a task is the plan's word (ADR-0081): one saved may
+ * have no status update after it, and only the verdict tells the two apart.
  */
 function refresh(previous: readonly RunTask[], tasks: readonly SavedTask[]): RunTask[] {
   const held = new Map([...walkPlan(previous)].map(({ task }) => [task.id, task]));
-  const fold = ({ subtasks, ...task }: SavedTask): RunTask => {
+  const fold = ({ subtasks, verdict, ...task }: SavedTask): RunTask => {
     const was = held.get(task.id);
     const { checkpoint, ...status } = was ? split(was).status : {};
     // The question is answered once the plan says the task no longer waits at it.
     const waits = task.status === 'awaiting_user' && task.awaitingReason === 'checkpoint';
-    const cut = !status.verdict && task.verdict ? { verdict: task.verdict } : {};
-    return { ...task, ...status, ...cut, ...(waits && checkpoint ? { checkpoint } : {}), subtasks: subtasks.map(fold) };
+    const cut = verdict !== undefined && [verdict, status.verdict].some((of) => isInterrupted({ status: task.status, verdict: of }));
+    return { ...task, ...status, ...(cut ? { verdict } : {}), ...(waits && checkpoint ? { checkpoint } : {}), subtasks: subtasks.map(fold) };
   };
   return tasks.map(fold);
 }
