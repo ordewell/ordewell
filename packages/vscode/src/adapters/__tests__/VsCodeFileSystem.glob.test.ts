@@ -21,4 +21,15 @@ describe('a glob in the workspace, which VS Code itself searches', () => {
     expect(result.output.split('\n')).toEqual(['app/[id]/a.ts', 'app/i/a.ts', 'app/d/a.ts']);
     expect((await new VsCodeFileSystem(root).glob('app/[id]/*.ts', { headLimit: 1 })).output).toBe('app/[id]/a.ts');
   });
+
+  it('counts a file that both readings match once when it says whether the list was cut', async () => {
+    const root = path.resolve('/repo');
+    Object.assign(vscode.workspace, {
+      findFiles: async () => ['x/a.ts', 'x/b.ts'].map((file) => ({ fsPath: path.join(root, file) })),
+      asRelativePath: (uri: { fsPath: string }) => path.relative(root, uri.fsPath).split(path.sep).join('/'),
+    });
+
+    expect((await new VsCodeFileSystem(root).glob('{[id],x}/*.ts', { headLimit: 3 })).truncated).toBe(false);
+    expect((await new VsCodeFileSystem(root).glob('{[id],x}/*.ts', { headLimit: 2 })).truncated).toBe(true);
+  });
 });

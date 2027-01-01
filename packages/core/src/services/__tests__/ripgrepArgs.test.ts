@@ -135,6 +135,14 @@ describe('a glob with brackets', () => {
     expect(globReadings('app/[id]/*.[jt]sx')).toEqual(['app/[id]/*.[jt]sx', 'app/[[]id[]]/*.[jt]sx']);
     for (const glob of ['**/*.[jt]s', 'src/**/*.ts', 'app/\\[id\\]/page.tsx']) expect(globReadings(glob)).toEqual([glob]);
   });
+
+  // A `]` first in a set is one of its members, so `[]` and `[!]` open a set that is never closed.
+  it('is a name alone where a bracket is never closed', () => {
+    expect(globReadings('src/[a')).toEqual(['src/[[]a']);
+    expect(globReadings('a[]/[!]/[^]')).toEqual(['a[[][]]/[[]![]]/[[]^[]]']);
+    expect(globReadings('[id]/[a')).toEqual(['[[]id[]]/[[]a']);
+    for (const set of ['[]]', '[!]]', '[[]', '[!a-z]']) expect(globReadings(`x${set}`)[0]).toBe(`x${set}`);
+  });
 });
 
 describe('buildGrepArgs include vs exclusions', () => {

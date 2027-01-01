@@ -188,6 +188,15 @@ describe.skipIf(!haveRg)('grep and glob with ripgrep', () => {
     }
   });
 
+  it('searches the name of a file with a bracket that is never closed', async () => {
+    const s = scratch();
+    put(s.worktree, 'src/[a', 'needle\n');
+    for (const context of process.platform === 'win32' ? [withRg(s)] : [withRg(s), withoutRg(s)]) {
+      expect((await runTool(globTool, { pattern: 'src/[a' }, context)).text).toBe('src/[a');
+      expect((await runTool(grepTool, { pattern: 'needle', glob: 'src/[a' }, context)).text).toBe('src/[a:1: needle');
+    }
+  });
+
   it('reads a glob that begins with ./ as one from the folder searched, as the fallback does', async () => {
     const s = project();
     put(s.worktree, 'top.ts', 'needle\n');

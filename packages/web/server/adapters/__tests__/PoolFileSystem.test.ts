@@ -143,7 +143,8 @@ describe('PoolFileSystem', () => {
       fs.mkdirSync(path.join(tmpDir, 'app', '[id]'), { recursive: true });
       fs.writeFileSync(path.join(tmpDir, 'app', '[id]', '[slug].tsx'), 'x');
       for (const adapter of [fsAdapter, withoutRipgrep()]) {
-        expect((await adapter.glob('app/[id]/[slug].tsx')).output).toBe('app/[id]/[slug].tsx');
+        // Git for Windows' find joins with `/`, ripgrep there with `\`.
+        expect((await adapter.glob('app/[id]/[slug].tsx')).output.split(path.sep).join('/')).toBe('app/[id]/[slug].tsx');
       }
       fs.rmSync(path.join(tmpDir, 'app'), { recursive: true });
     });

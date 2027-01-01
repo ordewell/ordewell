@@ -227,12 +227,11 @@ export class VsCodeFileSystem extends BaseFileSystem {
       const exclude = `**/{${SEARCH_EXCLUSIONS.join(',')}}/**`;
       // The brackets as a name first, so that the other reading can't fill the limit before it.
       const found = await Promise.all(globReadings(pattern).reverse().map((glob) => vscode.workspace.findFiles(glob, exclude, headLimit)));
-      const uris = found.flat();
-      const paths = [...new Set(uris.map((u) => vscode.workspace.asRelativePath(u, false)))].slice(0, headLimit);
+      const files = [...new Set(found.flat().map((u) => vscode.workspace.asRelativePath(u, false)))];
       return {
         success: true,
-        output: paths.length > 0 ? paths.join('\n') : 'No files matched.',
-        truncated: uris.length >= headLimit,
+        output: files.length > 0 ? files.slice(0, headLimit).join('\n') : 'No files matched.',
+        truncated: files.length >= headLimit,
       };
     } catch (err) {
       return { success: false, output: `Glob error: ${err}`, truncated: false };

@@ -38,8 +38,10 @@ function rgGlobs(glob: string): string[] {
   return globReadings(glob.replace(/^(!?)(?:\.\/)+/, '$1/'));
 }
 
-/** A set in brackets, `[jt]` or `[!a-z]`; a `]` first in it is a member. */
-const SET = /^\[[!^]?\]?[^\]]*\]/;
+/** A set in brackets, `[jt]` or `[!a-z]`. It has a member at least, as a `]` first in it is one: `[]` is not closed. */
+const SET = /^\[(?:[!^][^]|[^!^])[^\]]*\]/;
+/** An escape, a set, or a `[` that opens none. */
+const BRACKETS = new RegExp(`\\\\.|${SET.source.slice(1)}|\\[`, 'gs');
 
 /** Whether a set holds a character, or undefined for one no search takes: `[user-id]` has a range that runs backwards. */
 function setTest(set: string): ((c: string) => boolean) | undefined {
@@ -62,8 +64,8 @@ function setTest(set: string): ((c: string) => boolean) | undefined {
 export function globReadings(glob: string): string[] {
   const named = glob.replace(/\\.|\.\[[^\]]*\]|[[\]]/gs, (part) => (part === '[' ? '[[]' : part === ']' ? '[]]' : part));
   if (named === glob) return [glob];
-  const sets = glob.match(new RegExp(SET.source.slice(1), 'g')) ?? [];
-  return sets.every(setTest) ? [glob, named] : [named];
+  const opened = glob.match(BRACKETS)?.filter((part) => part.startsWith('[')) ?? [];
+  return opened.every((part) => part !== '[' && setTest(part)) ? [glob, named] : [named];
 }
 
 /** An escape or a class, which keep a `$` they hold, or else a `$` that ends the pattern, a branch or a group. */
