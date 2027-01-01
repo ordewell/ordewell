@@ -123,7 +123,8 @@ export function visible(text: string): string {
 
 /**
  * A checkpoint's question as every screen shows it: the whole of it, as
- * `visible` writes it, with tabs and line endings laid out as `sanitize` does.
+ * `visible` writes it, with line endings laid out as `sanitize` does and every
+ * tab, an indent's too, as one space.
  */
 export function visibleQuestion(question: string): string {
   return visible(question.replace(/\r\n?/g, '\n').replace(/\t/g, ' ')).replace(UNDRAWN, codeOf);
