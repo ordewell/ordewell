@@ -82,6 +82,12 @@ describe('resolveWorkspaceEnv', () => {
     expect(result).toMatchObject({ env: {}, blockedEnvrc: '/work/app/.envrc' });
   });
 
+  it.each(['/work/My Project/.envrc', '/work/app/.env'])('reports %s as blocked, whose path has a space or which is a .env direnv loads', async (file) => {
+    const stderr = `direnv: loading ${file}\n\x1b[31mdirenv: error ${file} is blocked. Run \`direnv allow\` to approve its content\x1b[0m\n`;
+
+    expect(await resolveWorkspaceEnv(ROOT, deps({ direnv: { code: 1, stderr } }))).toMatchObject({ env: {}, blockedEnvrc: file });
+  });
+
   it("finds the workspace's .ordewell/env from a task worktree below it, over direnv's values", async () => {
     const result = await resolveWorkspaceEnv(WORKTREE, deps({
       direnv: { stdout: JSON.stringify({ CLAUDE_CONFIG_DIR: '/from/direnv', OTHER: 'kept' }) },

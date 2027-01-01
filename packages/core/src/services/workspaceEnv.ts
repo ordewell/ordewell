@@ -28,7 +28,7 @@ const KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
  */
 export interface WorkspaceEnv {
   env: Record<string, string>;
-  /** An `.envrc` direnv refuses to load until the user allows it. */
+  /** An `.envrc`, or a `.env` it loads, that direnv refuses until the user allows it. */
   blockedEnvrc: string | null;
   /** Keys dropped, each with the file it came from: see {@link RefusedVariable}. */
   refused: RefusedVariable[];
@@ -251,7 +251,8 @@ async function fromDirenv(cwd: string, deps: WorkspaceEnvDeps): Promise<{ env: R
   } catch {
     return { env: {}, blocked: null };
   }
-  const blocked = out.stderr.match(/error (\S*\.envrc) is blocked/);
+  // Its path may hold spaces. With `load_dotenv` set, direnv loads a `.env` too.
+  const blocked = out.stderr.match(/error (.*\.env(?:rc)?) is blocked/);
   if (blocked) return { env: {}, blocked: blocked[1] };
   if (out.code !== 0 || !out.stdout.trim()) return { env: {}, blocked: null };
   let parsed: unknown;
