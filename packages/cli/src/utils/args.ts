@@ -8,10 +8,12 @@ function inlineValue(arg: string, name: string): string | undefined {
 /** Options whose empty value means something: they are optional notes. */
 const EMPTY_VALUE_ALLOWED = new Set(['--description', '--reason']);
 
+/** `next` is the option found where the value should be. */
 function missingValue(name: string, next?: string): Error {
-  const hint = next !== undefined && next.startsWith('--')
-    ? ` The next word, ${next}, is another option; write ${name}=${next} if it is the value.`
-    : '';
+  // A word with spaces is a sentence or a whole prompt: too long to repeat.
+  const hint = next === undefined ? ''
+    : /\s/.test(next) ? ` A value that starts with -- is written ${name}=<value>.`
+      : ` The next word, ${next}, is another option; write ${name}=${next} if it is the value.`;
   return new Error(`Missing value for ${name}.${hint}`);
 }
 
@@ -141,7 +143,7 @@ export function wantsHelp(args: string[]): boolean {
     const arg = args[i];
     if (arg === '--') return false;
     if (arg === '--help' || arg === '-h') return true;
-    if (VALUE_FLAGS.has(arg)) i++;
+    if (VALUE_FLAGS.has(arg) && !args[i + 1]?.startsWith('--')) i++;
   }
   return false;
 }

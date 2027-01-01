@@ -105,6 +105,7 @@ describe('add-task --type', () => {
   it.each([
     ['last', ['--title', 'Sign the release', '--session-id', 's1', '--type']],
     ['before another option', ['--title', 'Sign the release', '--type', '--session-id', 's1']],
+    ['empty', ['--title', 'Sign the release', '--type', '', '--session-id', 's1']],
   ])('refuses a --type with no value (%s), as `--type $TYPE` with TYPE empty and unquoted leaves it', async (_where, args) => {
     const api = client([]);
 

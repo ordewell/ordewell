@@ -104,6 +104,27 @@ describe('ordewell <command> --help', () => {
     expect(text).toContain('--dry-run');
   });
 
+  it.each([
+    [['--help', '--workspace']],
+    [['--workspace', '--help']],
+    [['--session-id', '--help']],
+  ])('wins over an option given no value, in %j', async (args) => {
+    await ordewell('stop', ...args);
+
+    expect(out.join('\n')).toMatch(HELP_TEXT);
+    expect(calls()).toEqual([]);
+    expect(err).toEqual([]);
+    expect(exits).toEqual([]);
+  });
+
+  it('refuses a --workspace with no value before the command runs', async () => {
+    await ordewell('stop', '--workspace');
+
+    expect(err).toEqual(['Fatal: Missing value for --workspace.']);
+    expect(exits).toEqual([1]);
+    expect(calls()).toEqual([]);
+  });
+
   describe('free text', () => {
     it('hands a quoted sentence that merely contains --help to the command', async () => {
       await ordewell('plan', '--goal', 'document what --help does');

@@ -47,6 +47,13 @@ describe('flag', () => {
   });
 });
 
+describe('the message for an option where the value should be', () => {
+  it('does not repeat a value with spaces, which may be a whole prompt', () => {
+    expect(() => flag(['--prompt', '--help must\nlist every option'], '--prompt'))
+      .toThrow(/^Missing value for --prompt\. A value that starts with -- is written --prompt=<value>\.$/);
+  });
+});
+
 describe('flags', () => {
   it('returns empty array when flag is not present', () => {
     expect(flags(['--goal', 'my task'], '--runner')).toEqual([]);
