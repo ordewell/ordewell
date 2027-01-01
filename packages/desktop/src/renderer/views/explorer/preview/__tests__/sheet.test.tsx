@@ -85,6 +85,10 @@ describe('the delimiter of a .csv', () => {
     expect(detectDelimiter('Name;Price\nTea;1,50\nCake;12,25\n')).toBe(';');
     // Semicolons inside quoted text do not count.
     expect(detectDelimiter('Task,Note\n"a; b; c",x\n"d; e",y\n')).toBe(',');
+    // A title above the table has no delimiter of its own, or only inside quotes.
+    expect(detectDelimiter('Sales 2026\n\nName;Price\nTea;1,50\nCake;12,25\n')).toBe(';');
+    expect(detectDelimiter('"Sales, May"\nName;Price\nTea;1,50\n')).toBe(';');
+    expect(detectDelimiter('Sales 2026\nTask,Note\na;b,x\nc,y\n')).toBe(',');
     expect(detectDelimiter('one column\n')).toBe(',');
     expect(detectDelimiter('')).toBe(',');
   });

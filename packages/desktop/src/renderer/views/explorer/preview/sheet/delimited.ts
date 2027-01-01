@@ -80,15 +80,19 @@ function countsPerRecord(text: string, delimiter: string): number[] {
 /**
  * A `.csv` is comma-separated unless its first records agree on semicolons
  * better, as a spreadsheet saved where the comma is the decimal mark writes it.
+ * A title or a blank line above the table holds neither, so it has no say.
  */
 export function detectDelimiter(text: string): ',' | ';' {
-  const score = (delimiter: string): number => {
-    const counts = countsPerRecord(text, delimiter);
-    const first = counts[0] ?? 0;
+  const commas = countsPerRecord(text, ',');
+  const semicolons = countsPerRecord(text, ';');
+  let top = 0;
+  while (top < SAMPLE_RECORDS && !commas[top] && !semicolons[top]) top++;
+  const score = (counts: readonly number[]): number => {
+    const first = counts[top] ?? 0;
     if (first === 0) return 0;
     return counts.filter((count) => count === first).length * 1_000_000 + first;
   };
-  return score(';') > score(',') ? ';' : ',';
+  return score(semicolons) > score(commas) ? ';' : ',';
 }
 
 const nextTask = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
