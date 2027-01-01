@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { STATE_DIR } from '../utils/fsHelpers';
+import { withoutComment } from '../utils/globalEnvFile';
 import { BUILTIN_MANIFESTS } from '../plugins/builtin';
 import { VENDORS } from './apiProviders';
 import { NO_HOOKS, NO_REPO_COMMANDS } from './gitExec';
@@ -322,22 +323,27 @@ export function parseEnvFile(content: string, context: NodeJS.ProcessEnv, home: 
     const tilde = value.startsWith('~/') ? path.join(home, value.slice(2)) : value;
     return tilde.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (_, braced, bare) => lookup(braced ?? bare));
   };
-  for (const raw of content.split(/\r?\n/)) {
-    const line = raw.trim().replace(/^export\s+/, '');
+  for (const text of content.split(/\r?\n/)) {
+    const line = text.trim().replace(/^export\s+/, '');
     if (!line || line.startsWith('#')) continue;
     const eq = line.indexOf('=');
     if (eq <= 0) continue;
     const key = line.slice(0, eq).trim();
     if (!KEY.test(key)) continue;
-    const rest = line.slice(eq + 1).trim();
+    const raw = line.slice(eq + 1);
+    const rest = withoutComment(raw);
     if (rest.startsWith("'")) {
       const end = rest.indexOf("'", 1);
       env[key] = end > 0 ? rest.slice(1, end) : rest.slice(1);
     } else if (rest.startsWith('"')) {
-      const end = rest.lastIndexOf('"');
-      env[key] = expand((end > 0 ? rest.slice(1, end) : rest.slice(1)).replace(/\\n/g, '\n').replace(/\\"/g, '"'));
+      // Quotes inside need no escape here (`"{"a": "x # 1"}"`), so a `#` starts
+      // a comment only right after a quote; any other is the value's own.
+      const quoted = rest.endsWith('"') ? rest : raw.trim();
+      const end = quoted.lastIndexOf('"');
+      env[key] = expand((end > 0 ? quoted.slice(1, end) : quoted.slice(1)).replace(/\\n/g, '\n').replace(/\\"/g, '"'));
     } else {
-      env[key] = expand(rest.replace(/\s+#.*$/, ''));
+      // Read apart from quotes: in `don't # note` one is never closed.
+      env[key] = expand(raw.replace(/\s#.*$/, '').trim());
     }
   }
   return env;
