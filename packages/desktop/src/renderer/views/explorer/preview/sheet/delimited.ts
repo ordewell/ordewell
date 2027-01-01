@@ -73,7 +73,8 @@ function countsPerRecord(text: string, delimiter: string): number[] {
       count = 0;
     }
   }
-  if (counts.length < SAMPLE_RECORDS && count > 0) counts.push(count);
+  // A last record with no line break is a record, with or without the delimiter.
+  if (counts.length < SAMPLE_RECORDS && (count > 0 || /[^\r\n]/.test(text.slice(-1)))) counts.push(count);
   return counts;
 }
 
@@ -81,6 +82,8 @@ function countsPerRecord(text: string, delimiter: string): number[] {
  * A `.csv` is comma-separated unless its first records agree on semicolons
  * better, as a spreadsheet saved where the comma is the decimal mark writes it.
  * A title or a blank line above the table holds neither, so it has no say.
+ * Past one, the delimiter must fit most of the records left: in a file of one
+ * column, a value that holds a semicolon is no header.
  */
 export function detectDelimiter(text: string): ',' | ';' {
   const commas = countsPerRecord(text, ',');
@@ -90,7 +93,9 @@ export function detectDelimiter(text: string): ',' | ';' {
   const score = (counts: readonly number[]): number => {
     const first = counts[top] ?? 0;
     if (first === 0) return 0;
-    return counts.filter((count) => count === first).length * 1_000_000 + first;
+    const agreeing = counts.filter((count) => count === first).length;
+    if (top > 0 && agreeing * 2 <= counts.length - top) return 0;
+    return agreeing * 1_000_000 + first;
   };
   return score(semicolons) > score(commas) ? ';' : ',';
 }
