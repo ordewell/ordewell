@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addCodeTools } from '@ordewell/ui';
 import type { FileBytes } from '../../../../files/api';
 import type { ViewerProps } from '../types';
+import { pickCandidate } from '../markdown/images';
 import MarkdownViewer from '../viewers/markdown';
 
 /**
@@ -246,6 +247,16 @@ describe('pictures', () => {
     await screen.findByRole('img', { name: 'A' });
     await screen.findByRole('img', { name: 'B' });
     expect(read(props).sort()).toEqual(['docs/small.png', 'docs/w2.png']);
+  });
+
+  it('keeps the commas of a URL in a srcset, as capsule-render and Cloudinary write them', async () => {
+    theme(true);
+    draw('<picture><source media="(prefers-color-scheme: dark)" srcset="https://capsule-render.vercel.app/api?type=waving&customColorList=0,2,30&fontColor=fff"><img src="https://capsule-render.vercel.app/api?type=waving" alt="Banner"></picture>');
+    await waitFor(() => expect(doc().querySelector('[data-md-remote]')).toHaveAttribute('data-md-remote', 'https://capsule-render.vercel.app/api?type=waving&customColorList=0,2,30&fontColor=fff'));
+    expect(pickCandidate('https://x.io/w_300,h_200/a.png 1x, https://x.io/w_600,h_400/a.png 2x', 2)).toBe('https://x.io/w_600,h_400/a.png');
+    expect(pickCandidate('a.png, b.png 2x', 2)).toBe('b.png');
+    expect(pickCandidate('a.png 1x,b.png 2x', 2)).toBe('b.png');
+    expect(pickCandidate(' , ')).toBeUndefined();
   });
 
   it('draws an image from raw HTML and from Markdown the same way, sized as the file says', async () => {
