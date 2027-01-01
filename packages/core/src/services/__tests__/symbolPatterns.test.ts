@@ -77,6 +77,7 @@ describe('definitionPattern', () => {
     ['lazyOf', 'fun <T> lazyOf(value: T): Lazy<T> = InitializedLazyImpl(value)', 'jvm'],
     ['fromJson', 'inline fun <reified T> Gson.fromJson(json: String): T =', 'jvm'],
     ['getOrPut', 'inline fun <K, V> MutableMap<K, V>.getOrPut(key: K, defaultValue: () -> V): V {', 'jvm'],
+    ['orZero', 'fun <T> T?.orZero(): Int = 0', 'jvm'],
     ['Stack', 'impl<T> Stack<T> {', 'rust'],
   ])('finds %s in %j, set apart from its keyword by more than spaces', (symbol, line, language) => {
     expect(defines(symbol, line)).toBe(true);

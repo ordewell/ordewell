@@ -112,7 +112,7 @@ const MARKED_DECLARATIONS = [
   '@interface\\s+',
   'function\\s*[*&]\\s*',
   'function\\s+(?:\\w+\\.)*\\w+:',
-  '(?:fun|val|var|impl)\\s*<[^()]{0,160}>(?:\\s+(?:\\w+\\.)*|\\??\\.)',
+  '(?:fun|val|var|impl)\\s*<[^()]{0,160}>(?:\\s+(?:\\w+\\??\\.)*|\\??\\.)',
 ].join('|');
 
 /** `\b` on the side of a name that ends in a word character; beside `valid?`, `save!` or `$store` it would ask for one that is not there. */
