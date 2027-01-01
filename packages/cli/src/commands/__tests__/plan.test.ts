@@ -657,11 +657,16 @@ describe('handlePlan', () => {
     expect(hits.some((h) => h.startsWith('PATCH') || h.includes('/converse/start'))).toBe(false);
   });
 
-  it.each([[['--reply']], [['--reply', ' ']], [['--reply', 'yes', '--goal', 'ship it']]])('refuses %j, which says no answer or two things at once', async (args) => {
+  it.each([[['--reply', ' ']], [['--reply', 'yes', '--goal', 'ship it']]])('refuses %j, which says no answer or two things at once', async (args) => {
     const { handlePlan } = await import('../plan');
     const { stderr, exitCode } = await capture(() => handlePlan(args, { api: {} as ApiClient }));
     expect(exitCode).toBe(1);
     expect(stderr).toContain('Usage: ordewell plan');
+  });
+
+  it('refuses a --reply with no value', async () => {
+    const { handlePlan } = await import('../plan');
+    await expect(handlePlan(['--reply'], { api: {} as ApiClient })).rejects.toThrow('Missing value for --reply');
   });
 
   it('prints what the planner said to a reply inside the full plan, not at the margin before it, where it could pass for one', async () => {
@@ -696,9 +701,7 @@ describe('handlePlan', () => {
 
   it.each([[['--session-id', '']], [['--session-id=']], [['--session-id']]])('refuses a reply with an empty %j, as an unset variable gives, rather than answer the last session', async (named) => {
     const { handlePlan } = await import('../plan');
-    const { stderr, exitCode } = await capture(() => handlePlan(['--reply', 'yes', ...named], { api: {} as ApiClient }));
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain('--session-id names no session');
+    await expect(handlePlan(['--reply', 'yes', ...named], { api: {} as ApiClient })).rejects.toThrow('Missing value for --session-id');
   });
 
   it('answers only what its own turn asks to do: an approval of another turn of the session is left to whoever is there', async () => {

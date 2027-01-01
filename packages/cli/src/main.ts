@@ -50,10 +50,6 @@ async function main(): Promise<void> {
     console.log(cliVersion());
     return;
   }
-  // Resolved once, so a daemon that runs in another directory never resolves a
-  // relative `--workspace` against its own cwd.
-  ApiClient.defaultWorkspace = workspaceOf(optionArgs(argv));
-  expandSessionIdFlag(argv, ApiClient.defaultWorkspace);
   // hasOwn: `constructor` and `toString` are not commands, whatever the
   // object's prototype says.
   const handler = Object.hasOwn(COMMANDS, command) ? COMMANDS[command] : undefined;
@@ -78,6 +74,17 @@ async function main(): Promise<void> {
     printCommandHelp(command);
     return;
   }
+  // Resolved once, so a daemon that runs in another directory never resolves a
+  // relative `--workspace` against its own cwd. A `--workspace` given no value
+  // is refused here, before the command runs, with the same short message.
+  try {
+    ApiClient.defaultWorkspace = workspaceOf(optionArgs(argv));
+  } catch (err) {
+    console.error(`Fatal: ${(err as Error)?.message ?? err}`);
+    process.exit(1);
+    return;
+  }
+  expandSessionIdFlag(argv, ApiClient.defaultWorkspace);
   // The TUI starts its own, to draw it in its frame: one check per start either
   // way. `update` asks the tool it runs for the latest, and never pings (ADR-0048).
   // `mcp`'s stderr is a client log nobody reads, so its notice could never be shown first (ADR-0083 S5).

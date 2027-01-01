@@ -22,7 +22,7 @@ describe('parseRemoteArgs', () => {
   });
 
   it.each([[['--ssh']], [['--ssh', '--port', '1']], [['--ssh=']]])('asks for a host when %j names none', (args) => {
-    expect(parseRemoteArgs(args)).toEqual({ ok: false, message: 'Usage: ordewell tui --ssh <host> [path]' });
+    expect(parseRemoteArgs(args)).toMatchObject({ ok: false, message: expect.stringContaining('Missing value for --ssh') });
   });
 
   it('refuses a host that could be read as an ssh option or a shell word', () => {

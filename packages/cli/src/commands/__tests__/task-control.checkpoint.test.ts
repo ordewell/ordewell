@@ -146,12 +146,10 @@ describe('ordewell checkpoint', () => {
   it('refuses a raise that is not a whole number, and one that goes with a rejection', async () => {
     const { srv, hits, api } = await daemon();
     const { handleCheckpoint } = await import('../task-control');
-    const missing = await capture(() => handleCheckpoint(['--session-id', 'session-1', '3', 'approve', '--raise'], api));
     const notANumber = await capture(() => handleCheckpoint(['--session-id', 'session-1', '3', 'approve', '--raise', 'lots'], api));
     const onReject = await capture(() => handleCheckpoint(['--session-id', 'session-1', '3', 'reject', '--raise', '5', 'no'], api));
     const wordsOnReject = await capture(() => handleCheckpoint(['--session-id', 'session-1', '3', 'reject', '--answer', 'Half up.', 'no'], api));
-    expect(missing.exitCode).toBe(1);
-    expect(missing.stderr).toContain('A raise is a whole number of tokens');
+    await expect(handleCheckpoint(['--session-id', 'session-1', '3', 'approve', '--raise'], api)).rejects.toThrow('Missing value for --raise');
     expect(notANumber.exitCode).toBe(1);
     expect(onReject.exitCode).toBe(1);
     expect(wordsOnReject.exitCode).toBe(1);

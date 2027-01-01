@@ -1,6 +1,6 @@
 import { HEADLESS_CLI_SIGN_IN, SettingsService, autonomyLevelLabel, codexSandboxNotice, describeRunnerSignIn, parseAutonomyLevel } from '@ordewell/core';
 import type { ApiClient } from '../apiClient';
-import { expandSessionId, flag, flagGiven, positionals, workspaceOf } from '../utils';
+import { expandSessionId, flag, positionals, workspaceOf } from '../utils';
 import { printSubplannerNote } from '../subplannerNote';
 import { connect, fail, fetchCatalog, headlessSignedOut } from './shared';
 import { providerListingLine, RERUN_TO_RETRY } from '../vendorListing';
@@ -10,9 +10,9 @@ const USAGE = 'Usage: ordewell runners [<runner-id> on|off] [--session-id <id>]'
 export async function handleRunners(subArgs: string[], injectedApi?: ApiClient): Promise<void> {
   const [runner, toggle] = positionals(subArgs);
   const workspace = workspaceOf(subArgs);
+  // A flag given no id is refused by `flag`, so it never reads as absent and
+  // changes the default instead.
   const named = flag(subArgs, '--session-id');
-  // A flag given no id would otherwise read as absent, and change the default instead.
-  if (flagGiven(subArgs, '--session-id') && (!named || named.startsWith('--'))) fail(USAGE);
   const api = await connect(subArgs, injectedApi);
 
   const sessionId = named ? expandSessionId(named, workspace) : undefined;

@@ -1150,9 +1150,7 @@ describe('ordewell runners', () => {
   it('refuses --session-id with no id, rather than changing the default', async () => {
     const d = await fakeDaemon({ runners });
     const { handleRunners } = await import('../runners');
-    const { stderr, exitCode } = await capture(() => handleRunners(['claude-code', 'off', '--session-id'], new ApiClient(d.port)));
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain('Usage: ordewell runners');
+    await expect(handleRunners(['claude-code', 'off', '--session-id'], new ApiClient(d.port))).rejects.toThrow('Missing value for --session-id');
     expect(d.sent).toEqual([]);
     d.close();
   });
