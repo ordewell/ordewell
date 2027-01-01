@@ -1,13 +1,18 @@
 import type { AwaitingReason, Verdict } from '../models/Task';
 import type { RepairWait } from '../interfaces/IWorktreeIsolation';
+import { isInterrupted } from '../models/cutReasons';
 
 /**
  * What a row's status means to a reader, before any surface picks a word,
  * icon or colour for it. `quiet` is a running task whose runner has printed
  * nothing for a while — the status is still `in_progress`, so only the row,
- * never the store, tells the two apart.
+ * never the store, tells the two apart. `interrupted` is stored as failed,
+ * and only its verdict says a restart cut it (ADR-0081).
  */
-export type TaskStatusKind = 'todo' | 'running' | 'quiet' | 'awaiting' | 'blocked' | 'failed' | 'skipped' | 'done';
+export type TaskStatusKind = 'todo' | 'running' | 'quiet' | 'awaiting' | 'blocked' | 'interrupted' | 'failed' | 'skipped' | 'done';
+
+/** Ended short of passing, failed or cut off: what a surface offers and where it puts the task is the same for both. */
+export const endedShort = (kind: TaskStatusKind): boolean => kind === 'failed' || kind === 'interrupted';
 
 /** A task with a runner live behind it. `in_progress` is the store's own status. */
 export const isTaskRunning = (task: { status: string }): boolean =>
@@ -16,10 +21,10 @@ export const isTaskRunning = (task: { status: string }): boolean =>
 /** Statuses of a task that has not started: what can still be started by hand, or flipped between change and ops (ADR-0020). */
 export const NOT_STARTED: ReadonlySet<string> = new Set(['pending', 'approved', 'blocked']);
 
-export function taskStatusKind(task: { status: string; idleSince?: string | null }): TaskStatusKind {
+export function taskStatusKind(task: { status: string; idleSince?: string | null; verdict?: { reason?: string } | null }): TaskStatusKind {
   switch (task.status) {
     case 'completed': return 'done';
-    case 'failed': return 'failed';
+    case 'failed': return isInterrupted(task) ? 'interrupted' : 'failed';
     case 'skipped': return 'skipped';
     case 'blocked': return 'blocked';
     case 'awaiting_user': return 'awaiting';
@@ -44,6 +49,7 @@ const STATUS_LABELS: Record<TaskStatusKind, string> = {
   quiet: QUIET_LABEL,
   awaiting: 'Needs you',
   blocked: 'Blocked',
+  interrupted: 'Interrupted',
   failed: 'Failed',
   skipped: 'Skipped',
   done: 'Passed',

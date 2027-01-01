@@ -1,9 +1,10 @@
 import type { ChildPlanEntry, RunTask, RunView } from '../services/SessionMessage';
+import { isInterrupted, isInterruptedWait } from '../models/cutReasons';
 import type { TreePlanRow } from '../models/TreeOverview';
 import { afterAllReader } from '../services/AfterAll';
 import { taskRefsOf } from '../services/TaskRefs';
 import { walkPlan } from '../services/PlanTree';
-import { NOT_STARTED, resumeTime, type TaskStatusKind } from './status';
+import { endedShort, NOT_STARTED, resumeTime, type TaskStatusKind } from './status';
 import { taskRowView, type TaskRowSubject, type TaskRowView } from './view';
 import { onPerson } from './needsYou';
 import { planProgressCount } from './progress';
@@ -90,6 +91,8 @@ export interface PlanListRow<T> {
   within: readonly string[];
   /** How many below it failed: in its subplanner's plan, or of its subtasks. */
   failedInside: number;
+  /** How many of its subtasks a restart cut off (ADR-0081). A subplanner's plan is told only as counts, which say failed. */
+  interruptedInside: number;
   /** "2 of 4": how far its subtasks are, or its subplanner's plan; null where it has neither. */
   progress: string | null;
 }
@@ -180,35 +183,40 @@ export function asksBelow(plan: ChildPlanEntry, plans: readonly ChildPlanEntry[]
   return found;
 }
 
+/** What waits on a row: an escalation's kind, with a failure a restart caused apart, since that one did not fail (ADR-0081). */
+type RowWait = EscalationKind | 'interrupted';
+const rowWait = (wait: Pick<Escalation, 'kind' | 'reason'>): RowWait => (isInterruptedWait(wait) ? 'interrupted' : wait.kind);
+
 /** The waits that are a question to the person; any other is work of theirs, or a failure. */
-const QUESTIONS: ReadonlySet<EscalationKind> = new Set<EscalationKind>(['approval', 'checkpoint', 'input']);
-const FAILURES: ReadonlySet<EscalationKind> = new Set<EscalationKind>(['failed', 'out-of-rounds']);
+const QUESTIONS: ReadonlySet<RowWait> = new Set<RowWait>(['approval', 'checkpoint', 'input']);
+const FAILURES: ReadonlySet<RowWait> = new Set<RowWait>(['failed', 'out-of-rounds']);
 /** Answered as a question is, though nothing has asked. */
-const ANSWERED: ReadonlySet<EscalationKind> = new Set<EscalationKind>([...QUESTIONS, 'unapproved']);
+const ANSWERED: ReadonlySet<RowWait> = new Set<RowWait>([...QUESTIONS, 'unapproved']);
 
 /** What a single wait wants, where neither the task's status nor a button on its row says it. */
-const ALONE: Partial<Record<EscalationKind, string>> = { 'by-hand': 'yours to do', 'no-prompt': 'nothing to run' };
+const ALONE: Partial<Record<RowWait, string>> = { 'by-hand': 'yours to do', 'no-prompt': 'nothing to run' };
 
-function waitsText(kinds: readonly EscalationKind[]): string | null {
+function waitsText(kinds: readonly RowWait[]): string | null {
   if (kinds.length < 2) return (kinds[0] && ALONE[kinds[0]]) ?? null;
   const questions = kinds.filter((kind) => QUESTIONS.has(kind)).length;
   const failures = kinds.filter((kind) => FAILURES.has(kind)).length;
-  const other = kinds.length - questions - failures;
-  return [questions > 0 && `${questions} question${questions === 1 ? '' : 's'}`, failures > 0 && `${failures} failed`, other > 0 && `${other} waiting`].filter(Boolean).join(', ');
+  const cut = kinds.filter((kind) => kind === 'interrupted').length;
+  const other = kinds.length - questions - failures - cut;
+  return [questions > 0 && `${questions} question${questions === 1 ? '' : 's'}`, failures > 0 && `${failures} failed`, cut > 0 && `${cut} interrupted`, other > 0 && `${other} waiting`].filter(Boolean).join(', ');
 }
 
 /** What an older daemon, which sends no list, leaves to be read off the task itself. */
-function kindByStatus(task: TaskRowSubject, row: TaskRowView): EscalationKind | undefined {
+function kindByStatus(task: TaskRowSubject, row: TaskRowView): RowWait | undefined {
   if (row.approvals) return 'approval';
   if (row.redoneBy || row.resumes) return undefined;
-  if (row.status === 'failed') return 'failed';
+  if (row.status === 'failed' || row.status === 'interrupted') return row.status;
   if (row.status !== 'awaiting') return undefined;
   const why = task.awaitingReason;
   return why === undefined || why === 'turn-failed' ? 'input' : why === 'question-lost' ? 'checkpoint' : why;
 }
 
 /** Where one task stands by its own word, its subtasks and any plan below it aside. */
-function standingOf(row: TaskRowView, facts: { waits: readonly EscalationKind[]; withPlanner: boolean; planOver: boolean }): PlanStanding {
+function standingOf(row: TaskRowView, facts: { waits: readonly RowWait[]; withPlanner: boolean; planOver: boolean }): PlanStanding {
   if (facts.waits.length > 0) return facts.waits.some((kind) => ANSWERED.has(kind)) ? 'asks' : 'stuck';
   if (row.status === 'done' || row.status === 'skipped') return 'over';
   const works = row.status === 'running' || row.status === 'quiet';
@@ -242,7 +250,7 @@ function compare<T extends { id: string; order: number }>(a: PlanListRow<T>, b: 
       return a.since === b.since ? 0 : !a.since ? 1 : !b.since ? -1 : a.since - b.since;
     case 'running':
       // What went wrong first, though a planner has it: the one thing here worth a look.
-      return Number(b.row.status === 'failed') - Number(a.row.status === 'failed') || Number(a.standing === 'quiet') - Number(b.standing === 'quiet') || Number(b.subplanner) - Number(a.subplanner);
+      return Number(endedShort(b.row.status)) - Number(endedShort(a.row.status)) || Number(a.standing === 'quiet') - Number(b.standing === 'quiet') || Number(b.subplanner) - Number(a.subplanner);
     case 'next': return Number(ready.has(b.task.id)) - Number(ready.has(a.task.id));
     case 'done': return b.since - a.since || b.task.order - a.task.order;
   }
@@ -279,8 +287,8 @@ export function planList<T extends PlanListTask<T>>({ tasks, run, plans: tree, c
   const hanging = new Map(top === undefined ? [] : plansUnder(top, plans).map((entry) => [entry.taskId, entry]));
 
   const told = child ? undefined : run.escalations;
-  const known = new Map(every.map((task) => [task.id, [] as EscalationKind[]]));
-  const below = new Map<string, { kinds: EscalationKind[]; asks: AsksBelow }>();
+  const known = new Map(every.map((task) => [task.id, [] as RowWait[]]));
+  const below = new Map<string, { kinds: RowWait[]; asks: AsksBelow }>();
   const loose: Escalation[] = [];
   const byId = new Map(plans.map((entry) => [entry.sessionId, entry]));
   /** The task of this plan a plan of the tree hangs from, however far down. */
@@ -296,10 +304,10 @@ export function planList<T extends PlanListTask<T>>({ tasks, run, plans: tree, c
     const holder = wait.plan ? holderOf(wait.plan.sessionId) : wait.task?.id;
     const own = holder === undefined ? undefined : known.get(holder);
     if (!own || !wait.task) { loose.push(wait); continue; }
-    if (!wait.plan) { own.push(wait.kind); continue; }
+    if (!wait.plan) { own.push(rowWait(wait)); continue; }
     const held = below.get(holder!);
-    if (held) { held.kinds.push(wait.kind); held.asks.count += 1; }
-    else below.set(holder!, { kinds: [wait.kind], asks: { count: 1, plan: byId.get(wait.plan.sessionId)!, taskId: wait.task.id } });
+    if (held) { held.kinds.push(rowWait(wait)); held.asks.count += 1; }
+    else below.set(holder!, { kinds: [rowWait(wait)], asks: { count: 1, plan: byId.get(wait.plan.sessionId)!, taskId: wait.task.id } });
   }
   if (child?.state !== 'ended') for (const id of child?.leftToPerson ?? []) known.get(id)?.push('checkpoint');
 
@@ -307,10 +315,10 @@ export function planList<T extends PlanListTask<T>>({ tasks, run, plans: tree, c
   const planOver = child?.state === 'ended';
   const withPlanner = (task: T, row: TaskRowView): boolean => {
     // Below the root what failed or stopped is the subplanner's to deal with until it leaves it.
-    if (child) return row.status === 'failed' || row.status === 'awaiting' || row.approvals !== null;
+    if (child) return endedShort(row.status) || row.status === 'awaiting' || row.approvals !== null;
     return planners.has(task.id) || (told !== undefined && planned(task));
   };
-  interface Read { task: T; row: TaskRowView; standing: PlanStanding; kinds: readonly EscalationKind[] }
+  interface Read { task: T; row: TaskRowView; standing: PlanStanding; kinds: readonly RowWait[] }
   const read = (task: T, parent?: T): Read => {
     const row = taskRowView(task, { ...context, tasks: plan, ...(parent ? { parent } : {}) });
     const guessed = child || told ? undefined : kindByStatus(task, row);
@@ -334,7 +342,7 @@ export function planList<T extends PlanListTask<T>>({ tasks, run, plans: tree, c
     const subplanner = tree !== undefined && task.type === 'delegated';
     const untold = subplanner && told === undefined && mine !== 'over' ? hanging.get(task.id) : undefined;
     const guessed = untold && asksBelow(untold, plans);
-    const left = guessed ? { asks: guessed, kinds: Array<EscalationKind>(guessed.count).fill('checkpoint') } : below.get(task.id);
+    const left = guessed ? { asks: guessed, kinds: Array<RowWait>(guessed.count).fill('checkpoint') } : below.get(task.id);
     const standing = left ? 'asks' : urgent;
     const group = groupOf(standing);
     const works = (of: PlanStanding): boolean => groupOf(of) === 'running';
@@ -348,6 +356,7 @@ export function planList<T extends PlanListTask<T>>({ tasks, run, plans: tree, c
       runs: [mine, ...subs.map(({ standing: of }) => of)].filter(works).length,
       waits: kinds.length, waitsText: waitsText(kinds),
       failedInside: row.delegated ? row.delegated.failed ?? 0 : subs.filter(({ row: of }) => of.status === 'failed').length,
+      interruptedInside: subs.filter(({ row: of }) => of.status === 'interrupted').length,
       forSubtask: standing !== mine && !left, within: here.map(({ task: sub }) => sub.id),
       progress: row.delegated ? row.delegated.progress : subs.length > 0 ? `${subs.filter(({ row: of }) => of.status === 'done' || of.status === 'skipped').length} of ${subs.length}` : null,
       ...(left ? { asks: left.asks } : {}),
@@ -391,10 +400,12 @@ export function doneNote(list: Pick<PlanList<unknown>, 'groups'>): string | null
   const unmerged = count((entry) => entry.unmerged);
   const failed = count(({ row }) => row.status === 'failed');
   const inside = rows.reduce((sum, { failedInside }) => sum + failedInside, 0);
-  const notRun = count(({ row }) => row.status !== 'failed' && row.status !== 'done' && row.status !== 'skipped');
+  const cut = count(({ row }) => row.status === 'interrupted');
+  const cutInside = rows.reduce((sum, { interruptedInside }) => sum + interruptedInside, 0);
+  const notRun = count(({ row }) => !endedShort(row.status) && row.status !== 'done' && row.status !== 'skipped');
   return [
     unmerged > 0 && `${unmerged} wait${unmerged === 1 ? 's' : ''} for merge`, failed > 0 && `${failed} failed`,
-    inside > 0 && `${inside} failed inside`, notRun > 0 && `${notRun} not run`,
+    inside > 0 && `${inside} failed inside`, cut > 0 && `${cut} interrupted`, cutInside > 0 && `${cutInside} interrupted inside`, notRun > 0 && `${notRun} not run`,
   ].filter(Boolean).join(', ') || null;
 }
 
@@ -422,12 +433,13 @@ export function planListFilters(counts: PlanList<unknown>['counts'], on?: PlanLi
 }
 
 /** How a plan below stands in its place under another: what its own row says, where the tree has been read for it, else what the tree told. */
-export function planStanding(plan: ChildPlanEntry, row: Pick<TreePlanRow, 'status' | 'state' | 'tasks' | 'waitsFor'> | undefined, asks: boolean): { standing: PlanStanding; kind: TaskStatusKind; } {
+export function planStanding(plan: ChildPlanEntry, row: Pick<TreePlanRow, 'status' | 'state' | 'tasks' | 'waitsFor'> | undefined, asks: boolean, holder?: { status: string; verdict?: { reason?: string } | null }): { standing: PlanStanding; kind: TaskStatusKind; } {
   if (asks) return { standing: 'asks', kind: 'awaiting' };
   const state = row?.state ?? plan.state;
   if (state === 'ended') {
     // Its planner deals with a failure below it, so this asks for no one.
-    if (row?.status === 'failed') return { standing: 'over', kind: 'failed' };
+    // The tree's row says only `failed`: the task it carries out, where a surface holds it, says a restart cut it.
+    if (row?.status === 'failed') return { standing: 'over', kind: holder && isInterrupted(holder) ? 'interrupted' : 'failed' };
     return { standing: 'over', kind: row?.status === 'skipped' ? 'skipped' : 'done' };
   }
   const works = state === 'working' || (row?.tasks?.running ?? 0) > 0;

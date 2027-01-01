@@ -3,7 +3,7 @@ import { STATUSES, type StatusId, type StatusLook } from '../../design/status';
 
 /** The bar's order: settled work first, so it fills from the left as the run goes on. */
 const BAR_ORDER: readonly StatusId[] = [
-  'passed', 'waiting-for-merge', 'skipped', 'running', 'stalled', 'needs-you', 'failed', 'blocked', 'not-started',
+  'passed', 'waiting-for-merge', 'skipped', 'running', 'stalled', 'needs-you', 'interrupted', 'failed', 'blocked', 'not-started',
 ];
 
 /** A goal as a title: a goal's later lines are its detail, and joined into the title they read as one run-on heading. */

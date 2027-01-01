@@ -57,6 +57,7 @@ const STATE_CLASS: Record<TaskLogHeaderView['state']['kind'], string> = {
   skipped: 'idle',
   blocked: 'waiting',
   awaiting: 'waiting',
+  interrupted: 'waiting',
   checkpoint: 'checkpoint',
   approval: 'approval',
   running: 'working',

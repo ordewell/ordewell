@@ -154,7 +154,7 @@ function TaskSummaryRow({ task, row, expanded, ariaExpanded, onToggle, onOpenCha
   const line = [said ?? statusLineOf(row, look, idleSince), row.delegated?.failed ? `${row.delegated.failed} failed inside` : null].filter(Boolean).join(' · ');
   // Why it failed stands right under the row, and says that it did.
   const words = rowWords(line);
-  const shown = row.failure && words === taskStatusLabel('failed') ? '' : words;
+  const shown = row.failure && (words === taskStatusLabel('failed') || words === taskStatusLabel('interrupted')) ? '' : words;
   const name = `#${row.orderLabel} ${task.title}, ${row.kind === 'delegated' ? 'subplanner, ' : ''}${progress ? `${progress} done, ` : ''}${line.charAt(0).toLowerCase()}${line.slice(1)}`;
   const expandedForAria = ariaExpanded ?? expanded;
   const openChat = onOpenChat && row.chatAvailable ? onOpenChat : undefined;
@@ -301,14 +301,16 @@ export function IsolationBadges({ row }: { row: Pick<TaskRowView, 'mergeGate' | 
 }
 
 const CHECK_STATE: Record<TaskStatusKind, 'done' | 'running' | 'stalled' | 'failed' | 'skipped' | 'todo'> = {
-  done: 'done', running: 'running', quiet: 'stalled', todo: 'todo', awaiting: 'todo', blocked: 'todo', failed: 'failed', skipped: 'skipped',
+  done: 'done', running: 'running', quiet: 'stalled', todo: 'todo', awaiting: 'todo', blocked: 'todo', interrupted: 'todo', failed: 'failed', skipped: 'skipped',
 };
 
 /** Minimal to-do / done indicator: empty ring → sweeping ring → filled check.
  *  It only reports the task's status. Completion is changed deliberately, from
  *  Mark complete / Mark not done at the bottom of the expanded details. */
-export function TaskCheck({ row, asks = row.status === 'awaiting' || !!row.approvals }: { row: Pick<TaskRowView, 'status'> & Partial<Pick<TaskRowView, 'approvals'>>; asks?: boolean }) {
-  if (asks) return <span className="task-check asks" role="img" aria-label={taskStatusLabel('awaiting')} title={taskStatusLabel('awaiting')}><span aria-hidden="true"><StatusIndicator status="needs-you" size={14} /></span></span>;
+export function TaskCheck({ row, asks = row.status === 'awaiting' || row.status === 'interrupted' || !!row.approvals }: { row: Pick<TaskRowView, 'status'> & Partial<Pick<TaskRowView, 'approvals'>>; asks?: boolean }) {
+  // A cut task waits for the person too, and says which of the two it is.
+  const waits = taskStatusLabel(row.status === 'interrupted' ? 'interrupted' : 'awaiting');
+  if (asks) return <span className="task-check asks" role="img" aria-label={waits} title={waits}><span aria-hidden="true"><StatusIndicator status="needs-you" size={14} /></span></span>;
   const state = CHECK_STATE[row.status];
   const why = state === 'stalled' ? ': no output recently' : state === 'skipped' ? ': nothing of it landed' : '';
   const title = `${taskStatusLabel(row.status)}${why}`;

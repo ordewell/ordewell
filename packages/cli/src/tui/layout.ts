@@ -1320,6 +1320,8 @@ const STATUS_PAINT: Record<TaskStatusKind, (text: string) => string> = {
   running: style.cyan,
   quiet: style.brand,
   failed: style.red,
+  // Cut off by a restart, marked as a wait is (ADR-0081).
+  interrupted: style.yellow,
   blocked: style.red,
   // Grey, not green: nothing of a skipped task landed.
   skipped: style.grey,
@@ -1331,6 +1333,7 @@ const STATUS_PAINT: Record<TaskStatusKind, (text: string) => string> = {
 const STATUS_ICON: Record<Exclude<TaskStatusKind, 'running'>, string> = {
   done: '✓',
   failed: '✗',
+  interrupted: '?',
   blocked: '!',
   skipped: '»',
   awaiting: '?',
@@ -1914,7 +1917,7 @@ function taskLines(state: PlanInputs, planRow: TaskPlanRow, index: number, cols:
     }
     if (skills) lines.push(style.grey(truncate(`${bodyPad}skills: ${skills}`, cols)));
     if (effort || mode) lines.push(style.grey(truncate(`${bodyPad}${[effort, mode].filter(Boolean).join(' · ')}`, cols)));
-    lines.push(style.grey(`${bodyPad}${row.interrupted ? 'Interrupted' : taskStatusLabel(taskStatusKind(task))}`));
+    lines.push(style.grey(`${bodyPad}${taskStatusLabel(taskStatusKind(task))}`));
     if (task.isolation && task.isolation.state !== 'none' && task.isolation.branch) {
       lines.push(...taskText('Branch', task.isolation.branch, cols, bodyPad));
       if (row.repos.length > 0) lines.push(...taskText('Repos', row.repos.join(', '), cols, bodyPad));

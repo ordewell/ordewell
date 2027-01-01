@@ -1,4 +1,5 @@
 import React from 'react';
+import { endedShort } from '@ordewell/core/plan-utils';
 import type { Task, TaskRowView } from '@ordewell/core';
 import { statusLineOf, statusOf } from '../../design/status';
 import { useRowQuestion } from './RowAnswer';
@@ -24,7 +25,7 @@ export function RowAskButtons({ task, row, className = 'task-row-action', questi
   return <>
     {question !== undefined && <button type="button" className={`${className} task-row-answer`} aria-label={`Answer ${task.title}`} aria-expanded={answering} onClick={act(() => onAnswering(!answering))}>Answer</button>}
     {question === undefined && onOpenLog && row.chatAvailable && <button type="button" className={`${className} task-row-answer`} aria-label={`Answer ${task.title}`} title="Open its chat to answer" onClick={act(() => onOpenLog(task.id))}>Answer</button>}
-    {onRetry && row.status === 'failed' && row.actions.includes('retry') && <button type="button" className={`${className} task-row-retry`} aria-label={`Retry ${task.title}`} onClick={act(() => onRetry(task.id))}>Retry</button>}
+    {onRetry && endedShort(row.status) && row.actions.includes('retry') && <button type="button" className={`${className} task-row-retry`} aria-label={`Retry ${task.title}`} onClick={act(() => onRetry(task.id))}>Retry</button>}
   </>;
 }
 

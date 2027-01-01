@@ -1,4 +1,5 @@
 import type { SessionNeedsYou } from '../daemonContract';
+import { isInterruptedWait } from '../models/cutReasons';
 import type { Escalation, EscalationKind } from '../services/escalations';
 
 const FAILURES: ReadonlySet<EscalationKind> = new Set<EscalationKind>(['failed', 'out-of-rounds', 'blocked-run']);
@@ -37,8 +38,8 @@ function shared(line: string, reason: string): number {
  * behind every "needs you", read off the list the Needs you guide explains
  * (ADR-0053). Null when nothing waits, or an older daemon sends no list.
  */
-export function needsYou(waits: readonly Pick<Escalation, 'kind' | 'withPlanner'>[] | undefined): SessionNeedsYou | null {
+export function needsYou(waits: readonly (Pick<Escalation, 'kind' | 'withPlanner'> & Partial<Pick<Escalation, 'reason'>>)[] | undefined): SessionNeedsYou | null {
   const theirs = onPerson(waits);
   if (theirs.length === 0) return null;
-  return { count: theirs.length, ...(theirs.some(({ kind }) => FAILURES.has(kind)) ? { failed: true as const } : {}) };
+  return { count: theirs.length, ...(theirs.some((wait) => FAILURES.has(wait.kind) && !isInterruptedWait(wait)) ? { failed: true as const } : {}) };
 }

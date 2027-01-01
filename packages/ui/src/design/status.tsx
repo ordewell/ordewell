@@ -10,7 +10,7 @@ import { strokeFor, NeedsYouGlyph, type IconSize } from './glyphs';
  */
 export type StatusId =
   | 'not-started' | 'planning' | 'running' | 'stalled' | 'needs-you' | 'passed'
-  | 'failed' | 'blocked' | 'skipped' | 'waiting-for-merge';
+  | 'interrupted' | 'failed' | 'blocked' | 'skipped' | 'waiting-for-merge';
 
 /** The colour family a status is drawn in: `--ow-status-<tone>`. */
 export type StatusTone = 'idle' | 'running' | 'attention' | 'passed' | 'failed' | 'blocked' | 'merge';
@@ -28,6 +28,8 @@ export const STATUSES: Readonly<Record<StatusId, StatusLook>> = {
   stalled: { id: 'stalled', label: taskStatusLabel('quiet'), tone: 'running' },
   'needs-you': { id: 'needs-you', label: taskStatusLabel('awaiting'), tone: 'attention' },
   passed: { id: 'passed', label: taskStatusLabel('done'), tone: 'passed' },
+  // A restart cut it off: nothing went wrong in it, and it waits to be taken up again (ADR-0081).
+  interrupted: { id: 'interrupted', label: taskStatusLabel('interrupted'), tone: 'attention' },
   failed: { id: 'failed', label: taskStatusLabel('failed'), tone: 'failed' },
   blocked: { id: 'blocked', label: taskStatusLabel('blocked'), tone: 'blocked' },
   skipped: { id: 'skipped', label: taskStatusLabel('skipped'), tone: 'idle' },
@@ -45,6 +47,7 @@ export function statusOf(kind: TaskStatusKind, options: { unmerged?: boolean } =
     case 'quiet': return STATUSES.stalled;
     case 'awaiting': return STATUSES['needs-you'];
     case 'blocked': return STATUSES.blocked;
+    case 'interrupted': return STATUSES.interrupted;
     case 'failed': return STATUSES.failed;
     case 'skipped': return STATUSES.skipped;
     case 'done': return options.unmerged ? STATUSES['waiting-for-merge'] : STATUSES.passed;
@@ -54,7 +57,8 @@ export function statusOf(kind: TaskStatusKind, options: { unmerged?: boolean } =
 /** A mark drawn over a filled disc: the page's own background, so it reads on any state colour. */
 const KNOCKOUT = { stroke: 'var(--ow-bg)' };
 
-const SHAPES: Record<Exclude<StatusId, 'needs-you'>, ReactNode> = {
+/** Interrupted waits for the person as Needs you does, and wears its shape. */
+const SHAPES: Record<Exclude<StatusId, 'needs-you' | 'interrupted'>, ReactNode> = {
   'not-started': <circle cx="12" cy="12" r="8" />,
   planning: <circle cx="12" cy="12" r="8" />,
   running: (
@@ -117,7 +121,7 @@ export function StatusIndicator({ status, size = 16, label, showLabel = false, c
   const words = label ?? look.label;
   const classes = ['ow-status', `ow-status-${look.tone}`, status === 'running' ? 'ow-status-turning' : '', status === 'planning' ? 'ow-status-pulsing' : '', className].filter(Boolean).join(' ');
   const strokeWidth = (strokeFor(size) * 24) / size;
-  const shape = status === 'needs-you'
+  const shape = status === 'needs-you' || status === 'interrupted'
     ? <NeedsYouGlyph size={size} dot="currentColor" aria-hidden />
     : (
       <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">

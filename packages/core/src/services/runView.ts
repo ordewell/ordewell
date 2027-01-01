@@ -2,6 +2,7 @@ import { IDLE_ACTIVITY, serializeTask, type RunInput, type RunMergeView, type Ru
 import type { IsolationHandoff } from '../interfaces/IWorktreeIsolation';
 import { rejoinPlanTree, type LegacyPlanState } from '../models/Task';
 import { walkPlan } from './PlanTree';
+import { isInterrupted } from '../models/cutReasons';
 
 export const EMPTY_RUN: RunView = { tasks: [], runMerge: null, handoff: null, mergeResult: null, activity: IDLE_ACTIVITY, escalations: [] };
 
@@ -16,18 +17,35 @@ function split({ verdict, idleSince, completionReceived, attaching, runningLong,
   return { plan, status: { verdict, idleSince, completionReceived, attaching, runningLong, isolation, checkpoint, queued, continuable, awaitingApproval, mergeGate, forcedPastGate, waitsForApproval, holdReason, roomWait, loopStranded, handoff, attempted, delegation } };
 }
 
+/** A task as a plan lists it, with the verdict of one a restart cut. */
+type SavedTask = Omit<SerializedTask, 'subtasks'> & Pick<RunTask, 'verdict'> & { subtasks: SavedTask[] };
+
+/**
+ * A saved plan may have no status update after it, and only a task's verdict
+ * tells one a restart cut from one that failed (ADR-0081).
+ */
+function asSaved(task: SurfaceTask): SavedTask {
+  const { verdict } = task;
+  return {
+    ...serializeTask(task),
+    ...(verdict && isInterrupted(task) ? { verdict: { outcome: verdict.outcome, reason: verdict.reason, checks: verdict.checks ?? [] } } : {}),
+    subtasks: (task.subtasks ?? []).map(asSaved),
+  };
+}
+
 /**
  * The plan's tasks over what the view already holds: plan fields from the
  * plan, absent meaning none; status-only fields as the stream last said.
  */
-function refresh(previous: readonly RunTask[], tasks: readonly SerializedTask[]): RunTask[] {
+function refresh(previous: readonly RunTask[], tasks: readonly SavedTask[]): RunTask[] {
   const held = new Map([...walkPlan(previous)].map(({ task }) => [task.id, task]));
-  const fold = ({ subtasks, ...task }: SerializedTask): RunTask => {
+  const fold = ({ subtasks, ...task }: SavedTask): RunTask => {
     const was = held.get(task.id);
     const { checkpoint, ...status } = was ? split(was).status : {};
     // The question is answered once the plan says the task no longer waits at it.
     const waits = task.status === 'awaiting_user' && task.awaitingReason === 'checkpoint';
-    return { ...task, ...status, ...(waits && checkpoint ? { checkpoint } : {}), subtasks: subtasks.map(fold) };
+    const cut = !status.verdict && task.verdict ? { verdict: task.verdict } : {};
+    return { ...task, ...status, ...cut, ...(waits && checkpoint ? { checkpoint } : {}), subtasks: subtasks.map(fold) };
   };
   return tasks.map(fold);
 }
@@ -123,8 +141,8 @@ function planTasks(plan: SurfacePlan | SurfacePlanState): SurfaceTask[] {
 }
 
 /** Tasks as the plan lists them. A plan from a daemon that kept no numbers lists them by those it shows, wherever they stand in what it sent. */
-function inPlace(tasks: readonly SerializedTask[], plan: Pick<LegacyPlanState, 'taskNumbers'>): readonly SerializedTask[] {
-  const sorted = (level: readonly SerializedTask[]): SerializedTask[] => [...level].sort((a, b) => a.order - b.order).map((t) => ({ ...t, subtasks: sorted(t.subtasks ?? []) }));
+function inPlace<T extends { order: number; subtasks?: T[] }>(tasks: readonly T[], plan: Pick<LegacyPlanState, 'taskNumbers'>): readonly T[] {
+  const sorted = (level: readonly T[]): T[] => [...level].sort((a, b) => a.order - b.order).map((t) => ({ ...t, subtasks: sorted(t.subtasks ?? []) }));
   return plan.taskNumbers ? tasks : sorted(tasks);
 }
 
@@ -146,7 +164,7 @@ export function reduceRun(view: RunView, input: RunInput): RunView {
       return {
         ...view,
         ...named(input.plan.revision),
-        tasks: refresh(view.tasks, inPlace(planTasks(input.plan).map(serializeTask), input.plan)),
+        tasks: refresh(view.tasks, inPlace(planTasks(input.plan).map(asSaved), input.plan)),
         ...numbered(input.plan),
         // A saved plan's phase-tagged form has no run settings to say.
         runSettings: 'tasks' in input.plan ? input.plan.runSettings : view.runSettings,

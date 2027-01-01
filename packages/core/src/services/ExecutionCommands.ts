@@ -1,4 +1,5 @@
 import { flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, waitsOnFailedTurn, worksOutsideCheckout, type RetryNote, type Task, type TaskReportTo, type TaskStatus } from '../models/Task';
+import { isInterrupted } from '../models/cutReasons';
 import type { LimitAnswer } from './TreeLedger';
 import { limitIsTheirs } from './limitQuestion';
 import { goneTaskText, type TaskNumbers } from './TaskNumbers';
@@ -2653,6 +2654,7 @@ function landingWords(stop: LandingStop): string {
 }
 
 function statusWords(task: Readonly<Task>): string {
+  if (isInterrupted(task)) return 'was interrupted';
   if (task.status === 'awaiting_user' && task.awaitingReason === 'input') return 'is waiting for input';
   if (task.status === 'awaiting_user' && task.awaitingReason === 'checkpoint') return 'is waiting at a checkpoint for the user';
   if (task.status === 'awaiting_user' && task.awaitingReason === 'conflict') return 'is waiting on a merge conflict';

@@ -4710,6 +4710,11 @@ body.vscode-high-contrast-light .task-card.expanded {
   cursor: pointer;
 }
 
+/* Cut off by a restart: the reason reads as a wait, not as a failure. */
+.task-failure-peek.interrupted {
+  color: var(--ow-status-attention);
+}
+
 .task-handoff {
   min-width: 0;
   padding: 10px 12px;

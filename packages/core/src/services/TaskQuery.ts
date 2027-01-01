@@ -1,4 +1,5 @@
 import type { DiscoveredModel, RunnerId, Task, Verdict } from '../models/Task';
+import { statusName } from '../models/cutReasons';
 import { extractObjectsWithKey, stripTrailingCommas, escapeControlCharsInStrings, PlanParseError, TASK_QUERY_ENVELOPE_KEY } from './JsonExtractor';
 import { readOnlyMode, type RunnerModeInfo } from './ModeResolver';
 import type { LiveTail, LiveTailOptions } from '../interfaces/TaskOutputSource';
@@ -345,7 +346,8 @@ export interface TaskRead {
   ref: string;
   id: string;
   title: string;
-  status: Task['status'];
+  /** As {@link statusName} says it. */
+  status: Task['status'] | 'interrupted';
   type: Task['type'];
   /** Where a finished task's landed work is; absent for one that landed none. */
   landed?: string;
@@ -377,7 +379,7 @@ export function readTask(plan: readonly Task[], task: Task, fields: readonly Tas
     ref: taskRefOf(plan, task.id) ?? `#${task.order}`,
     id: task.id,
     title: task.title,
-    status: task.status,
+    status: statusName(task),
     type: task.type,
     fields,
     ...(fate ? { landed: LANDED_WORDS[fate] } : {}),

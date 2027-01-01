@@ -117,7 +117,7 @@ export default function ChildPlanTasks({ view, list, tree, answers, post, onOpen
           </>}
         </TaskSummary>
         {resumes && <p className="child-task-note">{RESUMES_ITSELF}</p>}
-        {row.failure && <p className="task-failure-peek">{row.failure}</p>}
+        {row.failure && <p className={`task-failure-peek${row.status === 'interrupted' ? ' interrupted' : ''}`}>{row.failure}</p>}
         {task.type === 'delegated' && descendants.length === 0 && unstarted === task.id && <p className="child-task-note">No child plan has started.</p>}
         {/* Its subplanner's mandate approves it, not the user, so this is where the user can read it (ADR-0056 M9). */}
         {task.type === 'script' && <TaskFold label="Script" className="task-fold-script" preview={scriptTaskLine(task)}><pre className="task-script-body" aria-label="Script body">{scriptTaskText(task)}</pre></TaskFold>}

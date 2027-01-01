@@ -210,8 +210,8 @@ describe('the log header commands', () => {
 describe('the log header of a task a restart cut off (ADR-0081)', () => {
   const verdict = (reason: string) => ({ reason });
 
-  it('reads Interrupted, marked as waiting, as in the plan list', () => {
-    expect(header({ status: 'failed', verdict: verdict(INTERRUPTED_REASON) }).state).toEqual({ kind: 'awaiting', label: 'Interrupted' });
+  it('reads Interrupted, a state of its own', () => {
+    expect(header({ status: 'failed', verdict: verdict(INTERRUPTED_REASON) }).state).toEqual({ kind: 'interrupted', label: 'Interrupted' });
   });
 
   it('still reads Failed for a task that failed', () => {

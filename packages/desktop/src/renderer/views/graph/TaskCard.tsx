@@ -49,6 +49,8 @@ function who(lane: LaneView, nameOf: (runner: string) => string): string {
 /** The one thing worth saying of a task past its title: what is wrong or asked first, then how far it is. */
 function noteOf(node: GraphNode): { text: string; tone?: 'attention' | 'failed'; title?: string } | null {
   const { row, flags, loop, lane } = node;
+  // Nothing went wrong in one a restart cut: its word, and why on hover.
+  if (node.status.id === 'interrupted') return { text: node.status.label, tone: 'attention', title: node.verdictReason ?? undefined };
   if (row.failure) return { text: row.failure, tone: 'failed', title: node.verdictReason ?? row.failure };
   if (node.status.id === 'failed') return { text: 'Failed', tone: 'failed', title: node.verdictReason ?? undefined };
   if (node.signIn) return { text: 'Signed out', tone: 'attention', title: node.signIn.hint };

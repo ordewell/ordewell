@@ -9,6 +9,8 @@ export function iconFor(status: string): string {
     case 'failed': return '\x1b[31m✗\x1b[0m';
     case 'blocked': return '\x1b[33m⊘\x1b[0m';
     case 'skipped': return '\x1b[90m»\x1b[0m';
+    // Cut off by a restart: it waits to be taken up again, marked as a wait is.
+    case 'interrupted':
     case 'awaiting': return '\x1b[33m?\x1b[0m';
     case 'todo': return '\x1b[90m○\x1b[0m';
   }

@@ -1,4 +1,5 @@
 import type { Escalation, EscalationOption, EscalationOptionId, EscalationRun } from './escalations';
+import { isInterruptedWait } from '../models/cutReasons';
 import { integrationBranchFor } from './isolationRecord';
 import { branchWords } from './mergeResultNotice';
 import { reposWithWork } from './mergeWording';
@@ -33,6 +34,8 @@ export interface GuideFacts {
   ref?: string;
   /** A manual task, the user's own to do. */
   byHand?: boolean;
+  /** A script or ops task, which another run of may repeat an effect outside its worktree. */
+  repeatsEffect?: boolean;
   /** The refs of the tasks that depend on it. */
   dependents: readonly string[];
   /** Those of `dependents` that also wait on another task not finished yet, so finishing or skipping this one does not start them. */
@@ -203,6 +206,7 @@ function recommend(escalation: Omit<Escalation, 'guide'>, facts: GuideFacts): Re
       return pick('move-change', 'It keeps the change, as a task of its own.') ?? none('Only you know whether that change should stay.');
     case 'failed':
       if (facts.byHand) return none('Mark it complete only once you have done it yourself.');
+      if (isInterruptedWait(escalation)) return facts.repeatsEffect ? none('Only you can tell whether it is safe.') : startAgain();
       // A retry alone is no advice: what failed usually fails again unchanged.
       return pick('switch-mode', 'Its runner cannot start in the mode asked.')
         ?? pick('run', 'Its fix has landed, so its next round can run.')

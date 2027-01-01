@@ -1,12 +1,12 @@
 import { flag, hasFlag, readLastSession, workspaceOf } from '../utils';
 import { limitAnswers } from '../utils/limitAnswers';
-import { iconFor, screenRows, sessionGoalPreview } from '../utils/output';
+import { iconFor, screenRows, sessionGoalPreview, taskIcon } from '../utils/output';
 import type { ApiClient } from '../apiClient';
 import { inset, sanitize, visibleQuestion } from '../tui/ansi';
 import { wholeTitle } from './belowRoot';
 import { askedText } from '../tui/askedText';
 import { safeJson } from './fullPlan';
-import { CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, resumeTime, runnerLabel, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type RunLimit, type SerializedTaskStatus, type SupervisorLevel, type Task } from '@ordewell/core';
+import { isInterrupted, statusName, CLOSING_TURN_BOUND_MS, WAKE_DEBOUNCE_MS, handoffBranchName, holdLabel, isRepoGroup, loopBodyLabel, loopBodyRound, loopCheckLabel, loopCheckState, repairWaitLabel, repoResultLines, resumeTime, runnerLabel, skippedLabel, SUPERVISOR_LEVEL_LABEL, taskStartedNotice, truncateCheckpointSummary, WAITS_FOR_APPROVAL_LABEL, walkPlan, type Escalation, type EscalationKind, type ExecutionSummary, type RunLimit, type SerializedTaskStatus, type SupervisorLevel, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
 import { connect, headlessSignedOut, refuseBareWord, scriptBodyLines } from './shared';
 import { taskHandoffLines } from './taskHandoff';
@@ -401,16 +401,17 @@ async function followRun(
     for (const t of entries) {
       const loop = loopNote(t, entries, refOf);
       // Between rounds a check is stored failed, and no failure while its fix runs.
-      const icon = iconFor(loop?.repeating ? 'pending' : t.status);
+      const icon = loop?.repeating ? iconFor('pending') : taskIcon(t);
+      // One a restart cut has no failed verdict to shout: why it was cut is the line.
       const verdict = t.verdict
-        ? `: ${t.verdict.outcome.toUpperCase()}: ${sanitize(t.verdict.reason).slice(0, 60)}`
+        ? `: ${isInterrupted(t) ? '' : `${t.verdict.outcome.toUpperCase()}: `}${sanitize(t.verdict.reason).slice(0, 60)}`
         : '';
       // Nothing starts it on its own (ADR-0035), so a line that only said "pending" would read as next in line.
       const known = refs.get(t.id);
       const waits = t.waitsForApproval ? `: ${inLine(WAITS_FOR_APPROVAL_LABEL)}: \`ordewell force-start ${known ? bare(known) : '<id>'}\` approves it, \`ordewell run\` approves all` : '';
       const kind = t.type === 'script' ? ' [SCR]' : t.research ? ' [RES]' : '';
       const title = sessionGoalPreview(titles.get(t.id) ?? '', 40);
-      lines.push(`  ${icon} ${refOf(t.id)}${title ? ` ${title}${kind} ·` : kind} ${t.status}${verdict}${waits}${loop ? ` · ↻ ${inLine(loop.text)}` : ''}`);
+      lines.push(`  ${icon} ${refOf(t.id)}${title ? ` ${title}${kind} ·` : kind} ${statusName(t)}${verdict}${waits}${loop ? ` · ↻ ${inLine(loop.text)}` : ''}`);
       if (t.holdReason) lines.push(`      ${sanitize(holdLabel(t.holdReason))}`);
       if (t.isolation?.state === 'conflict' && t.isolation.repairWaits) lines.push(`      ${repairWaitLabel(t.isolation.repairWaits)}`);
       if (t.status === 'skipped') lines.push(`      ${sanitize(skippedLabel(t.skipReason ?? null))}`);
@@ -594,8 +595,10 @@ async function followRun(
     if (event.type === 'execution_complete') {
       const summary = event.summary;
       const skipped = summary.skipped ? `, ${summary.skipped} skipped` : '';
+      // The summary's `failed` counts the cut tasks, and the exit code goes by it.
+      const cut = [...taskStates.values()].filter(isInterrupted).length;
       say(
-        `\nDone. ${summary.completed || 0} completed, ${summary.failed || 0} failed, ${summary.blocked ?? (summary.total - (summary.completed || 0) - (summary.failed || 0))} blocked${skipped}.`,
+        `\nDone. ${summary.completed || 0} completed, ${Math.max(0, (summary.failed || 0) - cut)} failed, ${cut > 0 ? `${cut} interrupted, ` : ''}${summary.blocked ?? (summary.total - (summary.completed || 0) - (summary.failed || 0))} blocked${skipped}.`,
       );
       // The stream goes on to `run_concluded`, which at Act follows the turn this waits for.
       if (level === 'act') note('· The run ended: waiting for the supervisor\'s closing turn, which may continue it.\n');

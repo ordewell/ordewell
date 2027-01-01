@@ -1,4 +1,4 @@
-import { redactAgentText, type Escalation, type EscalationKind, type PushKind, type PushNotice } from '@ordewell/core';
+import { isInterruptedWait, redactAgentText, type Escalation, type EscalationKind, type PushKind, type PushNotice } from '@ordewell/core';
 
 /** One thing to tell a phone of. */
 export type News = { session: string; goal: string } & (
@@ -15,6 +15,11 @@ const TOLD: { readonly [K in EscalationKind]?: PushKind } = {
 };
 
 export const isTold = (kind: EscalationKind): boolean => TOLD[kind] !== undefined;
+
+type Wait = Extract<News, { kind: 'wait' }>['wait'];
+
+/** A task a restart cut waits for the person and did not fail (ADR-0081). */
+const toldAs = (wait: Wait): PushKind => (isInterruptedWait(wait) ? 'needs-you' : TOLD[wait.kind] ?? 'needs-you');
 
 /** Said in place of the guide's line, which for these repeats a runner's own words or names a folder: a locked screen may show it. */
 const OWN_WORDS: { readonly [K in EscalationKind]?: string } = {
@@ -38,7 +43,7 @@ const FIRST: readonly PushKind[] = ['needs-you', 'failed', 'blocked', 'finished'
  * question.
  */
 export function noticeOf(news: readonly News[]): Pick<PushNotice, 'kind' | 'title' | 'body' | 'session'> {
-  const kinds = new Set(news.map((one) => (one.kind === 'ended' ? 'finished' : TOLD[one.wait.kind] ?? 'needs-you')));
+  const kinds = new Set(news.map((one) => (one.kind === 'ended' ? 'finished' : toldAs(one.wait))));
   const kind = FIRST.find((first) => kinds.has(first)) ?? 'needs-you';
   const [{ goal, session }] = news;
   const body = news.length > 1 ? cut(`${counted(news)}: ${news.map(nameOf).join(', ')}`, BODY_BYTES) : lineOf(news[0], BODY_BYTES);
@@ -48,7 +53,7 @@ export function noticeOf(news: readonly News[]): Pick<PushNotice, 'kind' | 'titl
 function lineOf(one: News, most: number): string {
   if (one.kind === 'ended') return one.merge ? 'The run ended. Its work waits for you to merge it.' : 'The run ended.';
   const { kind, task, guide } = one.wait;
-  const why = OWN_WORDS[kind] ?? guide?.why ?? (kind === 'checkpoint' ? 'It asks you a question.' : 'It waits for you.');
+  const why = (isInterruptedWait(one.wait) ? 'It was interrupted.' : OWN_WORDS[kind]) ?? guide?.why ?? (kind === 'checkpoint' ? 'It asks you a question.' : 'It waits for you.');
   if (!task) return cut(why, most);
   // The task's name gives way, never what is wanted of the person.
   const rest = `: ${why}`;
@@ -56,7 +61,8 @@ function lineOf(one: News, most: number): string {
 }
 
 function counted(news: readonly News[]): string {
-  return news.every((one) => one.kind === 'wait' && TOLD[one.wait.kind] === 'failed') ? `${news.length} tasks failed` : `${news.length} things wait for you`;
+  if (news.every((one) => one.kind === 'wait' && isInterruptedWait(one.wait))) return `${news.length} tasks interrupted`;
+  return news.every((one) => one.kind === 'wait' && toldAs(one.wait) === 'failed') ? `${news.length} tasks failed` : `${news.length} things wait for you`;
 }
 
 function nameOf(one: News): string {

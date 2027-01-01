@@ -1,5 +1,5 @@
 import { flattenTasks, flattenTasksWithParents, pausedOnLimit, resumesOnItsOwn, runsAsOps, waitsOnFailedTurn, type Task } from '../models/Task';
-import { INTERRUPTED_REASON, UNCHECKED_REASON } from '../models/cutReasons';
+import { isInterrupted, UNCHECKED_REASON } from '../models/cutReasons';
 import { afterAllReader } from './AfterAll';
 import { continuability } from './continuation';
 
@@ -91,11 +91,6 @@ export function heldBehind(tasks: readonly Task[], left: ReadonlySet<string>): S
   return held;
 }
 
-/** The restart cut it: failed as interrupted, or passed with the check of the checkout it worked in never run. */
-export function cut(task: { readonly status: string; readonly verdict?: { readonly reason?: string } | null }): boolean {
-  return task.status === 'failed' && (task.verdict?.reason === INTERRUPTED_REASON || task.verdict?.reason === UNCHECKED_REASON);
-}
-
 /**
  * A Continue of it never got a runner going, so it goes on in the session it
  * still has: only such a start leaves one on a task with no verdict that no
@@ -139,14 +134,14 @@ export function resumePlan(tasks: readonly Task[], live: (taskId: string) => boo
     const waits = task.status === 'awaiting_user' && task.awaitingReason !== 'conflict';
     if (waits && task.awaitingReason === 'landing-failed') plan.land.push(named);
     else if (stopped(task)) plan.theirs.push({ ...named, kind: 'stopped', reason: effect === 'script' ? SCRIPT_STOPPED : STOPPED });
-    else if (effect && cut(task)) plan.left.push({ ...named, kind: effect, reason: task.verdict?.reason === UNCHECKED_REASON ? UNCHECKED_REASON : effect === 'script' ? SCRIPT_CUT : OPS_CUT });
+    else if (effect && isInterrupted(task)) plan.left.push({ ...named, kind: effect, reason: task.verdict?.reason === UNCHECKED_REASON ? UNCHECKED_REASON : effect === 'script' ? SCRIPT_CUT : OPS_CUT });
     else if (effect && waits) plan.theirs.push({ ...named, kind: effect, reason: effectWaits(task) });
-    else if (cut(task) || neverContinued(task) || (waits && (task.awaitingReason === 'question-lost' || pausedOnLimit(task) || waitsOnFailedTurn(task)))) {
+    else if (isInterrupted(task) || neverContinued(task) || (waits && (task.awaitingReason === 'question-lost' || pausedOnLimit(task) || waitsOnFailedTurn(task)))) {
       const goesOn = continuability(task);
       if (goesOn.ok) plan.resume.push(named);
       // A fresh start would discard its child plan, with all that landed there (ADR-0055 D15).
       else if (task.type === 'delegated' && task.runnerSessionId) plan.left.push({ ...named, kind: 'continue', reason: goesOn.reason });
-      else if (cut(task)) plan.restart.push(named);
+      else if (isInterrupted(task)) plan.restart.push(named);
     } else if (waits) plan.theirs.push({ ...named, kind: 'waiting', reason: WAITED });
   }
   return plan;

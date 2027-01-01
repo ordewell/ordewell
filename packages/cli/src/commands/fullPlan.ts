@@ -1,4 +1,4 @@
-import { AFTER_ALL, AFTER_ALL_TEXT, coveredSession, formatElapsed, formatTokenCount, PLAN_FIELDS, runnerLabel, scriptTaskText, sessionFingerprint, SUPERVISOR_LEVEL_LABEL, UnreadableSessionError, walkPlan, type LegacyPlanState, type PlanField, type RunSettings, type SerializedConversationMessage, type SessionData, type SessionPlannerChoice, type SessionResponse, type Task } from '@ordewell/core';
+import { statusName, AFTER_ALL, AFTER_ALL_TEXT, coveredSession, formatElapsed, formatTokenCount, PLAN_FIELDS, runnerLabel, scriptTaskText, sessionFingerprint, SUPERVISOR_LEVEL_LABEL, UnreadableSessionError, walkPlan, type LegacyPlanState, type PlanField, type RunSettings, type SerializedConversationMessage, type SessionData, type SessionPlannerChoice, type SessionResponse, type Task } from '@ordewell/core';
 import { taskTypeOf } from '../tui/taskAssignment';
 import { graphemes, visibleRequest, width } from '../tui/ansi';
 import { allTasksOf } from '../utils/tasks';
@@ -337,7 +337,7 @@ export function fullPlanText(plan: FullPlan, columns?: number): string {
       const detailsOf = (field: PlanField): Detail[] => DETAILS[field]?.(task, numbers) ?? [];
       const also = unsaid(task, (field) => detailsOf(field).length > 0);
       // One that ran, or is said to have, does not run again as it stands.
-      const ran: Detail[] = when(task.status !== 'pending' && task.status !== 'approved', ['Status', task.status.replace('_', ' ')]);
+      const ran: Detail[] = when(task.status !== 'pending' && task.status !== 'approved', ['Status', statusName(task).replace('_', ' ')]);
       return ['', `## Task ${task.number}: ${KINDS[task.type ?? 'ai']}`, '', ...block([...ran, ...(Object.keys(DETAILS) as PlanField[]).flatMap(detailsOf), ...when(also.length, ['Also', also.join(', ')])])];
     }),
     ...wordsOf(plan.carries).flatMap(([heading, details]) => ['', `## ${heading}`, '', ...block(details)]),

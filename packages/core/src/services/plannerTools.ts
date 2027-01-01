@@ -1,4 +1,5 @@
 import { flattenTasks, type DecisionRecordEntry, type RunnerId, type SkillLoad, type Task } from '../models/Task';
+import { statusName } from '../models/cutReasons';
 import { skillTooLarge, type SkillInfo } from './SkillsService';
 import { modelInvocablePlannerSkills, snapshotSkill } from './skillInvocation';
 import { autonomyLevelLabel, readOnlyMode } from './ModeResolver';
@@ -508,7 +509,7 @@ function refOf(plan: readonly Task[], task: Task): string {
 }
 
 function taskHead(plan: readonly Task[], task: Task) {
-  return { id: task.id, ref: refOf(plan, task), title: task.title, status: task.status };
+  return { id: task.id, ref: refOf(plan, task), title: task.title, status: statusName(task) };
 }
 
 /** What a waiting task asks, whole: a run update may have cut it. */

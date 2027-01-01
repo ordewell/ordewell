@@ -1,4 +1,5 @@
 import type { ScriptResult } from '../models/Execution';
+import { isInterrupted } from '../models/cutReasons';
 import { landingStop, type LandingStop } from '../models/LandingStop';
 import type { Task } from '../models/Task';
 import { onOneLine } from '../models/lineBreaks';
@@ -48,7 +49,7 @@ function endedText(task: Reported): string {
   const reason = task.verdict?.reason?.trim() ?? '';
   switch (scriptResultOf(task)) {
     case 'passed': return 'It passed.';
-    case 'failed': return `It failed${reasonLabel(task)}: ${heldReason(task, reason) || 'no reason was given.'}`;
+    case 'failed': return `${isInterrupted(task) ? 'Interrupted' : 'It failed'}${reasonLabel(task)}: ${heldReason(task, reason) || 'no reason was given.'}`;
     case 'changed-files': {
       if (task.awaitingReason === 'conflict') return `It passed, but its work conflicts and could not land${task.type === 'delegated' ? '.' : ': it waits for the user.'}`;
       const stop = landingStop(task);
