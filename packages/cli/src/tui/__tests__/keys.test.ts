@@ -448,6 +448,11 @@ describe('createKeyDecoder — bracketed paste', () => {
     expect(keys[0].text).not.toContain('\t');
   });
 
+  it('keeps the indent of pasted code written with tabs', () => {
+    const keys = createKeyDecoder()(`${START}for x in xs:\n\tif x:\n\t\tprint(x)${END}`);
+    expect(keys[0].text).toBe('for x in xs:\n    if x:\n        print(x)');
+  });
+
   it('handles shift-enter mixed with normal keys before a bracketed paste', () => {
     const decode = createKeyDecoder();
     const keys = decode(`a\x1bOMb${START}pasted${END}c`);

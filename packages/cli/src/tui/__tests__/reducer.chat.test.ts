@@ -182,6 +182,13 @@ describe('reduce — stale session results', () => {
       expect(plain(state)).not.toContain('\t');
     });
 
+    it('nests a list a planner indented with tabs, and keeps the depth of its code', () => {
+      const { state } = reduce(initialState(), reply('1. Set up the API\n\t- add the route\n\t\t- with a test\n2. Go on\n\n```go\nif ok {\n\treturn\n}\n```'));
+      const rows = plain(state);
+      expect(rows).toMatch(/1\. Set up the API.*\n.* {3}• add the route.*\n.* {5}• with a test.*\n.*2\. Go on/);
+      expect(rows).toMatch(/if ok \{.*\n.* {5}return/);
+    });
+
     it('strips the terminal control codes a coding agent`s output carries', () => {
       const { state } = reduce(initialState(), reply('build failed\x07 \x1b[2Kretry\r ok \x1b[10Cshifted \x1b]0;title\x07 \x1b[31mred'));
       const frame = render(state).join('\n');
