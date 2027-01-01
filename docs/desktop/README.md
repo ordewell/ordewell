@@ -110,11 +110,8 @@ brew install --cask ordewell/tap/ordewell-desktop
 ```
 
 ```powershell
-winget install Ordewell.Ordewell
+winget install ordewell
 ```
-
-The first winget submission needs Microsoft's review before the package is
-available there; use the direct installer while review is pending.
 
 `brew upgrade --cask ordewell-desktop` and `winget upgrade Ordewell.Ordewell` move to a
 later release, and a signed, notarized build also updates itself
