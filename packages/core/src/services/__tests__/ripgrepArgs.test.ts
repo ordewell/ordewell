@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import * as path from 'path';
 import { describe, it, expect } from 'vitest';
 import { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, globReadings, GREP_PCRE_PROBE_ARGS, grepRegexFromProbe, type GrepRegex, toPosixClasses, filterFallbackByAnchoredInclude, globMatcher, applyHeadLimit, printedRows, formatSearchOutput, searchOutcome } from '../ripgrepArgs';
+import { definitionPattern } from '../symbolPatterns';
 import { SEARCH_EXCLUSIONS } from '../../interfaces/IFileSystem';
 
 describe('buildGrepArgs', () => {
@@ -257,6 +258,14 @@ describe('the grep fallback and `$` at a line end', () => {
     // An escaped `$`, and one in a class, are the character and not the end.
     expect(linesFound(text, '\\$[0-9]$', regex)).toEqual([4]);
     expect(linesFound(text, '[$]5', regex)).toEqual([4]);
+  });
+
+  it.each(regexes)('finds the declarations find_symbol marks, with %s', (regex) => {
+    const marked = [['MAX', '#define MAX(a, b)'], ['Inject', 'public @interface Inject {'], ['walk', 'function *walk('],
+      ['draw', 'function ui.Button:draw()'], ['orZero', 'fun <T> T?.orZero(): Int = 0'], ['getOrPut', 'fun <K, V> Map<K, V>.getOrPut(key: K): V {']];
+    for (const [symbol, line] of marked) {
+      expect(linesFound(`${symbol}()\r\n${line}\r\n`, definitionPattern(symbol), regex), line).toEqual([2]);
+    }
   });
 });
 

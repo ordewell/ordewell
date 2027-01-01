@@ -64,6 +64,26 @@ describe('definitionPattern', () => {
     expect(defines(symbol, line, 'ruby')).toBe(true);
   });
 
+  // Bug: only spaces could stand between a keyword and the name, so find_symbol said "None matched" of C macros, generic
+  // Kotlin functions, Lua methods and generators with their parameters over several lines.
+  it.each([
+    ['MAX', '#define MAX(a, b) ((a) > (b) ? (a) : (b))', 'c'],
+    ['Inject', 'public @interface Inject {', 'jvm'],
+    ['walk', 'export function* walk(', 'typescript'],
+    ['walk', 'function *walk(', 'typescript'],
+    ['items', '  public function &items() {', 'php'],
+    ['draw', 'function Button:draw()', 'lua'],
+    ['draw', 'function ui.Button:draw()', 'lua'],
+    ['lazyOf', 'fun <T> lazyOf(value: T): Lazy<T> = InitializedLazyImpl(value)', 'jvm'],
+    ['fromJson', 'inline fun <reified T> Gson.fromJson(json: String): T =', 'jvm'],
+    ['getOrPut', 'inline fun <K, V> MutableMap<K, V>.getOrPut(key: K, defaultValue: () -> V): V {', 'jvm'],
+    ['orZero', 'fun <T> T?.orZero(): Int = 0', 'jvm'],
+    ['Stack', 'impl<T> Stack<T> {', 'rust'],
+  ])('finds %s in %j, set apart from its keyword by more than spaces', (symbol, line, language) => {
+    expect(defines(symbol, line)).toBe(true);
+    expect(defines(symbol, line, language)).toBe(true);
+  });
+
   it.each([
     ['Start', '\tif err := s.Start(ctx); err != nil {'],
     ['Start', '\tgo Start(ctx)'],
@@ -95,6 +115,11 @@ describe('definitionPattern', () => {
     ['Circle', '    if let Shape::Circle { radius } = shape {'],
     ['assetfilesystem', 'package okio.assetfilesystem'],
     ['error_code', 'template <> struct formatter<std::error_code> {'],
+    ['start', '  button:start()'],
+    ['MAX', '#ifdef MAX'],
+    ['Config', ' * @type Config'],
+    ['T', 'fun <T> lazyOf(value: T) = value'],
+    ['Lazy', 'fun <T> lazyOf(value: Lazy<T>) = value'],
   ])('does not take the call of %s in %j for a definition', (symbol, line) => {
     expect(defines(symbol, line)).toBe(false);
   });
@@ -118,7 +143,8 @@ describe('definitionPattern', () => {
   it('reads a long line without the end of a definition in one pass', () => {
     const n = 100_000;
     for (const line of ['start<a> '.repeat(n), `start(${'a): b '.repeat(n)}`, `int start(${'a) const b '.repeat(n)}`, 'A::'.repeat(2 * n), `def ${'a.'.repeat(2 * n)}`,
-      `void start(${') throws , '.repeat(n)};`, `void start(${', '.repeat(n)}x`, `void ${'a '.repeat(n)}`, `void start(,${' '.repeat(n)}x`]) {
+      `void start(${') throws , '.repeat(n)};`, `void start(${', '.repeat(n)}x`, `void ${'a '.repeat(n)}`, `void start(,${' '.repeat(n)}x`,
+      `fun ${'<a '.repeat(n)}`, 'fun <a> '.repeat(n), `function ${'a.'.repeat(2 * n)}`, 'function *'.repeat(n)]) {
       expect(defines('start', line)).toBe(false);
     }
   });
