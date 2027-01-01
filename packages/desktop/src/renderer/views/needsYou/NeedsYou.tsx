@@ -1,6 +1,6 @@
 import { useCallback, useId, type ReactNode } from 'react';
 import type { Escalation, EscalationOption } from '@ordewell/core';
-import { EMPTY_RUN, onPerson, waitWords } from '@ordewell/core/plan-utils';
+import { EMPTY_RUN, isInterruptedWait, onPerson, waitWords } from '@ordewell/core/plan-utils';
 import { Advice, escalationOrigin, GuideDetails, isRecommended, noteLabel, taskLabel, useAnswersInFlight, useRefusalTold, useWaitAnswers, WITH_PLANNER, type Refusal, type RefusalPlace, type RefusalsTold } from '@ordewell/ui';
 import type { EscalationAnswer } from '@ordewell/ui/protocol';
 import type { FrameApi, Unregister } from '../../frame/api';
@@ -18,7 +18,12 @@ import { showEscalation } from './escalationView';
 import { heldAnswers } from './heldAnswers';
 import './needsYou.css';
 
-const KIND_WORDS: Readonly<Record<Escalation['kind'], string>> = {
+/** What a card names: the wait's kind, with a failure a restart caused apart, since that one did not fail (ADR-0081). */
+type CardKind = Escalation['kind'] | 'interrupted';
+const cardKind = (escalation: Escalation): CardKind => (isInterruptedWait(escalation) ? 'interrupted' : escalation.kind);
+
+const KIND_WORDS: Readonly<Record<CardKind, string>> = {
+  interrupted: 'interrupted',
   approval: 'approval',
   checkpoint: 'checkpoint',
   input: 'input',
@@ -45,7 +50,7 @@ export type KindTone = 'attention' | 'failed' | 'blocked' | 'merge';
  * the user, but a failure or a merge is a different wait from an approval, and
  * the word says it only once the colour agrees with the rest of the app.
  */
-export function kindTone(kind: Escalation['kind']): KindTone {
+export function kindTone(kind: CardKind): KindTone {
   switch (kind) {
     case 'failed':
     case 'out-of-rounds':
@@ -191,7 +196,7 @@ function NeedsYouList({ api, host }: { api: FrameApi; host: DaemonHost }): JSX.E
               {refused.map((refusal) => drawRefusal(refusal, 'card'))}
               {escalation.plan && <p className="needs-origin">{escalationOrigin(escalation)}</p>}
               <p className="needs-reason">
-                <span className="needs-kind" data-tone={kindTone(escalation.kind)}>{KIND_WORDS[escalation.kind]}</span>
+                <span className="needs-kind" data-tone={kindTone(cardKind(escalation))}>{KIND_WORDS[cardKind(escalation)]}</span>
                 {!escalation.question && line}
               </p>
               {escalation.question && <p className="needs-reason escalation-question" dir="auto">{line}</p>}

@@ -3,7 +3,7 @@ import SkillChips from './SkillChips';
 import ModelSelector from './ModelSelector';
 import TaskAssignment, { TaskAssignmentReadout } from './TaskAssignment';
 import TaskHandoff from './TaskHandoff';
-import { cardEditable, pausedOnLimit, scriptTaskText, taskRefOf, taskRowView } from '@ordewell/core/plan-utils';
+import { endedShort, cardEditable, pausedOnLimit, scriptTaskText, taskRefOf, taskRowView } from '@ordewell/core/plan-utils';
 import type { Task, DiscoveredModel, TaskModelAssignment, TaskRowAction, AssignmentScope } from '@ordewell/core';
 import { statusOf } from '../../design/status';
 import { RunnerOptionItem, StatusBadge, TaskActions, TaskMarkControl, TaskRevertControl, UsageLimitControls, runnerOptionsFor, statusBadge } from './TaskCard';
@@ -277,7 +277,7 @@ export default function SubTaskCard({ task, parentTask, tasks, children, models,
           </button>
         )}
 
-        {(isExecuting || row.holdReason || row.status === 'failed' || row.status === 'awaiting' || row.status === 'blocked' || row.status === 'skipped') && (
+        {(isExecuting || row.holdReason || endedShort(row.status) || row.status === 'awaiting' || row.status === 'blocked' || row.status === 'skipped') && (
           <StatusBadge status={status} />
         )}
 

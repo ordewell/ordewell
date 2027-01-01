@@ -141,7 +141,7 @@ function printOneSession(
   if (!run) for (const id of repeating) stranded.add(id);
   // A check between rounds is stored failed, and no failure while its loop goes on (ADR-0045 L3).
   const goesOn = (id: string) => repeating.has(id) && !stranded.has(id);
-  // Nor is one a restart cut off (ADR-0081).
+  // Nor is one a restart cut off, which is counted apart (ADR-0081).
   const count = (status: string) => everyTask.filter((t) => (t.status === status && !(status === 'failed' && (goesOn(t.id) || isInterrupted(t)))) || (status === 'blocked' && blocked.has(t.id))).length;
 
   console.log(`Session:  ${sessionId}`);
@@ -150,7 +150,8 @@ function printOneSession(
   console.log(`Phase:    ${plan?.phase || 'unknown'}  |  Created: ${meta.createdAt}`);
   const isolation = isolationViewOfPlan(plan);
   if (isolation) console.log(`Base:     ${handoffBaseLine(isolation.handoff, 8)}`);
-  console.log(`Tasks:    ${everyTask.length} total  |  ${count('completed')} done  |  ${count('failed')} failed  |  ${count('in_progress')} running  |  ${count('blocked')} blocked  |  ${count('skipped')} skipped\n`);
+  const cut = everyTask.filter((t) => isInterrupted(t) && !goesOn(t.id)).length;
+  console.log(`Tasks:    ${everyTask.length} total  |  ${count('completed')} done  |  ${count('failed')} failed  |  ${cut > 0 ? `${cut} interrupted  |  ` : ''}${count('in_progress')} running  |  ${count('blocked')} blocked  |  ${count('skipped')} skipped\n`);
 
   const total = tasksTotalText(allTasks);
   if (total) console.log(total);
@@ -170,7 +171,7 @@ function printOneSession(
     if (t.type === 'script') {
       for (const line of scriptTaskText(t).split('\n')) console.log(line ? `${detailIndent}${line.replace(/\t/g, '    ')}` : '');
     }
-    if (row.interrupted && !row.redoneBy && !goesOn(t.id)) console.log(`${detailIndent}Interrupted`);
+    if (row.status === 'interrupted' && !row.redoneBy && !goesOn(t.id)) console.log(`${detailIndent}Interrupted`);
     const waiting = approval(row, label);
     if (waiting) console.log(`${detailIndent}${waiting}`);
     if (row.holdReason) console.log(`${detailIndent}${sanitize(holdLabel(row.holdReason))}`);

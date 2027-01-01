@@ -1,4 +1,5 @@
 import type { MachineLabel } from '../models/Machine';
+import { statusName } from '../models/cutReasons';
 import type { RoomWait } from '../taskRow/status';
 import type { Attachment } from '../models/Attachment';
 import { v4 as uuidv4 } from 'uuid';
@@ -2506,7 +2507,7 @@ export class PlannerConversation {
     const fieldsOf = ({ task: t, parent }: (typeof rows)[number]): string => {
       // A script task runs on no runner, model or mode (ADR-0035): what it runs is its line.
       if (t.type === 'script') {
-        return `${parent ? '  ' : ''}${refOf.get(t.id)} id=${t.id} "${t.title}" [${t.status}] type:SCRIPT ${scriptPlanField(t)} slice:${t.sliceType ?? '-'} deps:${refs(t.dependencies)}`;
+        return `${parent ? '  ' : ''}${refOf.get(t.id)} id=${t.id} "${t.title}" [${statusName(t)}] type:SCRIPT ${scriptPlanField(t)} slice:${t.sliceType ?? '-'} deps:${refs(t.dependencies)}`;
       }
       const isMan = t.type === 'user';
       // A MAN task has no model or mode to run under — the field that means
@@ -2516,7 +2517,7 @@ export class PlannerConversation {
       const runFields = isMan
         ? `steps:${t.userSteps?.length ?? 0}`
         : `${t.assignedModel ? `model:${t.assignedModel.modelId} ` : ''}${readOnly ? 'read-only ' : ''}effort:${t.assignedModel?.thinkingEffort ?? '-'}`;
-      return `${parent ? '  ' : ''}${refOf.get(t.id)} id=${t.id} "${t.title}" [${t.status}] type:${isMan ? 'MAN' : t.ops ? 'AI ops' : 'AI'} ${isMan ? '' : `runner:${t.assignedRunner} `}${runFields} autonomy:${t.autonomy ?? '-'} slice:${t.sliceType ?? '-'} deps:${refs(t.dependencies)}${t.skills?.length ? ` skills:[${t.skills.join(', ')}]` : ''}${t.attachments?.length ? ` attachments:[${t.attachments.map((a) => a.id).join(', ')}]` : ''}`;
+      return `${parent ? '  ' : ''}${refOf.get(t.id)} id=${t.id} "${t.title}" [${statusName(t)}] type:${isMan ? 'MAN' : t.ops ? 'AI ops' : 'AI'} ${isMan ? '' : `runner:${t.assignedRunner} `}${runFields} autonomy:${t.autonomy ?? '-'} slice:${t.sliceType ?? '-'} deps:${refs(t.dependencies)}${t.skills?.length ? ` skills:[${t.skills.join(', ')}]` : ''}${t.attachments?.length ? ` attachments:[${t.attachments.map((a) => a.id).join(', ')}]` : ''}`;
     };
     const named = (row: (typeof rows)[number]): UnlistedRow => ({ id: row.task.id, ref: row.ref, title: row.task.title, status: row.task.status, fields: fieldsOf(row) });
     const listed = (row: (typeof rows)[number]): PlanRow => {

@@ -924,9 +924,9 @@ describe('why a failed task failed, on its row', () => {
 
   it('tells one Ordewell stopped under from one that failed itself, until it runs again', () => {
     const cut = 'It was interrupted when Ordewell stopped, and nothing is running it now.';
-    expect(taskRowView(failed(cut)).interrupted).toBe(true);
-    expect(taskRowView(failed('The tests failed.')).interrupted).toBeUndefined();
-    expect(taskRowView({ ...failed(cut), status: 'in_progress' }).interrupted).toBeUndefined();
+    expect(taskRowView(failed(cut)).status).toBe('interrupted');
+    expect(taskRowView(failed('The tests failed.')).status).toBe('failed');
+    expect(taskRowView({ ...failed(cut), status: 'in_progress' }).status).toBe('running');
   });
 
   it('is absent on any task that has not failed, and on one failed with no reason', () => {

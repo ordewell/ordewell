@@ -1,5 +1,6 @@
 import { executionSummary, type ExecutionSummary, type RunView, type SessionMessage } from '../services/SessionMessage';
 import { walkPlan } from '../services/PlanTree';
+import { isInterrupted } from '../models/cutReasons';
 import { isTaskRunning } from '../taskRow/status';
 import { providerRunnerLabel } from '../services/providerRunners';
 import { RUNNER_LABELS } from '../services/runnerCatalog';
@@ -48,18 +49,22 @@ export function runNotice(message: SessionMessage, run: RunView, { runWith }: Ru
     case 'review_approved':
       return null;
     case 'execution_complete':
-      return executionNotice('finished', message.summary);
+      return executionNotice('finished', message.summary, cutOff(run));
     // A stop sends no tally, and defaulting it to zero reported a run halted
     // after four of five tasks as "0/5 complete". The run holds each task's
     // status as the stream last said it, so count those.
     case 'execution_stopped':
-      return executionNotice('stopped', executionSummary([...walkPlan(run.tasks)].map(({ task }) => task)));
+      return executionNotice('stopped', executionSummary([...walkPlan(run.tasks)].map(({ task }) => task)), cutOff(run));
     default:
       return null;
   }
 }
 
-function executionNotice(verb: 'finished' | 'stopped', { completed, total, failed, blocked, skipped }: ExecutionSummary): string {
-  const failures = `${failed > 0 ? ` · ${failed} failed` : ''}${blocked ? ` · ${blocked} blocked` : ''}${skipped ? ` · ${skipped} skipped` : ''}`;
+/** A summary's `failed` counts the tasks a restart cut, which the run view tells apart (ADR-0081). */
+const cutOff = (run: RunView): number => [...walkPlan(run.tasks)].filter(({ task }) => isInterrupted(task)).length;
+
+function executionNotice(verb: 'finished' | 'stopped', { completed, total, failed, blocked, skipped }: ExecutionSummary, cut: number): string {
+  const broke = Math.max(0, failed - cut);
+  const failures = `${broke > 0 ? ` · ${broke} failed` : ''}${cut > 0 ? ` · ${cut} interrupted` : ''}${blocked ? ` · ${blocked} blocked` : ''}${skipped ? ` · ${skipped} skipped` : ''}`;
   return `Execution ${verb}: ${completed}/${total} tasks complete${failures}.`;
 }

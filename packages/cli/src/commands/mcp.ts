@@ -1,4 +1,5 @@
 import { isAbsolute } from 'path';
+import { statusName } from '@ordewell/core';
 import {
   RUNNER_MARKER_VARIABLE, RUNNER_PLAN_REFUSAL, callerAncestry, handoffLines, isolationViewOfPlan, mintSessionId, redactAgentText,
   resolveUserTaskRef, scriptTaskText, serveStdioMcp, taskOrderLabel, textHead,
@@ -356,7 +357,7 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
   readTool('run_status', "Where one session's run stands: each task's status and the run's branch. For the plan itself use plan_result, for task output task_result. Reads only; never runs or merges.", { session: SESSION }, ['session'], async (api, workspace, args) => {
     const session = await sessionOf(api, workspace, stringArg(args, 'session')!);
     const handoff = session.run?.handoff ?? isolationViewOfPlan(session.plan)?.handoff;
-    return [sessionLine(session), ...branchLines(handoff), ...[...tasksOf(session.plan)].map(({ task, parent }) => `${label(task, parent)}: ${task.status}`)];
+    return [sessionLine(session), ...branchLines(handoff), ...[...tasksOf(session.plan)].map(({ task, parent }) => `${label(task, parent)}: ${statusName(task)}`)];
   }),
   readTool(
     'task_result',
@@ -382,12 +383,12 @@ export const MCP_TOOLS: McpTool<McpSurfaceContext>[] = [
         const [{ task, parent }] = picked;
         const finding = task.handoff?.findings.find((f) => f.id.toUpperCase() === findingRef.toUpperCase());
         if (!finding) throw new Refusal(`No finding "${findingRef}" in task #${taskOrderLabel(task, parent)}. task_result(task) lists them.`);
-        return [sessionLine(session), '', `${label(task, parent)}: ${task.status}`, ...handoffLines({ ...task.handoff!, subtree: undefined, findings: [finding], findingCount: 1, report: undefined })];
+        return [sessionLine(session), '', `${label(task, parent)}: ${statusName(task)}`, ...handoffLines({ ...task.handoff!, subtree: undefined, findings: [finding], findingCount: 1, report: undefined })];
       }
       // The handoff alone: a transcript is the runner's and stays in its log.
       const lines = [sessionLine(session), ...picked.flatMap(({ task, parent }) => (task.handoff
-        ? ['', `${label(task, parent)}: ${task.status}`, ...handoffLines(task.handoff)]
-        : [`${label(task, parent)}: ${task.status}. No handoff yet.`]))];
+        ? ['', `${label(task, parent)}: ${statusName(task)}`, ...handoffLines(task.handoff)]
+        : [`${label(task, parent)}: ${statusName(task)}. No handoff yet.`]))];
       return { lines, cut: ref === undefined ? `${CUT.slice(0, -1)}: ask for one task with task_result(task).` : `${CUT.slice(0, -1)}: ask for one finding with task_result(task, finding).` };
     },
   ),

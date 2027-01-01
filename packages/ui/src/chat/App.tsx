@@ -34,7 +34,7 @@ import RunSettingsBlock from './components/RunSettingsBlock';
 import type { RunnerSignInView } from './components/TaskCard';
 import type { TaskDraft } from './components/NewTaskCard';
 import type { ChildPlanEntry, ChildPlanView, CompactionBlock, DisplayBlock, GlobalRunSettings, MessageBlock, RunSettings, Task, TaskModelAssignment, RunnerId, RunnerAuth, SurfaceTask } from '@ordewell/core';
-import { accountLimitsOf, answersPlanner, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, interruptedFacts, isAccountRunnerId, needsYou, noModelListMessage, NO_PLANNER_MODEL, orderByChoice, planDrafted, planList, planProgressCount, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, perTokenRunners, subplannerNoteAbout, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
+import { statusName, accountLimitsOf, answersPlanner, AGENT_DEFAULT_MODEL, attachedNames, compactionText, DETECTING_AGENTS, DETECTING_AGENTS_DETAIL, describeRunnerSignIn, describeUnusedPlanningKey, exampleGoalsFor, interruptedFacts, isAccountRunnerId, needsYou, noModelListMessage, NO_PLANNER_MODEL, orderByChoice, planDrafted, planList, planProgressCount, typedPlannerModelId, runnerHasNoModelList, setsUpKey, signInAction, vendorHasNoModelList, withRunStatus, signInOfVerdict, SUBPLANNER_PENDING, perTokenRunners, subplannerNoteAbout, SUPERVISOR_LEVEL_LABEL, TERMINAL_UI_SIGN_IN, type RunnerChoice, type RunnerSignIn } from '@ordewell/core/plan-utils';
 import { plannerModelsOf, READY_CHOICE, runnerChoicesOf, taskRunnerOptionsOf } from './plannerView';
 import RunnerChoiceNote, { type RunnerRecoveryView } from './components/RunnerChoiceNote';
 import { DelegationOfferedContext, useDelegationOffered } from './delegationOffered';
@@ -1286,7 +1286,7 @@ export default function App({ layout = 'chat', selection, readBack }: {
           landed={run.handoff.landed}
           deferredTo={run.handoff.deferredTo}
           mergeResult={layout === 'plan' ? run.mergeResult : null}
-          failed={liveTasks.filter((t) => t.status === 'failed').length}
+          failed={liveTasks.filter((t) => statusName(t) === 'failed').length}
           interrupted={interruptedFacts(liveTasks)}
           onAction={(action) => handleIsolationAction(action)}
         />

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { TaskOrchestrator } from '../TaskOrchestrator';
 import { createTask, type Task } from '../../models/Task';
+import { INTERRUPTED_REASON } from '../../models/cutReasons';
 import type { IRunner } from '../../interfaces/IRunner';
 import { fakeConfig, FakeRunnerSession } from '../../testing';
 import { fakeNotification } from './sessionTestKit';
@@ -95,6 +96,20 @@ describe('a failed task blocks only its dependents', () => {
     // The session's own "Execution finished" line tallies the run in the timeline; a second line there said it twice.
     expect(h.notices.join('\n')).not.toMatch(/Run finished/);
     expect(h.notices).toContain('A blocked task starts once the failed task it waits on is retried and passes.');
+  });
+
+  it('counts a task a restart cut apart from the failures, and blames none for what it holds back', async () => {
+    const h = setup(twoChains());
+    await h.orchestrator.approveReview();
+
+    await h.fail('a1');
+    h.orchestrator.storeInstance.get('a1')!.verdict!.reason = INTERRUPTED_REASON;
+    await h.pass('b1');
+    await h.pass('b2');
+
+    await vi.waitFor(() => expect(h.executionComplete).toHaveBeenCalledTimes(1));
+    expect(h.notifications.warn).toHaveBeenCalledWith(expect.stringContaining('Run finished: 2 completed, 1 interrupted, 2 blocked.'));
+    expect(h.notices).toContain('A blocked task starts once the interrupted task it waits on is retried and passes.');
   });
 
   it('runs the dependents once a retry of the failed task passes, while the run goes on', async () => {

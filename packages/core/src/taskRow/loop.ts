@@ -1,4 +1,5 @@
 import { betweenRounds, loopRoundOf, outOfRounds, type LoopSubject, type TaskLoop } from '../models/Loop';
+import { isInterrupted } from '../models/cutReasons';
 
 /**
  * Where a loop's check stands, for the words a surface puts on its row
@@ -57,7 +58,7 @@ export function loopCheckLabel(check: LoopCheckFacts, state: LoopCheckState): st
     case 'running': return `Round ${round} of ${check.loop.maxRounds}`;
     case 'repeating': return `Round ${round} of ${check.loop.maxRounds}: fixing`;
     case 'stopped': return `Stopped in ${of}`;
-    case 'failed': return `Failed in ${of}`;
+    case 'failed': return `${isInterrupted(check) ? 'Interrupted' : 'Failed'} in ${of}`;
     case 'passed': return `${check.verdict?.outcome === 'pass' ? 'Passed' : 'Completed'} in ${of}`;
     case 'out-of-rounds': return `Failed after ${roundsOf(round)}`;
   }

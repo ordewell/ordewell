@@ -1,4 +1,5 @@
 import type { AwaitingReason, DiscoveredModel, RunnerId } from '../models/Task';
+import { statusName } from '../models/cutReasons';
 import { effectiveAllowlist } from './ModelAllowlistResolver';
 import { providerRunnerLabel } from './providerRunners';
 import { accountRunnerLabel, splitRunnerId } from './runnerAccountIds';
@@ -81,6 +82,8 @@ function runnerNameOf(id: string): string {
 /** Where a flagged task stands, which decides what its assignment means. */
 export interface AssignmentStanding {
   status?: string;
+  /** Only its reason is read: it tells a task a restart cut from one that failed. */
+  verdict?: { reason?: string } | null;
   awaitingReason?: AwaitingReason;
   resumeAt?: string | null;
 }
@@ -91,8 +94,8 @@ export interface AssignmentStanding {
  * usage limit, a failed turn's retry, work that did not land) has nothing running, whatever its
  * status says. The planner's note and every surface's flag read this one text.
  */
-export function assignmentConsequence({ status, awaitingReason, resumeAt }: AssignmentStanding): string {
-  if (status === 'failed') return 'failed; a retry would run it there unless moved';
+export function assignmentConsequence({ status, verdict, awaitingReason, resumeAt }: AssignmentStanding): string {
+  if (status === 'failed') return `${statusName({ status, verdict })}; a retry would run it there unless moved`;
   if (status === 'awaiting_user' && awaitingReason === 'usage-limit') {
     return resumeAt ? 'paused on a usage limit; resumes there at the reset unless moved' : 'paused on a usage limit; a retry would run it there unless moved';
   }

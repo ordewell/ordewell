@@ -1,6 +1,6 @@
 import type { LastGoal } from '../daemonContract';
 import { walkPlan, type TreeTask } from './PlanTree';
-import { cut } from './resumeRun';
+import { isInterrupted } from '../models/cutReasons';
 
 /** Work that is not in the user's branch yet, as a label of its own. */
 export const NOT_MERGED = 'Not merged';
@@ -28,13 +28,13 @@ export function lastGoalFacts(last: LastGoal): string {
  */
 export function interruptedFacts<T extends TreeTask<T> & { status: string; verdict?: { outcome?: string; reason?: string } | null }>(plan: readonly T[]): string | undefined {
   const tasks = [...walkPlan(plan)].map(({ task }) => task);
-  const wasCut = (task: T): boolean => task.status === 'in_progress' || cut(task);
+  const wasCut = (task: T): boolean => task.status === 'in_progress' || isInterrupted(task);
   if (!tasks.some(wasCut)) return undefined;
   const done = tasks.filter((task) => task.status === 'completed');
   return lastGoalFacts({
     sessionId: '', goal: '', done: done.length, total: tasks.length,
     ...(done.every((task) => task.verdict?.outcome === 'pass') ? { passed: true as const } : {}),
-    failed: tasks.filter((task) => task.status === 'failed' && !cut(task)).length,
+    failed: tasks.filter((task) => task.status === 'failed' && !isInterrupted(task)).length,
     skipped: tasks.filter((task) => task.status === 'skipped').length,
     run: 'interrupted',
   });

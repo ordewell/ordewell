@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Escalation } from '@ordewell/core';
+import { INTERRUPTED_REASON, type Escalation } from '@ordewell/core';
 import { noticeOf, type News } from '../noticeWords';
 
 /* What a notice says (ADR-0088, "What is told"): the examples are the ADR's and protocol/vectors/push.json's. */
@@ -40,6 +40,19 @@ describe('one thing', () => {
   it('says a run ended, and that its work waits to be merged', () => {
     expect(noticeOf([ended()])).toEqual({ kind: 'finished', title: 'Add push to the relay', body: 'The run ended.', session: 's1' });
     expect(noticeOf([ended({ merge: true })])).toMatchObject({ body: 'The run ended. Its work waits for you to merge it.' });
+  });
+});
+
+describe('a task a restart cut off (ADR-0081)', () => {
+  const cut = (id = 'w') => wait({ id, kind: 'failed', reason: INTERRUPTED_REASON }, INTERRUPTED_REASON);
+
+  it('is told as a wait that was interrupted, never as a failure', () => {
+    expect(noticeOf([cut()])).toMatchObject({ kind: 'needs-you', body: '#2 Build the endpoint: It was interrupted.' });
+  });
+
+  it('is counted as interrupted where all are, and as failed only where all failed', () => {
+    expect(noticeOf([cut(), cut('w2')]).body).toMatch(/^2 tasks interrupted: /);
+    expect(noticeOf([cut(), wait({ id: 'w3', kind: 'failed', reason: 'The tests failed.' })])).toMatchObject({ kind: 'needs-you', body: expect.stringMatching(/^2 things wait for you: /) });
   });
 });
 

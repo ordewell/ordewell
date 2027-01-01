@@ -10,7 +10,7 @@ import { hasOwnHeader, settleFromTaskLogs } from '../utils/sessionStore';
 import { hasLedgeredLanding } from './LandingLedger';
 import { savedRunFault } from './savedRunCheck';
 import { plainLine } from '../utils/textCut';
-import { cut } from './resumeRun';
+import { isInterrupted } from '../models/cutReasons';
 
 /*
  * The last goal of a workspace, for a start screen. A list of every session
@@ -97,7 +97,7 @@ async function described({ meta, plan }: SessionData, workspace: string, deps: L
   const count = (...statuses: string[]): number => tasks.filter((task) => statuses.includes(task.status)).length;
   const completed = tasks.filter((task) => task.status === 'completed');
   // Opened since its host went, a task it cut is saved as failed: still an interruption, until it is run again.
-  const cutTasks = running ? 0 : tasks.filter(cut).length;
+  const cutTasks = running ? 0 : tasks.filter(isInterrupted).length;
   const [failed, skipped] = [count('failed') - cutTasks, count('skipped')];
   const waiting = Math.max(count('awaiting_user'), running ? deps.needsYou?.(meta.id) ?? 0 : 0);
   const merge = running ? undefined : await mergeOf(plan, meta.id, workspace, deps);

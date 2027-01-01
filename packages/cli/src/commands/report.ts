@@ -1,7 +1,7 @@
 import { writeFileSync } from 'fs';
 import { homedir } from 'os';
 import { flag, readLastSession, workspaceOf, expandSessionId } from '../utils';
-import { executionSummary, flattenTasks, redactAgentText, REPOSITORY_URL, taskOrderLabel, type Task } from '@ordewell/core';
+import { isInterrupted, statusName, executionSummary, flattenTasks, redactAgentText, REPOSITORY_URL, taskOrderLabel, type Task } from '@ordewell/core';
 import { allTasksOf } from '../utils/tasks';
 import { ensureDaemon, resolvePort } from '../daemon';
 import { ApiClient, type SessionMeta } from '../apiClient';
@@ -61,13 +61,15 @@ export function renderRunReport(meta: Pick<SessionMeta, 'goal'>, plan: Record<st
   const everyTask = flattenTasks(topLevel);
   const counts = executionSummary(everyTask.map((t) => ({ ...t, dependencies: t.dependencies ?? [], subtasks: [] })));
   const unsettled = counts.total - counts.completed - counts.failed - counts.skipped - counts.blocked;
+  // The summary's `failed` counts them, as its exit code does.
+  const cut = everyTask.filter(isInterrupted).length;
 
   const lines = [
     '# Ordewell run report',
     '',
     ...meta.goal.split('\n').map((line) => `> ${clean(line)}`),
     '',
-    `**Result:** ${counts.completed} passed, ${counts.failed} failed, ${counts.blocked} blocked, ${counts.skipped} skipped, of ${counts.total} tasks${unsettled > 0 ? ` (${unsettled} not finished: the run is not over)` : ''}`,
+    `**Result:** ${counts.completed} passed, ${counts.failed - cut} failed, ${cut > 0 ? `${cut} interrupted, ` : ''}${counts.blocked} blocked, ${counts.skipped} skipped, of ${counts.total} tasks${unsettled > 0 ? ` (${unsettled} not finished: the run is not over)` : ''}`,
     `**Elapsed:** ${elapsedText(everyTask)}`,
     '',
     '## Tasks',
@@ -85,7 +87,7 @@ export function renderRunReport(meta: Pick<SessionMeta, 'goal'>, plan: Record<st
 
 function taskLines(task: Task, label: string, indent: string, clean: (text: string) => string, counted = false): string[] {
   const marker = counted ? `${label}.` : `${indent}- ${label}`;
-  const lines = [`${marker} **${clean(task.title)}**: ${statusWord(task.status)}. ${agentText(task)}`.trimEnd()];
+  const lines = [`${marker} **${clean(task.title)}**: ${statusWord(statusName(task))}. ${agentText(task)}`.trimEnd()];
   const inner = `${indent}   - `;
   const checks = (task.verdict?.checks ?? []).filter((check) => !check.skipped);
   if (checks.length > 0) {

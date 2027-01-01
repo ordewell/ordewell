@@ -20,7 +20,7 @@ import { useBoxDraft, useBoxWords, useRefusal, useWordsCameBack } from '../boxWo
 import { useDraftText } from '../touch';
 import SubTaskRow, { RowAskButtons } from './SubTaskRow';
 import { PromptEditor, usePromptEditor } from './PromptEditor';
-import { blockedByLabel, redoneByLabel, dependencyCandidates, capConflictFiles, cardEditable, handoffFindingsText, holdLabel, pausedOnLimit, scriptTaskText, skippedLabel, taskRefOf, taskRowView, taskStatusLabel, walkPlan, withRunFacts } from '@ordewell/core/plan-utils';
+import { endedShort, blockedByLabel, redoneByLabel, dependencyCandidates, capConflictFiles, cardEditable, handoffFindingsText, holdLabel, pausedOnLimit, scriptTaskText, skippedLabel, taskRefOf, taskRowView, taskStatusLabel, walkPlan, withRunFacts } from '@ordewell/core/plan-utils';
 import type { ChildPlanEntry, PlanListRow, Task, DiscoveredModel, TaskModelAssignment, RunTask, TaskRowAction, TaskRowView, TaskStatusKind, AssignmentScope } from '@ordewell/core';
 
 export interface RunnerMode {
@@ -162,7 +162,7 @@ interface TaskCardProps {
 
 const STATUS_CLASS: Record<TaskStatusKind, string> = {
   done: 'status-completed', failed: 'status-failed', running: 'status-running', quiet: 'status-stalled',
-  blocked: 'status-blocked', skipped: 'status-skipped', todo: 'status-pending', awaiting: 'status-blocked',
+  blocked: 'status-blocked', skipped: 'status-skipped', todo: 'status-pending', awaiting: 'status-blocked', interrupted: 'status-blocked',
 };
 
 /** The status badge: the task redoing it, what an awaiting task waits on, a report received, a runner still connecting Ordewell's tools, a task running long, why it is held, the failure a blocked one waits on, or why one was skipped, outranks the generic word. */
@@ -647,7 +647,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
 
         {/* Collapsed, a failed task says why first, as a row too: its badge says only that it failed (F7). */}
         {!expanded && row.failure && (
-          <div className="task-failure-peek" onClick={() => setExpanded(true)} title={(run?.verdict ?? task.verdict)?.reason ?? row.failure}>
+          <div className={`task-failure-peek${row.status === 'interrupted' ? ' interrupted' : ''}`} onClick={() => setExpanded(true)} title={(run?.verdict ?? task.verdict)?.reason ?? row.failure}>
             {row.failure}
           </div>
         )}
@@ -935,7 +935,7 @@ export default function TaskCard({ task, run, runsByTask, models, modes, modelsB
             task held for the user must read as such whether or not a run is
             still being drawn as active — and so must one a failure blocks,
             one on hold, or a skipped one. */}
-        {!asRow && (isExecuting || row.holdReason || row.status === 'failed' || row.status === 'awaiting' || row.status === 'blocked' || row.status === 'skipped') && (
+        {!asRow && (isExecuting || row.holdReason || endedShort(row.status) || row.status === 'awaiting' || row.status === 'blocked' || row.status === 'skipped') && (
           <StatusBadge status={status} />
         )}
         {/* In the footer rather than in the header, where it held the title's

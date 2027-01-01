@@ -55,6 +55,21 @@ describe('a task Ordewell stopped under', () => {
     expect(text(cut)).not.toMatch(/✗|failed/);
   });
 
+  it('reads so on its opened row and offers the retry a failed one does', () => {
+    const cut = press(failedWith('It was interrupted when Ordewell stopped, and nothing is running it now.'), 'right');
+
+    expect(text(cut)).toContain('Interrupted');
+    expect(text(cut)).not.toMatch(/✗|Failed/);
+    expect(footerHints(failedWith('It was interrupted when Ordewell stopped, and nothing is running it now.'))).toContain('/retry');
+  });
+
+  it('is what a passed ops task cut before its checkout check reads as too', () => {
+    const cut = failedWith('It passed, but Ordewell stopped before it checked what it changed in your checkout: look at the checkout, then mark it complete or retry it.');
+
+    expect(text(cut)).toContain('interrupted');
+    expect(text(cut)).not.toMatch(/✗|failed/);
+  });
+
   it('still reads as failed when it failed itself', () => {
     const failed = text(failedWith('The tests did not pass.'));
 

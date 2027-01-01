@@ -44,7 +44,7 @@
 .graph-card:is([data-status='not-started'], [data-status='blocked']):not(:hover) { background: transparent; }
 .graph-card:is([data-status='not-started'], [data-status='blocked']) .graph-card-title { color: var(--ow-fg-secondary); font-weight: 500; }
 .graph-card:is([data-status='running'], [data-status='stalled']) { border-color: color-mix(in srgb, var(--ow-status-running) 45%, transparent); }
-.graph-card:is([data-status='needs-you'], [data-asks]) { border-color: var(--ow-status-attention); }
+.graph-card:is([data-status='needs-you'], [data-status='interrupted'], [data-asks]) { border-color: var(--ow-status-attention); }
 .graph-card[data-status='failed'] { border-color: var(--ow-status-failed); }
 .graph-card[data-over] { background: transparent; border-color: var(--ow-surface-card-border); }
 .graph-card[data-over] .graph-card-face { opacity: 0.6; }

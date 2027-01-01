@@ -784,7 +784,7 @@ describe('a task a restart cut off (ADR-0081)', () => {
     const { handleStatus } = await import('../status');
     const { stdout } = await capture(() => handleStatus(['--session-id', 'session-1'], api));
     const lines = stripAnsi(stdout).split('\n').map((l) => l.trim());
-    expect(lines.find((l) => l.startsWith('Tasks:'))).toContain('|  1 failed  |');
+    expect(lines.find((l) => l.startsWith('Tasks:'))).toContain('|  1 failed  |  1 interrupted  |');
     const cut = lines.findIndex((l) => l.includes('Cut off'));
     expect(lines[cut]).toContain('1. ? ');
     expect(lines[cut + 1]).toBe('Interrupted');

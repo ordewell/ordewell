@@ -516,6 +516,6 @@ describe('a log that is read from its end', () => {
 describe('the header of a task a restart cut off (ADR-0081)', () => {
   it('reads Interrupted, from the verdict of the task the host holds', () => {
     const cut = (): TaskLogSubject => ({ ...running(), task: { ...running().task!, status: 'failed', verdict: { outcome: 'fail', reason: INTERRUPTED_REASON, checks: [], decidedAt: '2026-10-01T00:00:00Z' } } });
-    expect(fake({ subject: cut }).host.status().header.state).toEqual({ kind: 'awaiting', label: 'Interrupted' });
+    expect(fake({ subject: cut }).host.status().header.state).toEqual({ kind: 'interrupted', label: 'Interrupted' });
   });
 });

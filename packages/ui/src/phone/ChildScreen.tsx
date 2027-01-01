@@ -64,12 +64,14 @@ export function ChildScreen({ childId, host, look, onLook, land, composer, answe
   const own = answers.of(entry);
   const words = composer(entry);
   const shows = look.view === 'plan' || look.view === 'details' ? look.view : 'chat';
-  const status = statusOf(planStanding(entry, view.row, Boolean(entry.leftToPerson?.length)).kind);
   const { all: tries, current } = subplannersOf(entry.parent, entry.taskId ?? '', tree);
   const earlier = tries.filter((one) => one.sessionId !== childId);
   // The task it carries out, in the plan above it: the main plan, or a subplanner's this screen was reached through.
   const holder = entry.depth <= 1 ? { plan: state.plan?.tasks ?? [], run: state.run.tasks } : { plan: host.childPlan(entry.parent).getSnapshot().view?.plan?.tasks ?? [], run: host.childPlan(entry.parent).getSnapshot().view?.run.tasks ?? [] };
   const task = [...walkPlan(holder.plan)].find((placed) => placed.task.id === entry.taskId)?.task;
+  // The run's word on it first, which a plan not sent again since does not have.
+  const above = [...walkPlan(holder.run)].find((placed) => placed.task.id === entry.taskId)?.task ?? task;
+  const status = statusOf(planStanding(entry, view.row, Boolean(entry.leftToPerson?.length), above).kind);
   const actions = [
     ...(ended ? [] : [{ label: 'Stop this plan', message: { type: 'stopChildPlan' as const, childId } }]),
     // What else can be done to a task is the main plan's own to offer, and of an attempt that is over nothing.

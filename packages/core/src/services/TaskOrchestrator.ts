@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { isInterrupted } from '../models/cutReasons';
 import { actorAuthority } from '../models/Execution';
 import { baselineCopyFile } from './configBaselineCopy';
 import type { TaskNumbers } from './TaskNumbers';
@@ -3972,11 +3973,13 @@ export class TaskOrchestrator {
   /** How a run that ended on failures ends: what it finished, what failed, and what that blocks. */
   private sayEndedOnFailure(blocked: ReadonlyMap<string, string[]>): void {
     const tasks = this.store.allTasks;
-    const failed = tasks.filter((t) => t.status === 'failed');
+    const ended = tasks.filter((t) => t.status === 'failed');
+    const cut = ended.filter(isInterrupted).length;
+    const failed = ended.length - cut;
     const stuck = tasks.filter((t) => blocked.has(t.id));
     const skipped = tasks.filter((t) => t.status === 'skipped').length;
-    const counts = `${tasks.filter((t) => t.status === 'completed').length} completed, ${failed.length} failed, ${stuck.length} blocked${skipped > 0 ? `, ${skipped} skipped` : ''}`;
-    const retry = stuck.length > 0 ? 'A blocked task starts once the failed task it waits on is retried and passes.' : '';
+    const counts = `${tasks.filter((t) => t.status === 'completed').length} completed, ${failed > 0 || cut === 0 ? `${failed} failed, ` : ''}${cut > 0 ? `${cut} interrupted, ` : ''}${stuck.length} blocked${skipped > 0 ? `, ${skipped} skipped` : ''}`;
+    const retry = stuck.length > 0 ? `A blocked task starts once the ${failed > 0 || cut === 0 ? 'failed' : 'interrupted'} task it waits on is retried and passes.` : '';
     this.notifications.warn(`Run finished: ${counts}.${retry ? ` ${retry}` : ''}`);
     // The session's "Execution finished" line already tallies the run in the timeline: only what to do next goes there too.
     if (retry) this.emit('onIsolationNotice', { level: 'warn', message: retry });

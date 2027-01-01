@@ -1,4 +1,4 @@
-import { asksBelow, blockedByLabel, holdLabel, planStanding, progressText, quietFor, redoneByLabel, waitsForLabel, type ChildPlanEntry, type PlanListRow, type TaskRowView, type TaskStatusKind, type TreePlanRow } from '@ordewell/core';
+import { endedShort, asksBelow, blockedByLabel, holdLabel, planStanding, progressText, quietFor, redoneByLabel, waitsForLabel, type ChildPlanEntry, type PlanListRow, type TaskRowView, type TaskStatusKind, type TreePlanRow } from '@ordewell/core';
 import { sanitize } from './ansi';
 import type { TaskView } from './state';
 
@@ -16,10 +16,7 @@ export const inRow = (label: string): string => label.charAt(0).toLowerCase() + 
 
 const oneLine = (text: string): string => sanitize(text).replace(/\s+/g, ' ').trim();
 
-const inside = (failed: number): string => (failed > 0 ? `${failed} failed inside` : '');
-
-/** A task a restart cut did not fail: it waits to be taken up again. */
-const markOf = (row: TaskRowView): TaskStatusKind => (row.interrupted && row.status === 'failed' ? 'awaiting' : row.status);
+const inside = (failed: number, cut = 0): string => [failed > 0 ? `${failed} failed inside` : '', cut > 0 ? `${cut} interrupted inside` : ''].filter(Boolean).join(' · ');
 
 /** How a loop's check stands: "round 2 of 3". */
 const rounds = (row: TaskRowView): string => (row.loop?.role === 'check' && row.loop.state !== 'ended' ? inRow(row.loop.label) : '');
@@ -53,7 +50,8 @@ function ahead(row: TaskRowView, waitsFor: readonly string[]): string {
 function ownWords(row: TaskRowView, task: TaskView, waitsFor: readonly string[], now: number): string {
   switch (row.status) {
     case 'done': return rounds(row);
-    case 'failed': return row.redoneBy ? inRow(redoneByLabel(row.redoneBy)) : rounds(row) || (row.interrupted ? 'interrupted' : 'failed');
+    case 'interrupted':
+    case 'failed': return row.redoneBy ? inRow(redoneByLabel(row.redoneBy)) : rounds(row) || row.status;
     case 'skipped': return 'skipped';
     case 'running':
     case 'quiet': return atWork(row, task, now);
@@ -65,25 +63,25 @@ function ownWords(row: TaskRowView, task: TaskView, waitsFor: readonly string[],
 export function listRowWords(entry: PlanListRow<TaskView>, row: TaskRowView, now: number): RowWords {
   const { standing, task, asks } = entry;
   const say = (mark: TaskStatusKind, text: string): RowWords => ({
-    mark, progress: entry.progress ?? '', text: [text, inside(entry.failedInside)].filter(Boolean).join(' · '),
+    mark, progress: entry.progress ?? '', text: [text, inside(entry.failedInside, entry.interruptedInside)].filter(Boolean).join(' · '),
   });
   // Its subtask, right under it, says why.
-  if (entry.forSubtask) return say(markOf(row), entry.waitsText ?? ownWords(row, task, entry.waitsFor, now));
+  if (entry.forSubtask) return say(row.status, entry.waitsText ?? ownWords(row, task, entry.waitsFor, now));
   if (asks && asks.plan.taskId !== task.id) return say('awaiting', [entry.waitsText, `in ${oneLine(asks.plan.title)}`].filter(Boolean).join(' '));
   if (standing === 'asks') return say('awaiting', entry.waitsText ?? (asks ? 'a question inside' : ownWords(row, task, entry.waitsFor, now) || 'waits for you'));
-  if (standing === 'stuck') return say(row.status === 'failed' ? markOf(row) : 'awaiting', entry.waitsText ?? (ownWords(row, task, entry.waitsFor, now) || 'waits for you'));
-  if (standing === 'with-planner') return say(row.status === 'failed' ? 'failed' : 'running', row.status === 'failed' ? 'failed, its planner is on it' : inRow(entry.answeredBy ?? 'With its planner'));
+  if (standing === 'stuck') return say(endedShort(row.status) ? row.status : 'awaiting', entry.waitsText ?? (ownWords(row, task, entry.waitsFor, now) || 'waits for you'));
+  if (standing === 'with-planner') return say(endedShort(row.status) ? row.status : 'running', endedShort(row.status) ? `${row.status}, its planner is on it` : inRow(entry.answeredBy ?? 'With its planner'));
   if (standing === 'over') {
     if (entry.unmerged) return say('done', 'waits for merge');
-    return row.status === 'done' || row.status === 'skipped' || row.status === 'failed' ? say(markOf(row), ownWords(row, task, [], now)) : say('todo', row.status === 'awaiting' ? 'not finished' : 'not run');
+    return row.status === 'done' || row.status === 'skipped' || endedShort(row.status) ? say(row.status, ownWords(row, task, [], now)) : say('todo', row.status === 'awaiting' ? 'not finished' : 'not run');
   }
   // What goes on by itself asks for nobody.
-  return say(standing === 'waits' && (row.status === 'awaiting' || row.status === 'blocked') ? 'todo' : markOf(row), ownWords(row, task, entry.waitsFor, now));
+  return say(standing === 'waits' && (row.status === 'awaiting' || row.status === 'blocked') ? 'todo' : row.status, ownWords(row, task, entry.waitsFor, now));
 }
 
 /** A subtask under its parent. */
 export function subRowWords(row: TaskRowView, task: TaskView, now: number): RowWords {
-  return { mark: markOf(row), progress: row.delegated?.progress ?? '', text: ownWords(row, task, [], now) };
+  return { mark: row.status, progress: row.delegated?.progress ?? '', text: ownWords(row, task, [], now) };
 }
 
 /** A subplanner inside another, by what its own row said when last read, else by what the tree tells. */
