@@ -1,4 +1,1 @@
-- When a task asks you a question, you can answer it in your own words, not only with yes or no.
-- A subagent takes a few rows and shows what it is about. Tap it to read its whole answer.
-- Code has buttons to copy it and to wrap long lines.
-- Merging says how it went in one clear line.
+- A task that was cut short because Ordewell stopped now reads "interrupted" at the top of its log, not failed.
