@@ -139,6 +139,16 @@ describe('PoolFileSystem', () => {
       expect(result.output).toContain('subdir/nested.txt');
     });
 
+    it('finds a file in a route folder named in brackets, with ripgrep and without it', async () => {
+      fs.mkdirSync(path.join(tmpDir, 'app', '[id]'), { recursive: true });
+      fs.writeFileSync(path.join(tmpDir, 'app', '[id]', '[slug].tsx'), 'x');
+      for (const adapter of [fsAdapter, withoutRipgrep()]) {
+        // Git for Windows' find joins with `/`, ripgrep there with `\`.
+        expect((await adapter.glob('app/[id]/[slug].tsx')).output.split(path.sep).join('/')).toBe('app/[id]/[slug].tsx');
+      }
+      fs.rmSync(path.join(tmpDir, 'app'), { recursive: true });
+    });
+
     // A one-shot plan's slices are sized from these rows (PlanFanOut, ADR-0072 R6), read as the listed directory's.
     it('lists a directory below the workspace relative to that directory, with ripgrep and without it', async () => {
       for (const adapter of [fsAdapter, withoutRipgrep()]) {

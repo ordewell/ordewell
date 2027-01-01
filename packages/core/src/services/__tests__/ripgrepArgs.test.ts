@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'path';
 import { describe, it, expect } from 'vitest';
-import { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, GREP_PCRE_PROBE_ARGS, grepRegexFromProbe, type GrepRegex, toPosixClasses, filterFallbackByAnchoredInclude, globMatcher, applyHeadLimit, printedRows, formatSearchOutput, searchOutcome } from '../ripgrepArgs';
+import { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, globReadings, GREP_PCRE_PROBE_ARGS, grepRegexFromProbe, type GrepRegex, toPosixClasses, filterFallbackByAnchoredInclude, globMatcher, applyHeadLimit, printedRows, formatSearchOutput, searchOutcome } from '../ripgrepArgs';
 import { SEARCH_EXCLUSIONS } from '../../interfaces/IFileSystem';
 
 describe('buildGrepArgs', () => {
@@ -118,6 +118,30 @@ describe('a glob that begins with ./', () => {
 
   it('leaves every other glob as it is', () => {
     for (const glob of ['src/*.ts', '*.ts', '.github/**', '../src/*.ts', '**/./x']) expect(buildGlobArgs(glob, '/repo')).toContain(glob);
+  });
+});
+
+describe('a glob with brackets', () => {
+  const globs = (args: string[]) => args.filter((arg, i) => args[i - 1] === '--glob' && !arg.startsWith('!**/'));
+
+  it('is given as a set and as the name of a route folder', () => {
+    expect(globs(buildGlobArgs('app/[id]/page.tsx', '/repo'))).toEqual(['app/[id]/page.tsx', 'app/[[]id[]]/page.tsx']);
+    expect(globs(buildGrepArgs('TODO', { include: './[id].tsx' }, '/repo').args)).toEqual(['/[id].tsx', '/[[]id[]].tsx']);
+    expect(buildFallbackGrepArgs('TODO', { include: '[id].tsx' }, '/repo')).toEqual(expect.arrayContaining(['--include=[id].tsx', '--include=[[]id[]].tsx']));
+  });
+
+  it('is a name alone where ripgrep would refuse the set, and a set alone after a dot', () => {
+    expect(globReadings('app/[user-id]/page.tsx')).toEqual(['app/[[]user-id[]]/page.tsx']);
+    expect(globReadings('app/[id]/*.[jt]sx')).toEqual(['app/[id]/*.[jt]sx', 'app/[[]id[]]/*.[jt]sx']);
+    for (const glob of ['**/*.[jt]s', 'src/**/*.ts', 'app/\\[id\\]/page.tsx']) expect(globReadings(glob)).toEqual([glob]);
+  });
+
+  // A `]` first in a set is one of its members, so `[]` and `[!]` open a set that is never closed.
+  it('is a name alone where a bracket is never closed', () => {
+    expect(globReadings('src/[a')).toEqual(['src/[[]a']);
+    expect(globReadings('a[]/[!]/[^]')).toEqual(['a[[][]]/[[]![]]/[[]^[]]']);
+    expect(globReadings('[id]/[a')).toEqual(['[[]id[]]/[[]a']);
+    for (const set of ['[]]', '[!]]', '[[]', '[!a-z]']) expect(globReadings(`x${set}`)[0]).toBe(`x${set}`);
   });
 });
 
