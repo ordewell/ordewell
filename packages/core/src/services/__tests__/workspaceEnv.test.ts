@@ -413,4 +413,14 @@ describe('parseEnvFile', () => {
 
     expect(env).toEqual({ A: 'https://proxy.example', B: 'x # y', C: '', D: "don't", E: 'a#b', F: '{"a": "# 1"}', G: 'C:\\dir\\' });
   });
+
+  it('keeps a `#` after quotes that need no escape inside a quoted value', () => {
+    const env = parseEnvFile([
+      'A="{"a": "x # 1"}"',
+      'B="{"name":"issue #5"}" # a note',
+      'C="say "hi # there" ok"',
+    ].join('\n'), {}, '/h');
+
+    expect(env).toEqual({ A: '{"a": "x # 1"}', B: '{"name":"issue #5"}', C: 'say "hi # there" ok' });
+  });
 });

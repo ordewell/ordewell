@@ -335,8 +335,11 @@ export function parseEnvFile(content: string, context: NodeJS.ProcessEnv, home: 
       const end = rest.indexOf("'", 1);
       env[key] = end > 0 ? rest.slice(1, end) : rest.slice(1);
     } else if (rest.startsWith('"')) {
-      const end = rest.lastIndexOf('"');
-      env[key] = expand((end > 0 ? rest.slice(1, end) : rest.slice(1)).replace(/\\n/g, '\n').replace(/\\"/g, '"'));
+      // Quotes inside need no escape here (`"{"a": "x # 1"}"`), so a `#` starts
+      // a comment only right after a quote; any other is the value's own.
+      const quoted = rest.endsWith('"') ? rest : raw.trim();
+      const end = quoted.lastIndexOf('"');
+      env[key] = expand((end > 0 ? quoted.slice(1, end) : quoted.slice(1)).replace(/\\n/g, '\n').replace(/\\"/g, '"'));
     } else {
       // Read apart from quotes: in `don't # note` one is never closed.
       env[key] = expand(raw.replace(/\s#.*$/, '').trim());
