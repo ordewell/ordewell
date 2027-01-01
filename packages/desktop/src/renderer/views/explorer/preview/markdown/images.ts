@@ -35,7 +35,8 @@ export function pickCandidate(srcset: string, pixelRatio = 1): string | undefine
   const candidates = [...srcset.matchAll(CANDIDATE)].map(([, url = '', described = '']) => {
     const descriptor = described.split(/\s+/)[0] || '1x';
     const amount = Number.parseFloat(descriptor);
-    return { url: url.replace(/,+$/, ''), density: descriptor.endsWith('x') ? amount : Number.NaN, width: descriptor.endsWith('w') ? amount : Number.NaN };
+    // The lookbehind: `,+$` alone starts over at every comma of a long run inside the URL.
+    return { url: url.replace(/(?<!,),+$/, ''), density: descriptor.endsWith('x') ? amount : Number.NaN, width: descriptor.endsWith('w') ? amount : Number.NaN };
   });
   if (candidates.length === 0) return undefined;
   const widths = candidates.filter((candidate) => !Number.isNaN(candidate.width));

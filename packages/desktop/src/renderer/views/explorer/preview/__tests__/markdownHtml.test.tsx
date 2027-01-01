@@ -257,6 +257,9 @@ describe('pictures', () => {
     expect(pickCandidate('a.png, b.png 2x', 2)).toBe('b.png');
     expect(pickCandidate('a.png 1x,b.png 2x', 2)).toBe('b.png');
     expect(pickCandidate(' , ')).toBeUndefined();
+    // No stopwatch: in one pass this takes a moment, and a strip that rescans the run from each comma takes minutes.
+    const long = `a${','.repeat(1_000_000)}b`;
+    expect(pickCandidate(long)).toBe(long);
   });
 
   it('draws an image from raw HTML and from Markdown the same way, sized as the file says', async () => {
