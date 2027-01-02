@@ -608,9 +608,16 @@ export function createSession(deps: SessionDeps): Session {
     skillsAt: (roots) => (deps.skillsService ?? new SkillsService(roots)).forRoot(roots),
     previousAttemptFromLog: (taskId) => lastAttemptDigest(session.taskLogLocation, taskId),
     previousHandoffFromLog: (taskId) => {
-      const attempt = session.taskLogAttempts(taskId).at(-1);
-      if (attempt === undefined) return undefined;
-      return session.taskLog(taskId, attempt).filter((e): e is Extract<TaskLogEvent, { type: 'handoff' }> => e.type === 'handoff').at(-1)?.handoff;
+      // The newest attempt may be the one a reload cut, with no handoff of
+      // its own; the last handoff in the logs is the previous round's.
+      const attempts = session.taskLogAttempts(taskId);
+      for (let i = attempts.length - 1; i >= 0; i--) {
+        const handoff = session.taskLog(taskId, attempts[i])
+          .filter((e): e is Extract<TaskLogEvent, { type: 'handoff' }> => e.type === 'handoff')
+          .at(-1)?.handoff;
+        if (handoff) return handoff;
+      }
+      return undefined;
     },
     lastLoggedAttempt: (taskId) => session.taskLogAttempts(taskId).at(-1) ?? 0,
     runSettings: () => session.planState?.runSettings,
