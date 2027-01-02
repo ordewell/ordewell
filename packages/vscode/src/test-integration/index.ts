@@ -1,4 +1,5 @@
 import * as assert from 'assert';
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -7,6 +8,7 @@ import * as vscode from 'vscode';
 import { RunnerRegistry, StructuredRunner, TaskOrchestrator, createTask, type Task } from '@ordewell/core';
 import { fakeConfig } from '@ordewell/core/testing';
 import { VsCodeConfig } from '../adapters/VsCodeConfig';
+import { VsCodeFileSystem } from '../adapters/VsCodeFileSystem';
 import { loginPlanner, type PlannerLoginDeps } from '../plan/PlannerLogin';
 
 const PROBE_FILE = 'integration-probe.txt';
@@ -368,6 +370,35 @@ async function realAgentReachesAPassVerdict(): Promise<void> {
   console.log(`  ✓ real agent did the work and reached a pass verdict — ${verdict?.reason}`);
 }
 
+/** `findFiles` searches the open folders whatever root it is asked about, and reads no `.gitignore`: only the real one shows either. */
+async function plannerGlobKeepsToItsRootAndToGitignore(): Promise<void> {
+  const workspace = process.env.ORDEWELL_TEST_WORKSPACE!;
+  const project = path.join(workspace, 'glob-proof');
+  const worktree = path.join(workspace, '.ordewell', 'worktrees', 'glob-proof', 'task');
+  const put = (root: string, file: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), 'x\n');
+  };
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: project, stdio: 'ignore' });
+  scratchDirs.push(project, path.join(workspace, '.ordewell', 'worktrees', 'glob-proof'));
+
+  put(project, 'kept.globproof');
+  put(project, '.gitignore');
+  fs.writeFileSync(path.join(project, '.gitignore'), 'built/\n');
+  for (const name of ['a', 'b', 'c']) put(project, `built/${name}.globproof`);
+  git('init', '-q');
+  git('commit', '-q', '--allow-empty', '-m', 'x');
+  git('worktree', 'add', '-q', worktree);
+  put(worktree, 'src/only-here.globproof');
+
+  const planner = new VsCodeFileSystem();
+  const listed = async (fs: VsCodeFileSystem, headLimit?: number) => (await fs.glob('**/*.globproof', { headLimit })).output.replace(/\\/g, '/');
+  assert.strictEqual(await listed(planner.rootedAt(worktree)), 'src/only-here.globproof', 'a subplanner\'s glob searches its own worktree');
+  assert.strictEqual(await listed(planner), 'glob-proof/kept.globproof', 'the planner\'s glob lists no file .gitignore hides');
+  assert.strictEqual(await listed(planner, 1), 'glob-proof/kept.globproof', 'ignored files do not take up the list\'s room');
+  console.log('  ✓ the planner\'s glob keeps to its own root and to .gitignore');
+}
+
 export async function run(): Promise<void> {
   // These six proofs drive the POSIX wrapper with fake POSIX shell agents. On a
   // Windows host loginPlanner would pick the cmd.exe wrapper and /bin/sh does
@@ -391,6 +422,7 @@ export async function run(): Promise<void> {
     ['a fake claude on PATH completes through task_complete', fakeClaudeCompletesThroughTheTool],
     ['the notify command is read from the user setting alone', notifyCommandIsTheUsersAlone],
     ['a real agent reaches a pass verdict', realAgentReachesAPassVerdict],
+    ['the planner\'s glob keeps to its root and to .gitignore', plannerGlobKeepsToItsRootAndToGitignore],
   ];
 
   try {
@@ -400,6 +432,13 @@ export async function run(): Promise<void> {
     }
     console.log('\nall integration scenarios passed');
   } finally {
-    for (const dir of scratchDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+    for (const dir of scratchDirs.splice(0)) {
+      // On Windows VS Code's git extension can still hold a repository a scenario made: as in runTest.ts, a folder left behind is no failure.
+      try {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+      } catch (err) {
+        console.warn(`Could not remove ${dir}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
   }
 }

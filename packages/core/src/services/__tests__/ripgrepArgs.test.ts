@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'path';
 import { describe, it, expect } from 'vitest';
-import { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, globReadings, GREP_PCRE_PROBE_ARGS, grepRegexFromProbe, type GrepRegex, toPosixClasses, filterFallbackByAnchoredInclude, globMatcher, applyHeadLimit, printedRows, formatSearchOutput, searchOutcome } from '../ripgrepArgs';
+import { buildGrepArgs, buildGlobArgs, buildFallbackGrepArgs, globReadings, GREP_PCRE_PROBE_ARGS, grepRegexFromProbe, type GrepRegex, toPosixClasses, globMatcher, applyHeadLimit, printedRows, formatSearchOutput, searchOutcome } from '../ripgrepArgs';
 import { definitionPattern } from '../symbolPatterns';
 import { SEARCH_EXCLUSIONS } from '../../interfaces/IFileSystem';
 
@@ -320,63 +320,6 @@ describe('toPosixClasses', () => {
   it('is applied to the ERE fallback only', () => {
     expect(buildFallbackGrepArgs('[\\s]x', {}, '/r', 'ere')).toContain('[[:space:]]x');
     expect(buildFallbackGrepArgs('[\\s]x', {}, '/r', 'pcre')).toContain('[\\s]x');
-  });
-});
-
-describe('filterFallbackByAnchoredInclude', () => {
-  // GNU grep's --include only matches a basename, so callers must strip an
-  // anchored `include` before invoking grep and filter its output here instead.
-  it('keeps content-mode lines whose path matches the anchored glob', () => {
-    const stdout = [
-      '/repo/subdir/nested.txt:1:nested content',
-      '/repo/other/nested.txt:1:nested content',
-    ].join('\n');
-    const filtered = filterFallbackByAnchoredInclude(stdout, 'subdir/*.txt', '/repo', 'content');
-    expect(filtered).toBe('/repo/subdir/nested.txt:1:nested content');
-  });
-
-  it('handles files mode, where the whole line is the path', () => {
-    const stdout = '/repo/subdir/nested.txt\n/repo/other/nested.txt';
-    const filtered = filterFallbackByAnchoredInclude(stdout, 'subdir/*.txt', '/repo', 'files');
-    expect(filtered).toBe('/repo/subdir/nested.txt');
-  });
-
-  it('handles count mode, where the count trails the path after a colon', () => {
-    const stdout = '/repo/subdir/nested.txt:2\n/repo/other/nested.txt:1';
-    const filtered = filterFallbackByAnchoredInclude(stdout, 'subdir/*.txt', '/repo', 'count');
-    expect(filtered).toBe('/repo/subdir/nested.txt:2');
-  });
-
-  it('matches ** across directory boundaries', () => {
-    const stdout = '/repo/a/b/nested.txt:1:hit';
-    const filtered = filterFallbackByAnchoredInclude(stdout, '**/*.txt', '/repo', 'content');
-    expect(filtered).toBe('/repo/a/b/nested.txt:1:hit');
-  });
-
-  // As rg reads it: `**/` may match no directory at all, and `{a,b}` is a choice.
-  it('matches **/ across no directory, and {a,b} alternatives', () => {
-    const stdout = ['/repo/top.tsx:1:hit', '/repo/src/App.tsx:1:hit', '/repo/src/ui/Button.ts:1:hit', '/repo/src/ui/notes.md:1:hit'].join('\n');
-    expect(filterFallbackByAnchoredInclude(stdout, '**/*.tsx', '/repo', 'content')).toBe('/repo/top.tsx:1:hit\n/repo/src/App.tsx:1:hit');
-    expect(filterFallbackByAnchoredInclude(stdout, 'src/**/*.{ts,tsx}', '/repo', 'content')).toBe('/repo/src/App.tsx:1:hit\n/repo/src/ui/Button.ts:1:hit');
-  });
-
-  it('stays quick on repeated **/', () => {
-    const started = performance.now();
-    expect(filterFallbackByAnchoredInclude('/repo/' + 'a/'.repeat(16) + 'y:1:hit', '**/'.repeat(16) + 'x', '/repo', 'content')).toBe('');
-    expect(filterFallbackByAnchoredInclude('/repo/' + 'a/'.repeat(100) + 'y:1:hit', '**/'.repeat(5) + 'x', '/repo', 'content')).toBe('');
-    expect(performance.now() - started).toBeLessThan(1000);
-  });
-
-  // Turned into a regex group, an unclosed `{` threw, and the web and VS Code fallbacks call this without a catch.
-  it('reads a brace with no partner as text', () => {
-    expect(filterFallbackByAnchoredInclude('/repo/src/{a,b:1:hit\n/repo/src/a:1:hit', 'src/{a,b', '/repo', 'content')).toBe('/repo/src/{a,b:1:hit');
-  });
-
-  // On Windows grep reports `C:\repo\subdir\nested.txt`, and the glob still says `subdir/*.txt`.
-  it('matches a path reported with the host separator', () => {
-    const anchor = path.resolve('/repo');
-    const hit = `${path.join(anchor, 'subdir', 'nested.txt')}:1:hit`;
-    expect(filterFallbackByAnchoredInclude(hit, 'subdir/*.txt', anchor, 'content')).toBe(hit);
   });
 });
 

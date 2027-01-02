@@ -227,9 +227,9 @@ export interface RipgrepScope {
  * matches, and with `**\/*` whole ignored folders, so `glob` narrows by rg's
  * file types, which do not, and by path afterwards.
  */
-export function ripgrepScope(target: { root: string; anchor: string }, worktree: string, glob?: string): RipgrepScope {
+export function ripgrepScope(target: { root: string; anchor: string }, worktree: string, glob?: string, { hidden = true } = {}): RipgrepScope {
   // `--hidden` shows a linked worktree's `.git`, a file that the exclusions, which are folders, leave in.
-  const args = ['--hidden', ...requireGitArgs(target.anchor, worktree), '--glob', '!**/.git'];
+  const args = [...(hidden ? ['--hidden'] : []), ...requireGitArgs(target.anchor, worktree), '--glob', '!**/.git'];
   if (glob === undefined || glob.startsWith('!')) return { args, glob };
   // rg searches a file it is given by name whatever the glob says.
   if (target.root !== target.anchor) return { args };

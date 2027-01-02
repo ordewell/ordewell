@@ -71,7 +71,7 @@ export const RESEARCH_TOOLS: ResearchToolSpec[] = [
   },
   {
     name: 'glob',
-    description: 'Find files matching a glob pattern (e.g. "src/**/*.ts"). Uses ripgrep for speed. When to use: find files by name/path pattern. When NOT to use: searching file contents (use grep) or browsing directory layout (use list_dir).',
+    description: 'Find files matching a glob pattern (e.g. "src/**/*.ts"). Skips gitignored files. When to use: find files by name/path pattern. When NOT to use: searching file contents (use grep) or browsing directory layout (use list_dir).',
     properties: {
       pattern: { type: 'string', description: 'Glob pattern' },
       path: { type: 'string', description: 'Directory to search under (default: workspace root). Paths outside the workspace require user approval.' },
