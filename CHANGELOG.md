@@ -8,6 +8,26 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.20.6] - 2027-01-02
+
+**Ordewell's built-in agent finds your files again when ripgrep is installed.**
+
+The built-in agent is the one that runs on your own API key. If your tasks run with
+Claude Code, Codex or another agent, this fault did not touch you.
+
+### Fixed
+
+- With ripgrep installed, the built-in agent's searches did not work in a task that has
+  its own copy of your project, which is the usual way. Text search found nothing. File
+  search found nothing inside folders, unless it asked for every file. The agent was told
+  that nothing matched, so it could miss code or need more steps. This was so since
+  0.13.4, in November. Both searches now find your files (#1042).
+- The built-in agent's searches leave out files that git ignores. Before, a list of all
+  files could name them, and on a computer without ripgrep a text search could show what
+  is in them, such as the keys in an `.env` file (#1042).
+- When the built-in agent uses a file pattern that cannot be read, it is told so. Before,
+  it was told that no file matched (#1042).
+
 ## [0.20.5] - 2027-01-02
 
 **A task that was cut short now reads "interrupted", not failed, in the desktop app, in
