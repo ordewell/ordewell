@@ -146,6 +146,15 @@ describe('VS Code with no saved runner choice enables the installed agents', () 
     expect(h.session.planState?.runners).toEqual(['codex']);
   });
 
+  // The runner list takes longer than the probe: until it is drawn the chat names no runner,
+  // and the empty plan's own list is nobody's choice either.
+  it('a first goal with no runner named plans with every enabled one', async () => {
+    await detectInstalledPlanner(only('claude-code', 'codex'));
+    const h = harness();
+    await handleStartPlanning('Build a ledger', h.deps);
+    expect(h.session.planState?.runners).toEqual(['claude-code', 'codex']);
+  });
+
   it('a Claude-only host is unchanged', async () => {
     await detectInstalledPlanner(only('claude-code'));
     const h = harness();

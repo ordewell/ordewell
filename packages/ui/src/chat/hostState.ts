@@ -1,6 +1,6 @@
 import type { AccountLimitSnapshot, Attachment, GlobalRunSettings, IsolationPreview, LastGoal } from '@ordewell/core';
 import type { SurfacePlan, DiscoveredModel, RunnerId, RunnerSignIn, RunActivity, RunView, RunTask, AiProvider } from '@ordewell/core';
-import { DEFAULT_RUNNERS, EMPTY_HOLD, EMPTY_RUN, IDLE_ACTIVITY, type PromptHold } from '@ordewell/core/plan-utils';
+import { EMPTY_HOLD, EMPTY_RUN, IDLE_ACTIVITY, type PromptHold } from '@ordewell/core/plan-utils';
 import type { HostToWebview, PlannerBackend, RunnerMeta, SharedPrompt } from '../shared/protocol';
 import { applyConversationPatch, EMPTY_PATCHED_VIEW, type PatchedView } from '../shared/conversationPatch';
 import { appendTaskOutput, type TaskOutputMap } from './taskOutput';
@@ -193,7 +193,8 @@ export const INITIAL_HOST_STATE: HostState = {
   modelsByRunner: {},
   modelAllowlist: {},
   runnerList: [],
-  enabledRunnerIds: [...DEFAULT_RUNNERS],
+  // Empty until the host lists them: a message names these as the person's own.
+  enabledRunnerIds: [],
   pendingRunners: {},
   pendingPlanner: null,
   held: EMPTY_HOLD,

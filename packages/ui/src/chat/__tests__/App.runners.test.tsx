@@ -30,6 +30,14 @@ describe('the Runners block', () => {
     render(<App />);
   });
 
+  it('names no runner with a message sent before the host has listed any', () => {
+    const box = document.querySelector('.chat-input-row textarea')!;
+    fireEvent.change(box, { target: { value: 'Add a login page' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+
+    expect(api.post).toHaveBeenCalledWith({ type: 'sendMessage', text: 'Add a login page', runners: [], typed: true });
+  });
+
   it('offers an installed runner that is off, in a state of its own', () => {
     installedList();
 

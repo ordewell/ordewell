@@ -989,6 +989,8 @@ describe('the Settings view', () => {
     it('holds a new session\'s switch, shows it in the chat too, and starts the session with it', async () => {
       const { w } = await mount();
       const host = daemonHost(WORKSPACE);
+      // The chat beside the Settings tab, which is what reads the pills' list.
+      await act(() => host.handle({ type: 'ready' }));
       await screen.findByRole('checkbox', { name: /Gemini CLI/ });
       await settled();
       expect(gemini().checked).toBe(true);

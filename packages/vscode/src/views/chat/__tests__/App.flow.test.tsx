@@ -243,7 +243,8 @@ describe('chat plan flow', () => {
     type('proceed');
 
     const sent = api.postMessage.mock.calls.map((c) => c[0]).find((m) => m.type === 'sendMessage' && m.text === 'proceed');
-    expect(sent).toEqual({ type: 'sendMessage', text: 'proceed', runners: ['claude-code'], typed: true });
+    // No runner list was posted, so the chat names none.
+    expect(sent).toEqual({ type: 'sendMessage', text: 'proceed', runners: [], typed: true });
   });
 
   it('sends a message that starts with "retry " to the planner, not as a task retry', () => {
@@ -253,7 +254,7 @@ describe('chat plan flow', () => {
     type('retry the parser with a stricter grammar');
 
     expect(api.postMessage).toHaveBeenCalledWith({
-      type: 'sendMessage', text: 'retry the parser with a stricter grammar', runners: ['claude-code'], typed: true,
+      type: 'sendMessage', text: 'retry the parser with a stricter grammar', runners: [], typed: true,
     });
   });
 

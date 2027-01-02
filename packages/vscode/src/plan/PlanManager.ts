@@ -206,7 +206,9 @@ export async function handleStartPlanning(
 ): Promise<TurnOutcome> {
   if (!admitWorkspaceFolder()) return REFUSED_TURN;
   userSpokeHere(deps);
-  const runners = resolveRunnerSet(deps, pendingRunners, deps.getCurrentPlan().runners);
+  const prior = deps.getCurrentPlan();
+  // A plan with no tasks carries the built-in default, which is no selection to keep.
+  const runners = resolveRunnerSet(deps, pendingRunners, prior.tasks.length > 0 ? prior.runners : undefined);
   if (!runners) {
     return REFUSED_TURN;
   }
