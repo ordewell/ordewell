@@ -1665,6 +1665,8 @@ export class DaemonSessionHost {
     const attachments = files?.length ? { attachments: [...files] } : {};
     let outcome: TurnOutcome = { ok: true };
     const queuedBefore = this.queuedTurns;
+    /** A first message the daemon refused and kept no session of: nothing was sent, so the composer takes it back. */
+    let refused = false;
     await this.plannerTurn(async (sessionId) => {
       let response: PlanResponse;
       if (this.fresh && this.unconfirmed === sessionId) {
@@ -1678,7 +1680,9 @@ export class DaemonSessionHost {
         if (sessionId !== this.sessionId) return;
         // The chat sends the runners its pills have on, including a click still
         // being saved; the daemon's list is only the fallback (as VS Code does).
-        const chosen = runners ?? this.snapshot.state.enabledRunnerIds;
+        // Pills short of this session's whole list are no pick of anyone's, so
+        // none is named then and the daemon plans with what is enabled.
+        const chosen = this.agents.showsRunnersOf(sessionId) ? runners ?? this.snapshot.state.enabledRunnerIds : [];
         // Picked before the first message: the session starts with it, and no other session's choice moves (ADR-0085).
         const heldPlanner = this.heldPlanner;
         const planner = heldPlanner.current;
@@ -1709,7 +1713,7 @@ export class DaemonSessionHost {
             // The next send asks for the session first, so it can never plan anew over one that is there after all.
             if (sessionId === this.sessionId) this.unconfirmed = sessionId;
             unknown = this.lostMessage(how, error);
-          } else if (sessionId === this.sessionId) await this.firstTurnFailed(sessionId, text, error, heldPlanner, planner, heldRunners);
+          } else if (sessionId === this.sessionId) refused = await this.firstTurnFailed(sessionId, text, error, heldPlanner, planner, heldRunners);
           // Left meanwhile, a session the daemon may not hold cannot be written to.
           else heldRunners.drop();
           this.unsent(sessionId, heldPlanner, heldRunners);
@@ -1744,8 +1748,8 @@ export class DaemonSessionHost {
     }, (error) => {
       // A Send now's message the chat gives back to the composer instead. The
       // socket can say a queued turn opened before this answer arrives.
-      if (this.queuedTurns === queuedBefore) this.showError(error, now ? undefined : text);
-      outcome = { ok: false, ...(error instanceof DaemonRefusal ? { code: error.code } : {}), ...(error instanceof LostCall ? { unsent: true } : {}) };
+      if (this.queuedTurns === queuedBefore) this.showError(error, now || refused ? undefined : text);
+      outcome = { ok: false, ...(error instanceof DaemonRefusal ? { code: error.code } : {}), ...(error instanceof LostCall || refused ? { unsent: true } : {}) };
     });
     return outcome;
   }
@@ -1758,34 +1762,40 @@ export class DaemonSessionHost {
    * session from now on; a refusal that came before admission (no runner
    * enabled, say) left the daemon none, which only it can say. A daemon that
    * cannot be asked (it died in the turn) is asked again before the next send.
+   * True when the daemon says it holds no such session: nothing came of it.
    */
-  private async firstTurnFailed(sessionId: string, goal: string, error: unknown, heldPlanner: HeldPlannerChoice, planner: SessionPlannerChoice | null, heldRunners: HeldRunnerList): Promise<void> {
+  private async firstTurnFailed(sessionId: string, goal: string, error: unknown, heldPlanner: HeldPlannerChoice, planner: SessionPlannerChoice | null, heldRunners: HeldRunnerList): Promise<boolean> {
     // Until a session is known to have come of it, the runner list stays held: the next send carries it all.
-    if (error instanceof DaemonRefusal && error.code === 'planner_not_ready') return heldRunners.unsend();
+    const stayHeld = (none = false): boolean => {
+      heldRunners.unsend();
+      return none;
+    };
+    if (error instanceof DaemonRefusal && error.code === 'planner_not_ready') return stayHeld();
     // A saved session under this id that the daemon does not hold: it is continued, not planned anew.
     if (error instanceof DaemonRefusal && error.code === 'session_exists') {
       this.unconfirmed = sessionId;
-      return heldRunners.unsend();
+      return stayHeld();
     }
     // No answer at all: the daemon died in the turn. The one started in its place could say the session is
     // saved, but does not hold it: the next send loads it first.
     if (error instanceof DaemonRefusal && error.status === undefined) {
       if (sessionId === this.sessionId) this.unconfirmed = sessionId;
-      return heldRunners.unsend();
+      return stayHeld();
     }
     try {
       await this.call('sessions.get', { id: sessionId, workspace: this.workspace });
     } catch (lookup) {
       if (sessionId === this.sessionId && !isNotFound(lookup)) this.unconfirmed = sessionId;
-      return heldRunners.unsend();
+      return stayHeld(isNotFound(lookup));
     }
     // Started with the list and planner it was sent with: what was switched or
     // picked since is owed to it, the window still on it or not.
     this.releaseHeldRunners(sessionId, heldRunners);
     this.releaseHeldPlanner(sessionId, heldPlanner, planner);
-    if (sessionId !== this.sessionId) return;
+    if (sessionId !== this.sessionId) return false;
     this.fresh = false;
     this.update({ goal });
+    return false;
   }
 
   /**

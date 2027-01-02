@@ -91,7 +91,7 @@ export class AgentDetection {
   /** The open session's settings as last answered, the base a planner model held for a new session is read against. */
   private settings: SettingsResponse | null = null;
   /** The runner list last drawn, with the read it came from, so a list held for a new session can be drawn over it again. */
-  private runnersDrawn: { run: number; data: RunnersResponse } | null = null;
+  private runnersDrawn: { run: number; sessionId: string | undefined; data: RunnersResponse } | null = null;
   /**
    * The vendors the catalog last named, drawn again over every later read until
    * its answer replaces them: a planner pick or a settings change asks the
@@ -167,6 +167,16 @@ export class AgentDetection {
   showRunners(): void {
     const drawn = this.runnersDrawn;
     if (drawn && drawn.run === this.run) this.emitRunners(drawn.data);
+  }
+
+  /**
+   * Whether the pills show `sessionId`'s whole list as it stands: not before
+   * its first answer, not while a session left's or one from before a change
+   * is still drawn, and not while an agent still being probed is missing.
+   */
+  showsRunnersOf(sessionId: string): boolean {
+    const drawn = this.runnersDrawn;
+    return drawn?.run === this.run && drawn.sessionId === sessionId && !drawn.data.pendingRunners?.length;
   }
 
   /** The planner model the pickers show: a held pick's over the catalog's, which answers for the daemon's default. */
@@ -447,7 +457,7 @@ export class AgentDetection {
       // installed: the chat keeps detecting until one answers, or the last read.
       if (!last && data.runners.length === 0 && data.pendingRunners?.length) return;
       runners = data;
-      this.runnersDrawn = { run, data };
+      this.runnersDrawn = { run, sessionId, data };
       this.emitRunners(data);
       publish();
     };
