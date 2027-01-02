@@ -8,6 +8,44 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.20.5] - 2027-01-02
+
+**A task that was cut short now reads "interrupted", not failed, in the desktop app, in
+VS Code and in the terminal. The planner finds files in folders with brackets in their
+name, as Next.js uses for routes.**
+
+### Changed
+
+- A command that gets an option without its value now stops and names the option. Before,
+  `ordewell stop --session-id` with nothing after it acted on your last session
+  (#1005; thanks @Beehtrix).
+
+### Fixed
+
+- A task that was cut short because Ordewell stopped reads "interrupted", not failed, in
+  the plan, on its card and under **Needs you**. `ordewell status`, `ordewell run` and
+  `ordewell report` count it apart from the tasks that failed. You can still resume or
+  retry it (#1032).
+- The planner finds files in folders such as `app/[id]/`. Before, it was told that no file
+  matched (#1033; thanks @FayazNoor).
+- In the terminal app, lists and code indented with tabs keep their depth, in replies and
+  in text you paste (#1034; thanks @FayazNoor).
+- A comment after a value in `.ordewell/env` is no longer read as part of the value
+  (#1035; thanks @FayazNoor).
+- Ordewell tells you to run `direnv allow` also when the path of your project has a space
+  in it (#1036; thanks @FayazNoor).
+- When the planner looks up a name, it also finds C macros, generic Kotlin functions, Lua
+  methods and Java annotations (#1039; thanks @FayazNoor).
+- In the desktop app, a CSV file with semicolons opens in its columns when a title or a
+  blank line stands above the table (#1038; thanks @FayazNoor).
+- In the desktop app's Markdown preview, a picture with a comma in its address shows as
+  the README asks (#1037; thanks @FayazNoor).
+
+**In the next version of the iPhone app**
+
+- A task that was cut short reads "interrupted" in the plan, under Needs you and in
+  notifications (#1032).
+
 ## [0.20.4] - 2026-12-31
 
 **Every notice in the desktop app can be closed or goes away by itself, and

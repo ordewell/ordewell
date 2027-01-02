@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [0.20.5] - 2027-01-02
+
+**A task that was cut short now reads "interrupted", not failed. The planner finds files
+in folders with brackets in their name, as Next.js uses for routes.**
+
+### Fixed
+
+- A task that was cut short because Ordewell stopped reads "interrupted", not failed, on
+  its card and in the summary of the plan. You can still retry it (#1032).
+- The planner finds files in folders such as `app/[id]/`. Before, it was told that no file
+  matched (#1033; thanks @FayazNoor).
+- A comment after a value in `.ordewell/env` is no longer read as part of the value
+  (#1035; thanks @FayazNoor).
+- Ordewell tells you to run `direnv allow` also when the path of your project has a space
+  in it (#1036; thanks @FayazNoor).
+- When the planner looks up a name, it also finds C macros, generic Kotlin functions, Lua
+  methods and Java annotations (#1039; thanks @FayazNoor).
+
 ## [0.20.4] - 2026-12-31
 
 ### Fixed

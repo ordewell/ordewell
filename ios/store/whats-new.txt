@@ -1,1 +1,1 @@
-- A task that was cut short because Ordewell stopped now reads "interrupted" at the top of its log, not failed.
+- A task that was cut short because Ordewell stopped now reads "interrupted", not failed: in the plan, under Needs you, in its log and in notifications.
