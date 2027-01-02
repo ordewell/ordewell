@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach } from 'vitest';
@@ -10,6 +11,17 @@ const made: string[] = [];
 afterEach(async () => {
   await Promise.all(made.splice(0).map((dir) => removeDir(dir)));
 });
+
+/** A PATH that has git and grep but no rg, so the fallback runs whatever the host has. POSIX only: it links the programs. */
+export function pathWithoutRg(root: string): string {
+  const bin = path.join(root, 'bin');
+  mkdirSync(bin, { recursive: true });
+  for (const tool of ['grep', 'git']) {
+    const real = execFileSync('which', [tool], { encoding: 'utf8' }).trim();
+    if (!existsSync(path.join(bin, tool))) symlinkSync(real, path.join(bin, tool));
+  }
+  return bin;
+}
 
 /** A worktree and an output directory beside it (never inside), under a scratch directory of their own. */
 export function scratch(): { root: string; worktree: string; outputDir: string; context: ToolContext } {
