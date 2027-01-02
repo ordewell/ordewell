@@ -11,7 +11,7 @@ While Ordewell is pre-1.0, minor versions may contain breaking changes.
 ## [0.20.5] - 2027-01-02
 
 **A task that was cut short now reads "interrupted", not failed, in the desktop app, in
-VS Code and in the terminal. Searches find files in folders with brackets in their
+VS Code and in the terminal. The planner finds files in folders with brackets in their
 name, as Next.js uses for routes.**
 
 ### Changed
@@ -26,8 +26,8 @@ name, as Next.js uses for routes.**
   the plan, on its card and under **Needs you**. `ordewell status`, `ordewell run` and
   `ordewell report` count it apart from the tasks that failed. You can still resume or
   retry it (#1032).
-- The planner and the built-in agent find files in folders such as `app/[id]/`. Before,
-  they were told that no file matched (#1033; thanks @FayazNoor).
+- The planner finds files in folders such as `app/[id]/`. Before, it was told that no file
+  matched (#1033; thanks @FayazNoor).
 - In the terminal app, lists and code indented with tabs keep their depth, in replies and
   in text you paste (#1034; thanks @FayazNoor).
 - A comment after a value in `.ordewell/env` is no longer read as part of the value
