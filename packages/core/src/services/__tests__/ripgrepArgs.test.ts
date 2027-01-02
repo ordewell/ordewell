@@ -351,9 +351,9 @@ describe('formatSearchOutput', () => {
     expect(formatSearchOutput(capped, '/repo', { emptyMessage: 'none', sep: '/' })).toBe('src/a.ts:1:hit');
   });
 
-  it('strips a Windows root however the search joined it: ripgrep with `\\`, Git for Windows\' grep with `/`', () => {
-    const capped = applyHeadLimit('C:\\repo\\src\\a.ts:1:hit\nC:\\repo/src/b.ts:2:hit\nC:\\other\\c.ts:3:hit', 100);
-    expect(formatSearchOutput(capped, 'C:\\repo', { emptyMessage: 'none', sep: '\\' })).toBe('src\\a.ts:1:hit\nsrc/b.ts:2:hit\nC:\\other\\c.ts:3:hit');
+  it('strips a Windows root however the search joined it: with `\\`, or as Git for Windows\' grep and ripgrep do with `/`', () => {
+    const capped = applyHeadLimit('C:\\repo\\src\\a.ts:1:hit\nC:\\repo/src/b.ts:2:hit\nC:/repo/src/d.ts:4:hit\nC:\\other\\c.ts:3:hit', 100);
+    expect(formatSearchOutput(capped, 'C:\\repo', { emptyMessage: 'none', sep: '\\' })).toBe('src\\a.ts:1:hit\nsrc/b.ts:2:hit\nsrc/d.ts:4:hit\nC:\\other\\c.ts:3:hit');
   });
 
   it('says so when rows were dropped — a silent cut reads as a complete answer', () => {

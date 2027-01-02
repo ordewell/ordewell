@@ -175,7 +175,8 @@ where a skip reads as a pass. `ORDEWELL_REQUIRE_TOOLS` is a space- or
 comma-separated list of the tools a run means to prove with; a listed tool that
 is missing fails the test that needed it instead of skipping it. CI's bench
 step sets `shellcheck dash pwsh shasum ruby tar pytest`, its sandbox step, which
-installs ripgrep and zsh, `rg zsh`, and its desktop terminal step `zsh`. A test
+installs ripgrep and zsh, `rg zsh`, its desktop terminal step `zsh`, and the first
+Windows shard, which downloads a pinned ripgrep, `rg`. A test
 that needs a tool the coverage legs lack belongs in one of these steps, or it
 skips there and nothing says so. `npm run ci` and `npm run test:changed`
 read those lists from ci.yml: they fetch the pin, require each listed tool the

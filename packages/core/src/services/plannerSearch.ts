@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { SEARCH_EXCLUSIONS, type GrepOptions, type ToolOutcome } from '../interfaces/IFileSystem';
-import { gitIgnored, globRefusal, ripgrepScope, runSearch, searchTarget, withinSearch, type ExecResult } from './harness/ordewell/tools/search';
+import { gitIgnored, globRefusal, ripgrepScope, runSearch, searchTarget, startOf, withinSearch, type ExecResult } from './harness/ordewell/tools/search';
 import { childEnv } from './harness/childEnv';
 import { applyHeadLimit, buildFallbackGrepArgs, buildGlobArgs, buildGrepArgs, globMatcher, globReadings, printedRows, searchOutcome, type GrepRegex } from './ripgrepArgs';
 
@@ -74,7 +74,9 @@ export async function plannerGlob(host: PlannerSearchHost, pattern: string, absR
   // Translating to `-name` on the basename keeps the common cases honest
   // rather than silently returning a different result set than ripgrep would.
   const basename = pattern.split('/').pop() || pattern;
-  const excludeArgs = SEARCH_EXCLUSIONS.flatMap((dir) => ['-not', '-path', `*/${dir}/*`]);
+  // By name from the folder searched down: matched against the whole path, a
+  // folder above it, as `.ordewell` is above every task's worktree, hid every file.
+  const excluded = SEARCH_EXCLUSIONS.flatMap((dir, i) => [...(i > 0 ? ['-o'] : []), '-name', dir]);
   // Git for Windows' find.exe is an MSYS program, and the MSYS runtime
   // expands an unquoted `*` or `?` in its command line against the cwd before
   // find sees it ("-name *" became "-name LICENSE"). `MSYS=noglob` hands the
@@ -82,7 +84,7 @@ export async function plannerGlob(host: PlannerSearchHost, pattern: string, absR
   const env = { ...(host.env ?? process.env) };
   env.MSYS = [env.MSYS, 'noglob'].filter(Boolean).join(' ');
   const names = globReadings(basename).flatMap((name, i) => [...(i > 0 ? ['-o'] : []), '-name', name]);
-  const result = await host.run('find', [target.root, '-type', 'f', '(', ...names, ')', ...excludeArgs], { cwd: target.anchor, timeout: SEARCH_TIMEOUT_MS, env });
+  const result = await host.run('find', [startOf(target), '-type', 'd', '(', ...excluded, ')', '-prune', '-o', '-type', 'f', '(', ...names, ')', '!', '-name', '.git', '-print'], { cwd: target.anchor, timeout: SEARCH_TIMEOUT_MS, env });
   if (result.code !== 0 && !result.stdout && !result.timedOut) return failed(`Glob failed: ${result.stderr.trim() || 'find error'}`);
   const rows = await withoutIgnored(host, target, printedRows(result).split('\n'), (row) => row);
   return searchOutcome(applyHeadLimit(rows.join('\n'), headLimit, result.timedOut), target.root, answer);
@@ -151,11 +153,13 @@ export async function plannerGrep(
     // like `subdir/*.txt` never matches there — strip it from the grep call
     // and filter matches by relative path instead.
     const anchored = opts.include?.includes('/') ? opts.include : undefined;
-    const args = buildFallbackGrepArgs(pattern, anchored ? { ...opts, include: undefined } : opts, target.root, await host.fallbackRegex());
+    const args = buildFallbackGrepArgs(pattern, anchored ? { ...opts, include: undefined } : opts, startOf(target), await host.fallbackRegex());
     // Only a folder's rows are sifted, and only those name their file.
     const named = content && target.root === target.anchor ? ['--null'] : [];
     result = await search(host, 'grep', [...named, ...args], target.anchor, keeping(anchored ? globMatcher(anchored) : undefined));
-    rows = await withoutIgnored(host, target, printedRows(result).split('\n'), fileOf);
+    const printed = printedRows(result).split('\n');
+    // Counting, grep also names every file without a match, as rg does not.
+    rows = await withoutIgnored(host, target, opts.outputMode === 'count' ? printed.filter((row) => !/:0\r?$/.test(row)) : printed, fileOf);
   }
   // Exit 1 is "no matches" for both tools — a successful search with an empty
   // result, not a failure. Anything else with no stdout is a real error.

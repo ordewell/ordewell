@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach } from 'vitest';
 import { removeDir } from '../../../../../testEnv';
+import { envValue } from '../../../../../utils/shellPath';
 import type { ToolContext } from '../types';
 
 const made: string[] = [];
@@ -12,8 +13,9 @@ afterEach(async () => {
   await Promise.all(made.splice(0).map((dir) => removeDir(dir)));
 });
 
-/** A PATH that has git and grep but no rg, so the fallback runs whatever the host has. POSIX only: it links the programs. */
+/** A PATH that has git and grep but no rg, so the fallback runs whatever the host has. Windows links no program without a privilege, and keeps rg in a folder of its own. */
 export function pathWithoutRg(root: string): string {
+  if (process.platform === 'win32') return (envValue(process.env, 'PATH') ?? '').split(path.delimiter).filter((dir) => dir && !existsSync(path.join(dir, 'rg.exe'))).join(path.delimiter);
   const bin = path.join(root, 'bin');
   mkdirSync(bin, { recursive: true });
   for (const tool of ['grep', 'git']) {
