@@ -90,6 +90,8 @@ import { SessionSaves, type RunControls } from './SessionSaves';
 import { SubagentRuns } from './SubagentRuns';
 import { listTaskLogAttempts, prepareTaskOutputFile, readTaskLog, readTaskPatch, saveTaskPatch, taskLogSize, type TaskLogFile, type TaskLogLocation } from '../utils/taskLogStore';
 import { digestTaskLog, type TaskLogEvent } from '../models/TaskLog';
+import { foundWanting, loopRoundOf } from '../models/Loop';
+import { reachedIn } from '../models/settleFromLog';
 import { TaskLogRecorder } from './TaskLogRecorder';
 import { ScriptRunner, type ScriptRunnerDeps } from './ScriptRunner';
 import { rewrittenScripts } from '../models/ScriptTask';
@@ -608,9 +610,20 @@ export function createSession(deps: SessionDeps): Session {
     skillsAt: (roots) => (deps.skillsService ?? new SkillsService(roots)).forRoot(roots),
     previousAttemptFromLog: (taskId) => lastAttemptDigest(session.taskLogLocation, taskId),
     previousHandoffFromLog: (taskId) => {
-      const attempt = session.taskLogAttempts(taskId).at(-1);
-      if (attempt === undefined) return undefined;
-      return session.taskLog(taskId, attempt).filter((e): e is Extract<TaskLogEvent, { type: 'handoff' }> => e.type === 'handoff').at(-1)?.handoff;
+      // The newest attempt may be one a Stop or a restart cut, which reached
+      // no verdict. Only a failed report starts a round (ADR-0045 L2), so the
+      // newest attempt that reached one is the round before.
+      const round = loopRoundOf(session.planTasks.find((t) => t.id === taskId) ?? {}) - 1;
+      const attempts = session.taskLogAttempts(taskId);
+      for (let i = attempts.length - 1; i >= 0; i--) {
+        const ended = reachedIn(session.taskLog(taskId, attempts[i]));
+        if (!ended || !foundWanting(ended.reached)) continue;
+        // Another round's findings would mislead: its own log was lost. Logs
+        // written before entries named their round are taken as they come.
+        if ((ended.reached.round ?? round) !== round) return undefined;
+        return ended.handoff;
+      }
+      return undefined;
     },
     lastLoggedAttempt: (taskId) => session.taskLogAttempts(taskId).at(-1) ?? 0,
     runSettings: () => session.planState?.runSettings,
@@ -2549,7 +2562,7 @@ export class Session {
 
   /** One attempt's saved log, for `replayTaskLog` — what a reopened task view shows. */
   taskLog(taskId: string, attempt: number): TaskLogEvent[] {
-    return readTaskLog(this.taskLogLocation, taskId, attempt).map((event) => event.type === 'handoff'
+    return readTaskLog(this.taskLogLocation, taskId, attempt).map((event) => (event.type === 'handoff' || event.type === 'reported') && event.handoff
       ? { ...event, handoff: resolveHandoffReferences(event.handoff, this.workspace) } : event);
   }
 

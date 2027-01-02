@@ -141,6 +141,8 @@ export interface ReportedCompletion {
   owes: VerdictOwes;
   summary?: TaskOutputSummary;
   handoff?: StoredHandoff;
+  /** As on {@link ReachedVerdict}. */
+  round?: number;
 }
 
 /** See the `verdict` entry of {@link TaskLogEvent}. */
@@ -149,6 +151,8 @@ export interface ReachedVerdict {
   verdict: Verdict;
   owes: VerdictOwes;
   summary?: TaskOutputSummary;
+  /** The round of a loop's check that reached it (ADR-0045), so the next round is never handed an older one's findings. */
+  round?: number;
 }
 
 /**

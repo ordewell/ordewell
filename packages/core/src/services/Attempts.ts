@@ -14,6 +14,7 @@ import { reportsTokens } from './runnerCatalog';
 import { UsageEstimator } from './UsageEstimator';
 import { bindingOf, BRIEF_REF, composeBinding, composeCompactionReminder, type Denial, situationOf, withoutStanding, type AttemptBinding } from './compactionReminder';
 import { flattenTasksWithParents } from '../models/Task';
+import { loopRoundOf } from '../models/Loop';
 import { carriedHandoffs, collectDirectDependencyOutputs, delegatedWorkNote, withFiles, landsBeside, LOOP_VERDICT_REMINDER, summarizeOutput, withBoardPins, type CarriedHandoff, type LandingBeside } from './promptAugment';
 import { endedByExit, reportedVerdict, VerdictEngine } from './VerdictEngine';
 import type { ReachedVerdict, ReportedCompletion, VerdictOwes } from '../models/TaskLog';
@@ -2397,7 +2398,7 @@ export class Attempts implements AttemptReads {
     const sessionId = attempt.session?.id;
     const told = toldHandoff(task, handoff, attempt);
     attempt.reachedHandoff = told ?? null;
-    const reached: ReachedVerdict = { type: 'verdict', verdict, owes: owedAfter(attempt), summary };
+    const reached: ReachedVerdict = { type: 'verdict', verdict, owes: owedAfter(attempt), summary, ...roundOf(task) };
     // One append: a host that dies between two would keep the handoff and lose the verdict.
     if (this.deps.recordVerdict) return this.deps.recordVerdict(sessionId, task.id, reached, told);
     if (told) this.deps.recordHandoff(sessionId, task.id, told);
@@ -2418,7 +2419,7 @@ export class Attempts implements AttemptReads {
     const authored = output.reportedHandoff ? output.reportedHandoff(task.id, report) : storedHandoff(report);
     const handoff = toldHandoff(task, attempt.patch ? withPatch(authored, attempt.patch) : authored, attempt);
     this.deps.recordVerdict?.(attempt.session?.id, task.id, {
-      type: 'reported', verdict, owes: owedAfter(attempt), summary: summarizeOutput(verdict.reason, ''), ...(handoff ? { handoff } : {}),
+      type: 'reported', verdict, owes: owedAfter(attempt), summary: summarizeOutput(verdict.reason, ''), ...(handoff ? { handoff } : {}), ...roundOf(task),
     });
   }
 
@@ -2577,6 +2578,11 @@ function providerRetryMessage(error: string): string {
 function toldHandoff(task: Readonly<Task> | undefined, handoff: StoredHandoff | undefined, from?: Pick<TaskAttempt, 'attempt'>): StoredHandoff | undefined {
   const held = handoff && task ? heldHandoff(task, handoff) : handoff;
   return held && from ? { ...held, attempt: from.attempt } : held;
+}
+
+/** The round a loop's check is in, for the entry that says how it ended (ADR-0045). */
+function roundOf(task: Readonly<Task>): { round?: number } {
+  return task.loop ? { round: loopRoundOf(task) } : {};
 }
 
 /** What follows a verdict this attempt reaches, before the task is settled (ADR-0081). */
