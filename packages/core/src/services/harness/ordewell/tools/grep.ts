@@ -2,7 +2,7 @@ import path from 'node:path';
 import { buildFallbackGrepArgs, buildGrepArgs, filterFallbackByAnchoredInclude, GREP_PCRE_PROBE_ARGS, grepRegexFromProbe, applyHeadLimit, printedRows, SEARCH_TIMED_OUT } from '../../../ripgrepArgs';
 import { resolveResearchShell } from '../../../researchShell';
 import { display, PathRefusal, resolveReadable } from './paths';
-import { hasRipgrep, runSearch, searchTarget, type ExecResult } from './search';
+import { hasRipgrep, ripgrepScope, runSearch, searchTarget, type ExecResult } from './search';
 import { buildToolEnv } from './shellEnv';
 import type { OrdewellTool, ToolContext } from './types';
 
@@ -60,9 +60,11 @@ export const grepTool: OrdewellTool = {
     let engine: string;
     if (useRg) {
       engine = 'ripgrep';
-      // --with-filename: rg leaves the name off when it is given exactly one file. --hidden/--no-require-git: dotfiles are code, and .gitignore means something outside a git checkout too.
-      const built = buildGrepArgs(pattern, { ...options, outputMode: 'content' }, target.root);
-      result = await runSearch('rg', ['--with-filename', '--hidden', '--no-require-git', ...built.args], run);
+      const scope = ripgrepScope(target, context.worktree, options.include);
+      if (scope.wanted) anchored = options.include;
+      // --with-filename: rg leaves the name off when it is given exactly one file.
+      const built = buildGrepArgs(pattern, { ...options, include: scope.glob, outputMode: 'content' }, target.root);
+      result = await runSearch('rg', ['--with-filename', ...scope.args, ...built.args], run);
       // 1 is "no match" for rg and grep alike.
       if (result.code !== 0 && result.code !== 1 && !result.stdout) return { text: `Search failed: ${result.stderr.trim() || 'ripgrep error'}`, isError: true };
     } else {

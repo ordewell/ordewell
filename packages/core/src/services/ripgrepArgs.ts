@@ -124,11 +124,11 @@ export function buildGrepArgs(pattern: string, opts: GrepOptions, root: string):
   return { args, headLimit: opts.headLimit ?? 100 };
 }
 
-/** Build the ripgrep invocation that lists files matching a glob. */
-export function buildGlobArgs(pattern: string, root: string): string[] {
+/** Build the ripgrep invocation that lists files matching a glob, or every file without one. */
+export function buildGlobArgs(pattern: string | undefined, root: string): string[] {
   // Include before exclusions: ripgrep's `--glob` is last-wins, so the include
   // must precede the negations or it would override them.
-  return [NO_USER_CONFIG, '--files', ...SORT_BY_RECENCY, ...rgGlobs(pattern).flatMap((glob) => ['--glob', glob]), ...exclusionArgs(), '--', root];
+  return [NO_USER_CONFIG, '--files', ...SORT_BY_RECENCY, ...(pattern === undefined ? [] : rgGlobs(pattern)).flatMap((glob) => ['--glob', glob]), ...exclusionArgs(), '--', root];
 }
 
 /**

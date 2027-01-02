@@ -6,7 +6,7 @@ import { NO_HOOKS, NO_REPO_COMMANDS } from '../../../gitExec';
 import { applyHeadLimit, buildGlobArgs, globMatcher, printedRows, SEARCH_TIMED_OUT } from '../../../ripgrepArgs';
 import { resolveResearchShell } from '../../../researchShell';
 import { display, PathRefusal, resolveReadable } from './paths';
-import { hasRipgrep, runSearch, searchTarget } from './search';
+import { hasRipgrep, ripgrepScope, runSearch, searchTarget } from './search';
 import { buildToolEnv } from './shellEnv';
 import type { OrdewellTool } from './types';
 
@@ -72,11 +72,14 @@ export const globTool: OrdewellTool = {
     let timedOut = false;
     let engine = 'ripgrep';
     if (await hasRipgrep(env, target.anchor)) {
-      // --hidden/--no-require-git for the reasons grep gives; rg already sorts newest first.
-      const result = await runSearch('rg', ['--hidden', '--no-require-git', ...buildGlobArgs(pattern, target.root)], { cwd: target.anchor, env, signal: context.signal });
+      const scope = ripgrepScope(target, context.worktree, pattern);
+      // rg already sorts newest first.
+      const result = await runSearch('rg', [...scope.args, ...buildGlobArgs(scope.glob, target.root)], { cwd: target.anchor, env, signal: context.signal });
       if (result.code !== 0 && result.code !== 1 && !result.stdout) return { text: `Glob failed: ${result.stderr.trim() || 'ripgrep error'}`, isError: true };
       timedOut = result.timedOut;
       files = printedRows(result).split('\n').filter(Boolean).map((p) => path.relative(target.root, p));
+      const { wanted } = scope;
+      if (wanted) files = files.filter((p) => wanted(p.split(path.sep).join('/')));
     } else {
       engine = 'git ls-files, or a directory walk (ripgrep is not installed)';
       const listed = await gitFiles(target.root, env, context.signal);

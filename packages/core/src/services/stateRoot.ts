@@ -19,6 +19,14 @@ export function worktreesDirOf(stateRoot: string): string {
   return path.join(stateRoot, STATE_DIR, 'worktrees');
 }
 
+/** `<root>` for a path under `<root>/.ordewell/worktrees/`, else null. */
+export function worktreeOwnerOf(dir: string): string | null {
+  const parts = path.resolve(dir).split(path.sep);
+  const at = parts.findIndex((part, i) => part === STATE_DIR && parts[i + 1] === 'worktrees');
+  if (at < 0) return null;
+  return parts.slice(0, at).join(path.sep) || path.sep;
+}
+
 /**
  * The folder a run keeps its worktrees in under the live state root, checked:
  * `runId` must be a plain name that leaves that root's worktrees folder by
