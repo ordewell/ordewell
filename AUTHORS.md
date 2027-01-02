@@ -243,6 +243,15 @@ record of who built what, rather than `git log`.
 - **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)): made project MCP
   files with a byte-order mark be read (#1020) and searches show short paths in
   files with Windows line ends (#1021).
+- **Beehtrix** ([@Beehtrix](https://github.com/Beehtrix)): made a command refuse an
+  option that is given no value (#1005).
+- **Fayaz Noor** ([@FayazNoor](https://github.com/FayazNoor)): made searches find files
+  in folders with brackets in their name (#1033), kept the depth of lines indented
+  with tabs in the terminal (#1034), kept comments out of the values in
+  `.ordewell/env` (#1035), made a blocked direnv file with a space in its path be
+  reported (#1036), kept the commas of a README's image addresses (#1037), made a
+  semicolon table under a title open in its columns (#1038) and made the planner find
+  more kinds of declarations (#1039).
 
 Thank you. Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
