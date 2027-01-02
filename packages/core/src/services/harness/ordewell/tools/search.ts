@@ -1,9 +1,9 @@
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { SEARCH_EXCLUSIONS } from '../../../../interfaces/IFileSystem';
+import { scratchDir } from '../../../../utils/privateTempDir';
 import { envValue } from '../../../../utils/shellPath';
 import { NO_HOOKS, NO_REPO_COMMANDS } from '../../../gitExec';
 import { hasGitEntry } from '../../../repoGroup';
@@ -161,7 +161,7 @@ async function ignoredIn(folder: string, repository: boolean, files: string[], e
   if (repository) return checkIgnore(folder, [], files, env, signal);
   let empty: string | undefined;
   try {
-    empty = await mkdtemp(path.join(tmpdir(), 'ordewell-ignore-'));
+    empty = scratchDir('ignore');
     await Promise.all([mkdir(path.join(empty, 'objects')), mkdir(path.join(empty, 'refs')), writeFile(path.join(empty, 'HEAD'), 'ref: refs/heads/main\n')]);
     return await checkIgnore(folder, [`--git-dir=${empty}`, `--work-tree=${folder}`], files, env, signal);
   } catch {

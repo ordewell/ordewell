@@ -1157,7 +1157,8 @@ jobs:
           tools=$(mktemp -d)
           curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output "$tools/rg.zip" "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/$RIPGREP.zip"
           echo "$SHA256 *$tools/rg.zip" | sha256sum --check
-          unzip -q "$tools/rg.zip" -d "$tools"
+          # Windows' own tar reads a zip; Git Bash has neither unzip nor a tar that does.
+          "$SYSTEMROOT/System32/tar.exe" -xf "$tools/rg.zip" -C "$tools"
           export PATH="$tools/$RIPGREP:$PATH"
           rg --version
           npm run test:search -w packages/core -- --maxWorkers=2
