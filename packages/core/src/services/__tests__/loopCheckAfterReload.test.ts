@@ -50,8 +50,7 @@ describe('a loop check that reported structured findings (ADR-0045)', () => {
     await until(() => n('fix') === 1);
     env.run.of('fix').reportComplete({ status: 'done', summary: 'fixed' });
     await until(() => n('review') === 2);
-    // Control: the new attempt's log already exists but is empty, so the
-    // findings come from attempt 1's log even without a reload.
+    // Control: without a reload, round 2 is told.
     expect(env.run.runner.spawn.mock.calls.at(-1)![0].prompt).toContain('- F1 [major] Hole 1');
 
     const saved = structuredClone(env.session.planState!);
