@@ -48,7 +48,7 @@ export function loopRoundOf(check: Pick<LoopSubject, 'loopRound'>): number {
  * that could not run — `blocked`, a runner that exited without reporting, a
  * script that never started — found nothing for a fix to answer.
  */
-function foundWanting(check: LoopSubject): boolean {
+export function foundWanting(check: Pick<LoopSubject, 'verdict'>): boolean {
   return check.verdict?.outcome === 'fail' && check.verdict.reported === 'failed';
 }
 

@@ -60,7 +60,7 @@ interface Reached {
  * turn or message has voided since, which reaches its verdict as its turn
  * closes (ADR-0081).
  */
-function reachedIn(events: readonly TaskLogEvent[]): Reached | undefined {
+export function reachedIn(events: readonly TaskLogEvent[]): Reached | undefined {
   let reached: ReachedVerdict | undefined;
   let handoff: StoredHandoff | undefined;
   let reported: ReportedCompletion | undefined;
@@ -72,8 +72,8 @@ function reachedIn(events: readonly TaskLogEvent[]): Reached | undefined {
   }
   if (reached) return { reached, ...(handoff ? { handoff } : {}) };
   if (!reported) return undefined;
-  const { verdict, owes, summary } = reported;
-  return { reached: { type: 'verdict', verdict, owes, ...(summary ? { summary } : {}) }, ...(reported.handoff ? { handoff: reported.handoff } : {}) };
+  const { verdict, owes, summary, round } = reported;
+  return { reached: { type: 'verdict', verdict, owes, ...(summary ? { summary } : {}), ...(round ? { round } : {}) }, ...(reported.handoff ? { handoff: reported.handoff } : {}) };
 }
 
 /**
