@@ -1,30 +1,23 @@
 import {
   BaseFileSystem,
-  buildGrepArgs,
-  buildGlobArgs,
-  globReadings,
-  buildFallbackGrepArgs,
+  plannerGlob,
+  plannerGrep,
   GREP_PCRE_PROBE_ARGS,
   grepRegexFromProbe,
   listTree,
   type GrepRegex,
-  filterFallbackByAnchoredInclude,
-  applyHeadLimit,
-  printedRows,
-  searchOutcome,
   failedStreams,
   researchToolsPath,
   withPath,
-  SEARCH_EXCLUSIONS,
   STOPPED_TOOL_RESULT,
   type GrepOptions,
+  type PlannerSearchHost,
   type ReadFileOpts,
   type ShellLaunch,
   type ToolOutcome,
   type DelegatedFrom,
 } from '@ordewell/core';
 import { promises as fs } from 'fs';
-import * as path from 'path';
 import { run } from './run';
 
 /**
@@ -36,7 +29,6 @@ import { run } from './run';
  * a synchronous adapter still serialize.
  */
 
-const SEARCH_TIMEOUT_MS = 20_000;
 /** Generous, because an approved `bash` call may legitimately be a test suite. */
 const BASH_TIMEOUT_MS = 120_000;
 
@@ -122,102 +114,16 @@ export class PoolFileSystem extends BaseFileSystem {
     }
   }
 
-  protected async globImpl(pattern: string, absRoot: string, headLimit: number): Promise<ToolOutcome> {
-    if (await this.hasRg()) {
-      // ripgrep resolves a `--glob` pattern that contains a `/` against its own
-      // cwd, not the `--` search path — without this, a daemon started outside
-      // the workspace silently drops every anchored pattern ("src/**/*") to a
-      // false "No files matched.".
-      const { root, anchor } = await this.searchTarget(absRoot);
-      const result = await run('rg', buildGlobArgs(pattern, root), { timeout: SEARCH_TIMEOUT_MS, cwd: anchor, env: this.searchEnv() });
-      // rg exits 1 for "no files matched", which is a valid empty answer.
-      if (result.code !== 0 && result.code !== 1 && !result.stdout) {
-        return { success: false, output: `Glob failed: ${result.stderr.trim() || 'ripgrep error'}`, truncated: false };
-      }
-      const capped = applyHeadLimit(printedRows(result), headLimit, result.timedOut);
-      return searchOutcome(capped, anchor, { emptyMessage: 'No files matched.', hint: 'Narrow the pattern.' });
-    }
-
-    // `find -path` treats `*` as crossing `/`, so `**` is not recursive there.
-    // Translating to `-name` on the basename keeps the common cases honest
-    // rather than silently returning a different result set than ripgrep would.
-    const basename = pattern.split('/').pop() || pattern;
-    const excludeArgs = SEARCH_EXCLUSIONS.flatMap((dir) => ['-not', '-path', `*/${dir}/*`]);
-    const { root: findRoot } = await this.searchTarget(absRoot);
-    // Git for Windows' find.exe is an MSYS program, and the MSYS runtime
-    // expands an unquoted `*` or `?` in its command line against the cwd before
-    // find sees it ("-name *" became "-name LICENSE"). `MSYS=noglob` hands the
-    // pattern to find's own `-name` matching; POSIX ignores the variable.
-    const env = { ...(this.searchEnv() ?? process.env) };
-    env.MSYS = [env.MSYS, 'noglob'].filter(Boolean).join(' ');
-    const names = globReadings(basename).flatMap((name, i) => [...(i > 0 ? ['-o'] : []), '-name', name]);
-    const result = await run('find', [findRoot, '-type', 'f', '(', ...names, ')', ...excludeArgs], { timeout: SEARCH_TIMEOUT_MS, env });
-    if (result.code !== 0 && !result.stdout && !result.timedOut) {
-      return { success: false, output: `Glob failed: ${result.stderr.trim() || 'find error'}`, truncated: false };
-    }
-    const capped = applyHeadLimit(printedRows(result), headLimit, result.timedOut);
-    return searchOutcome(capped, findRoot, { emptyMessage: 'No files matched.' });
+  private async searchHost(): Promise<PlannerSearchHost> {
+    return { workspace: this.workspaceRoot, env: this.searchEnv(), ripgrep: await this.hasRg(), run };
   }
 
-  /**
-   * The search path and a directory to anchor it in. `cwd` exists only so
-   * anchored `--glob`/`--include` patterns resolve against the search root, and
-   * spawn(2) rejects a `cwd` that is a file with ENOTDIR.
-   *
-   * `grep`'s `path` is documented as a directory, but the tool description
-   * tells the model to survey with output_mode="files" and then re-run "on a
-   * narrower path" — and what that survey hands back are files. rg and grep
-   * both search a single file happily, so anchor at the parent rather than
-   * failing a legitimately file-scoped search.
-   *
-   * The root is resolved through symlinks because the OS reports a child's cwd
-   * as the resolved path (macOS tmpdir is `/var/...` -> `/private/var/...`),
-   * and ripgrep matches an anchored glob against the search path as written: a
-   * root that goes through a link never matches and yields a false empty
-   * result. Result rows then carry the resolved prefix, which is why callers
-   * strip `anchor` rather than the path they were handed.
-   */
-  private async searchTarget(absRoot: string): Promise<{ root: string; anchor: string }> {
-    try {
-      const root = await fs.realpath(absRoot);
-      return { root, anchor: (await fs.stat(root)).isDirectory() ? root : path.dirname(root) };
-    } catch {
-      return { root: absRoot, anchor: absRoot };
-    }
+  protected async globImpl(pattern: string, absRoot: string, headLimit: number): Promise<ToolOutcome> {
+    return plannerGlob(await this.searchHost(), pattern, absRoot, headLimit);
   }
 
   protected async grepImpl(pattern: string, absRoot: string, opts: GrepOptions): Promise<ToolOutcome> {
-    const headLimit = opts.headLimit ?? 100;
-    const useRg = await this.hasRg();
-    // Same anchored-glob-vs-cwd hazard as globImpl: an `include` filter with a
-    // `/` in it would otherwise resolve against the daemon's cwd, not absRoot.
-    const { root, anchor } = await this.searchTarget(absRoot);
-    // GNU grep's `--include` only matches a basename, so an anchored pattern
-    // like `subdir/*.txt` never matches there — strip it from the grep call
-    // and filter matches by relative path afterward instead.
-    const anchoredInclude = !useRg && opts.include?.includes('/') ? opts.include : undefined;
-    const result = useRg
-      ? await run('rg', buildGrepArgs(pattern, opts, root).args, { timeout: SEARCH_TIMEOUT_MS, cwd: anchor, env: this.searchEnv() })
-      : await run('grep', buildFallbackGrepArgs(pattern, anchoredInclude ? { ...opts, include: undefined } : opts, root, await this.fallbackGrepRegex()), { timeout: SEARCH_TIMEOUT_MS, cwd: anchor, env: this.searchEnv() });
-
-    // Exit 1 is "no matches" for both tools — a successful search with an empty
-    // result, not a failure. Anything else with no stdout is a real error.
-    if (result.code !== 0 && result.code !== 1 && !result.stdout) {
-      return { success: false, output: `Search failed: ${result.stderr.trim() || 'search error'}`, truncated: false };
-    }
-
-    const printed = printedRows(result);
-    const filteredStdout = anchoredInclude
-      ? filterFallbackByAnchoredInclude(printed, anchoredInclude, anchor, opts.outputMode)
-      : printed;
-    const capped = applyHeadLimit(filteredStdout, headLimit, result.timedOut);
-    // find_symbol passes a stopped search's message on, and takes a path but no include or output_mode.
-    const hint = result.timedOut
-      ? 'Narrow with path.'
-      : opts.outputMode === 'content'
-        ? 'Re-run with output_mode="files" to see the full breadth, or narrow with include/path.'
-        : 'Narrow with include/path.';
-    return searchOutcome(capped, anchor, { emptyMessage: 'No matches found.', hint });
+    return plannerGrep({ ...await this.searchHost(), fallbackRegex: () => this.fallbackGrepRegex() }, pattern, absRoot, opts);
   }
 
   protected async listDirImpl(absPath: string, depth: number): Promise<ToolOutcome> {

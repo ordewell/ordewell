@@ -1,27 +1,23 @@
 import * as vscode from 'vscode';
 import { execFile } from 'child_process';
-import { promises as nodeFs } from 'fs';
 import * as path from 'path';
 import {
   BaseFileSystem,
-  buildGrepArgs,
-  buildGlobArgs,
+  plannerGlob,
+  plannerGrep,
+  plannerIgnored,
   globReadings,
-  buildFallbackGrepArgs,
   GREP_PCRE_PROBE_ARGS,
   grepRegexFromProbe,
   listTree,
   type GrepRegex,
-  filterFallbackByAnchoredInclude,
-  applyHeadLimit,
-  printedRows,
-  searchOutcome,
   failedStreams,
   researchToolsPath,
   withPath,
   SEARCH_EXCLUSIONS,
   STOPPED_TOOL_RESULT,
   type GrepOptions,
+  type PlannerSearchHost,
   type ReadFileOpts,
   type ShellLaunch,
   type ToolOutcome,
@@ -39,7 +35,6 @@ import { workspaceFolderRoot } from './workspaceFolder';
 const NO_FOLDER_ROOT = path.join(__filename, 'no-workspace-folder');
 
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
-const SEARCH_TIMEOUT_MS = 20_000;
 /** Generous, because an approved `bash` call may legitimately be a test suite. */
 const BASH_TIMEOUT_MS = 120_000;
 
@@ -97,9 +92,9 @@ function run(
 /**
  * The VS Code adapter keeps using workspace APIs where they are genuinely
  * better (`workspace.fs` respects remote/virtual filesystems, `findFiles`
- * respects the user's `files.exclude`), and shells out for content search
- * exactly like the web adapter — through the same core argument builders, so
- * the two surfaces cannot drift on exclusions, result caps, or ordering.
+ * the open folders), and shells out for content search exactly like the web
+ * adapter — through core's planner search, so the two surfaces cannot drift
+ * on what is hidden, exclusions, result caps, or ordering.
  *
  * All paths arriving at `*Impl` are absolute and already approved by
  * `BaseFileSystem`; the adapter never re-derives containment.
@@ -207,27 +202,35 @@ export class VsCodeFileSystem extends BaseFileSystem {
     }
   }
 
+  private async searchHost(): Promise<PlannerSearchHost> {
+    return { workspace: this.getWorkspaceRoot(), env: this.searchEnv(), ripgrep: await this.hasRg(), run };
+  }
+
   protected async globImpl(pattern: string, absRoot: string, headLimit: number): Promise<ToolOutcome> {
-    // `findFiles` is only correct for the workspace itself; an approved
-    // external root has to go through ripgrep like the web adapter does.
-    if (absRoot !== this.getWorkspaceRoot()) {
-      // ripgrep resolves a `--glob` pattern that contains a `/` against its own
-      // cwd, not the `--` search path — without this, an anchored pattern
-      // ("src/**/*") silently drops to a false "No files matched.".
-      const { root, anchor } = await this.searchTarget(absRoot);
-      const result = await run('rg', buildGlobArgs(pattern, root), { timeout: SEARCH_TIMEOUT_MS, cwd: anchor, env: this.searchEnv() });
-      if (result.code !== 0 && result.code !== 1 && !result.stdout) {
-        return { success: false, output: `Glob failed: ${result.stderr.trim() || 'ripgrep error'}`, truncated: false };
-      }
-      const capped = applyHeadLimit(printedRows(result), headLimit, result.timedOut);
-      return searchOutcome(capped, anchor, { emptyMessage: 'No files matched.' });
-    }
+    // `findFiles` given a bare glob searches the open folders, whatever this
+    // adapter is rooted at, and leaves `.ordewell` out of them: only the open
+    // folder itself is its to search. Any other root goes through ripgrep, as
+    // in the web adapter, and through `findFiles` of that folder without it.
+    const open = this.fixedRoot === undefined && absRoot === this.getWorkspaceRoot();
+    if (!open && await this.hasRg()) return plannerGlob(await this.searchHost(), pattern, absRoot, headLimit);
 
     try {
       const exclude = `**/{${SEARCH_EXCLUSIONS.join(',')}}/**`;
-      // The brackets as a name first, so that the other reading can't fill the limit before it.
-      const found = await Promise.all(globReadings(pattern).reverse().map((glob) => vscode.workspace.findFiles(glob, exclude, headLimit)));
-      const files = [...new Set(found.flat().map((u) => vscode.workspace.asRelativePath(u, false)))];
+      const search = async (max?: number) => {
+        // The brackets as a name first, so that the other reading can't fill the limit before it.
+        const found = await Promise.all(globReadings(pattern).reverse().map((glob) =>
+          vscode.workspace.findFiles(open ? glob : new vscode.RelativePattern(vscode.Uri.file(absRoot), glob), exclude, max)));
+        const uris = found.flat();
+        // `findFiles` reads no `.gitignore`.
+        const ignored = await plannerIgnored(uris.map((u) => u.fsPath), this.getWorkspaceRoot(), this.searchEnv());
+        const kept = uris.filter((u) => !ignored.has(path.resolve(u.fsPath)));
+        const files = [...new Set(kept.map((u) => open ? vscode.workspace.asRelativePath(u, false) : path.relative(absRoot, u.fsPath).split(path.sep).join('/')))];
+        return { files, short: ignored.size > 0 && found.some((list) => list.length === max) };
+      };
+      let listed = await search(headLimit);
+      // Ignored files took room in the list that others would have had.
+      if (listed.short) listed = await search();
+      const { files } = listed;
       return {
         success: true,
         output: files.length > 0 ? files.slice(0, headLimit).join('\n') : 'No files matched.',
@@ -238,60 +241,8 @@ export class VsCodeFileSystem extends BaseFileSystem {
     }
   }
 
-  /**
-   * The search path and a directory to anchor it in. `cwd` exists only so
-   * anchored `--glob`/`--include` patterns resolve against the search root, and
-   * spawn(2) rejects a `cwd` that is a file with ENOTDIR. The tool description
-   * invites a file here — it tells the model to survey with output_mode="files"
-   * then re-run on "a narrower path" — and rg/grep search a single file fine,
-   * so anchor at the parent instead of failing the search. Node `fs` rather than
-   * `workspace.fs`: this path already shells out to a local process.
-   *
-   * The root is resolved through symlinks because the OS reports a child's cwd
-   * as the resolved path, and ripgrep matches an anchored glob against the
-   * search path as written: a root that goes through a link never matches and
-   * yields a false empty result. Kept in step with PoolFileSystem.searchTarget.
-   */
-  private async searchTarget(absRoot: string): Promise<{ root: string; anchor: string }> {
-    try {
-      const root = await nodeFs.realpath(absRoot);
-      return { root, anchor: (await nodeFs.stat(root)).isDirectory() ? root : path.dirname(root) };
-    } catch {
-      return { root: absRoot, anchor: absRoot };
-    }
-  }
-
   protected async grepImpl(pattern: string, absRoot: string, opts: GrepOptions): Promise<ToolOutcome> {
-    const headLimit = opts.headLimit ?? 100;
-    const useRg = await this.hasRg();
-    // Same anchored-glob-vs-cwd hazard as globImpl: an `include` filter with a
-    // `/` in it would otherwise resolve against the extension host's cwd, not absRoot.
-    const { root, anchor } = await this.searchTarget(absRoot);
-    // GNU grep's `--include` only matches a basename, so an anchored pattern
-    // like `subdir/*.txt` never matches there — strip it from the grep call
-    // and filter matches by relative path afterward instead.
-    const anchoredInclude = !useRg && opts.include?.includes('/') ? opts.include : undefined;
-    const result = useRg
-      ? await run('rg', buildGrepArgs(pattern, opts, root).args, { timeout: SEARCH_TIMEOUT_MS, cwd: anchor, env: this.searchEnv() })
-      : await run('grep', buildFallbackGrepArgs(pattern, anchoredInclude ? { ...opts, include: undefined } : opts, root, await this.fallbackGrepRegex()), { timeout: SEARCH_TIMEOUT_MS, cwd: anchor, env: this.searchEnv() });
-
-    // Exit 1 means "no matches" for both tools — an empty success, not an error.
-    if (result.code !== 0 && result.code !== 1 && !result.stdout) {
-      return { success: false, output: `Search failed: ${result.stderr.trim() || 'search error'}`, truncated: false };
-    }
-
-    const printed = printedRows(result);
-    const filteredStdout = anchoredInclude
-      ? filterFallbackByAnchoredInclude(printed, anchoredInclude, anchor, opts.outputMode)
-      : printed;
-    const capped = applyHeadLimit(filteredStdout, headLimit, result.timedOut);
-    // find_symbol passes a stopped search's message on, and takes a path but no include or output_mode.
-    const hint = result.timedOut
-      ? 'Narrow with path.'
-      : opts.outputMode === 'content'
-        ? 'Re-run with output_mode="files" to see the full breadth, or narrow with include/path.'
-        : 'Narrow with include/path.';
-    return searchOutcome(capped, anchor, { emptyMessage: 'No matches found.', hint });
+    return plannerGrep({ ...await this.searchHost(), fallbackRegex: () => this.fallbackGrepRegex() }, pattern, absRoot, opts);
   }
 
   protected async listDirImpl(absPath: string, depth: number): Promise<ToolOutcome> {

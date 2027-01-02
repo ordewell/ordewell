@@ -399,35 +399,6 @@ export function globMatcher(pattern: string): (path: string) => boolean {
   };
 }
 
-function extractFallbackGrepPath(line: string, outputMode?: GrepOptions['outputMode']): string {
-  if (outputMode === 'files') return line;
-  if (outputMode === 'count') return line.slice(0, line.lastIndexOf(':'));
-  // content mode: "path:lineNumber:content" — cut before the line-number marker.
-  const match = line.match(/^(.*?):\d+:/);
-  return match ? match[1] : line;
-}
-
-/**
- * GNU grep's own `--include` glob only ever matches a basename, so it silently
- * matches nothing against an anchored pattern like `subdir/*.txt` (there is no
- * `/` in a basename to match against). The fallback path drops such patterns
- * from the grep invocation and filters matches by relative path here instead.
- */
-export function filterFallbackByAnchoredInclude(stdout: string, include: string, anchor: string, outputMode?: GrepOptions['outputMode']): string {
-  const matches = globMatcher(include);
-  return stdout
-    .split('\n')
-    .filter((line) => {
-      if (!line) return false;
-      const reportedPath = extractFallbackGrepPath(line, outputMode);
-      const relPath = path.isAbsolute(reportedPath) ? path.relative(anchor, reportedPath) : reportedPath;
-      // The glob's separator is `/`, and on Windows `path.relative` answers
-      // with `\`, which left every anchored include matching nothing.
-      return matches(relPath.split(path.sep).join('/'));
-    })
-    .join('\n');
-}
-
 export interface CappedRows {
   rows: string[];
   truncated: boolean;
