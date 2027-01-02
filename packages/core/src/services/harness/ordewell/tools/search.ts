@@ -1,7 +1,9 @@
 import { execFile, spawn } from 'node:child_process';
-import { readdirSync } from 'node:fs';
-import { realpath, stat } from 'node:fs/promises';
+import { existsSync, readdirSync } from 'node:fs';
+import { mkdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { SEARCH_EXCLUSIONS } from '../../../../interfaces/IFileSystem';
+import { scratchDir } from '../../../../utils/privateTempDir';
 import { envValue } from '../../../../utils/shellPath';
 import { NO_HOOKS, NO_REPO_COMMANDS } from '../../../gitExec';
 import { hasGitEntry } from '../../../repoGroup';
@@ -110,6 +112,17 @@ export async function searchTarget(abs: string): Promise<{ root: string; anchor:
 }
 
 /**
+ * What grep and find are told to search. They leave a folder out by its name
+ * even where it is the one they start at, and a project may itself be called
+ * `build`; `/.` is the same folder without the name. Git's and Ordewell's own
+ * folders stay out.
+ */
+export function startOf({ root, anchor }: { root: string; anchor: string }): string {
+  const name = path.basename(root);
+  return root === anchor && SEARCH_EXCLUSIONS.includes(name) && name !== '.git' && name !== '.ordewell' ? `${root}/.` : root;
+}
+
+/**
  * The checkout at or above `dir`. None above a task's own workspace: what lies
  * there is `.ordewell/.gitignore`, which hides the worktree from the user's
  * checkout, not its files from the task.
@@ -134,12 +147,35 @@ function requireGitArgs(from: string, worktree: string): string[] {
   return worktreeOwnerOf(top) !== null && isInside(top, from) ? [] : ['--no-require-git'];
 }
 
-/** The paths git prints as ignored among `files`, which are relative to the repository `repo`. */
-function checkIgnore(repo: string, files: string[], env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string[]> {
+/** The topmost folder with a `.gitignore` from `dir` up to `worktree`, or to the file system's root for a folder outside it. */
+function rulesAbove(dir: string, worktree: string): string | null {
+  let found: string | null = null;
+  for (; ; dir = path.dirname(dir)) {
+    if (existsSync(path.join(dir, '.gitignore'))) found = dir;
+    if (path.dirname(dir) === dir || path.relative(worktree, dir) === '') return found;
+  }
+}
+
+/** The paths git prints as ignored among `files`, which are relative to `folder`. Git reads no `.gitignore` outside a repository, so a folder in none is given an empty one for the question. */
+async function ignoredIn(folder: string, repository: boolean, files: string[], env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string[]> {
+  if (repository) return checkIgnore(folder, [], files, env, signal);
+  let empty: string | undefined;
+  try {
+    empty = scratchDir('ignore');
+    await Promise.all([mkdir(path.join(empty, 'objects')), mkdir(path.join(empty, 'refs')), writeFile(path.join(empty, 'HEAD'), 'ref: refs/heads/main\n')]);
+    return await checkIgnore(folder, [`--git-dir=${empty}`, `--work-tree=${folder}`], files, env, signal);
+  } catch {
+    return [];
+  } finally {
+    if (empty) await rm(empty, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+function checkIgnore(cwd: string, place: string[], files: string[], env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string[]> {
   return new Promise((resolve) => {
     try {
       // The checkout's own config may name an fsmonitor command, which would run outside the task's sandbox.
-      const child = execFile('git', [...NO_HOOKS, ...NO_REPO_COMMANDS, 'check-ignore', '-z', '--stdin'], { cwd: repo, env, signal, maxBuffer: MAX_SEARCH_BYTES, encoding: 'utf8', windowsHide: true }, (_err, stdout) => {
+      const child = execFile('git', [...NO_HOOKS, ...NO_REPO_COMMANDS, ...place, 'check-ignore', '-z', '--stdin'], { cwd, env, signal, maxBuffer: MAX_SEARCH_BYTES, encoding: 'utf8', windowsHide: true }, (_err, stdout) => {
         resolve(stdout.split('\0').filter(Boolean));
       });
       // git may be gone before it has read every path.
@@ -152,25 +188,30 @@ function checkIgnore(repo: string, files: string[], env: NodeJS.ProcessEnv, sign
 }
 
 /**
- * Which of `files` git ignores, each by the repository it is in, for the
- * programs that stand in for rg and read no `.gitignore`.
+ * Which of `files` git ignores, each by the repository it is in or, in none,
+ * by the `.gitignore` files above it, for the programs that stand in for rg and
+ * read none. A folder is named with a `/` at its end, and answered without.
  */
 export async function gitIgnored(files: string[], worktree: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<Set<string>> {
   const top = realish(worktree);
-  const repositories = new Map<string, string | null>();
-  const inside = new Map<string, string[]>();
+  const places = new Map<string, { folder: string | null; repository: boolean }>();
+  const inside = new Map<string, { repository: boolean; listed: string[] }>();
   for (const file of files) {
     const dir = path.dirname(file);
-    let repo = repositories.get(dir);
-    if (repo === undefined) repositories.set(dir, repo = repositoryOf(dir, top));
-    if (repo === null) continue;
-    let listed = inside.get(repo);
-    if (!listed) inside.set(repo, listed = []);
-    listed.push(path.relative(repo, file));
+    let place = places.get(dir);
+    if (!place) {
+      const repo = repositoryOf(dir, top);
+      places.set(dir, place = { folder: repo ?? rulesAbove(dir, top), repository: repo !== null });
+    }
+    const { folder, repository } = place;
+    if (folder === null) continue;
+    let asked = inside.get(folder);
+    if (!asked) inside.set(folder, asked = { repository, listed: [] });
+    asked.listed.push(`${withinSearch(folder, file)}${file.endsWith('/') ? '/' : ''}`);
   }
   const ignored = new Set<string>();
-  for (const [repo, listed] of inside) {
-    for (const file of await checkIgnore(repo, listed, env, signal)) ignored.add(path.resolve(repo, file));
+  for (const [folder, { repository, listed }] of inside) {
+    for (const file of await ignoredIn(folder, repository, listed, env, signal)) ignored.add(path.resolve(folder, file));
   }
   return ignored;
 }

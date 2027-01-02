@@ -7,7 +7,6 @@ import { fakeConfig, patient, removeDir } from '../../../../../testing';
 import { create, git, initRepo, realpath, task } from '../../../../__tests__/gitWorktreeIsolationKit';
 import { ordewellTools, runTool } from '..';
 import type { ToolContext } from '../types';
-import { pathWithoutRg } from './helpers';
 
 /*
  * The built-in runner's tools where its tasks really run: a worktree that
@@ -155,24 +154,6 @@ describe.skipIf(!hasRg && !rgRequired)('glob and grep with ripgrep, by where the
     expect(await found(context)).toEqual([...TRACKED.map((file) => `api/${file}`), 'made/by-task.ts', ...TRACKED.map((file) => `web/${file}`)]);
     expect(await found(context, 'web/packages/p')).toEqual(['web/packages/p/b.ts']);
     expect(await found(context, 'made')).toEqual(['made/by-task.ts']);
-  }, patient(60_000));
-
-  it.skipIf(process.platform === 'win32')('leave out what each repository of a group\'s workspace ignores, without ripgrep too', async () => {
-    const root = tempDir();
-    for (const repo of ['api', 'web']) {
-      initRepo(path.join(root, repo), FILES);
-      appendFileSync(path.join(root, repo, '.git', 'info', 'exclude'), 'excluded.ts\n');
-    }
-    const worktree = await isolated(root);
-    for (const repo of ['api', 'web']) putPrivate(path.join(worktree, repo));
-    put(worktree, 'made/by-task.ts');
-    const context = contextAt(worktree, { env: { ...process.env, PATH: pathWithoutRg(tempDir()) } });
-
-    const files = [...TRACKED.map((file) => `api/${file}`), 'made/by-task.ts', ...TRACKED.map((file) => `web/${file}`)];
-    const listed = await call('glob', { pattern: '**/*' }, context);
-    expect(listed.details?.engine).toContain('ripgrep is not installed');
-    expect(listed.text.split('\n').filter((file) => path.basename(file) !== '.gitignore').sort()).toEqual(files);
-    expect((await call('grep', { pattern: 'needle' }, context)).text.split('\n').sort()).toEqual(files.map((file) => `${file}:1: needle`));
   }, patient(60_000));
 
   it('find the same in a checkout, in a worktree kept elsewhere and in a nested repository', async () => {

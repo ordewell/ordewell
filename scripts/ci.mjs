@@ -309,6 +309,7 @@ const CI_ONLY = {
   // The Windows jobs run on this host what the steps above run, so a local run
   // on Windows has run them already, and one elsewhere cannot.
   'Test on Windows': '`Test with coverage` runs the Windows job’s core, CLI, web and VS Code suites on this host',
+  'Search with ripgrep on Windows': '`Test with coverage` runs the same tests with the rg this host has, and the sandbox step requires one',
   'Verify scripts on Windows': 'the verify step above runs them on this host',
   'Bench harness tests on Windows': 'the bench step above runs them on this host',
   'Planner conversation loop on Windows': 'the planner loop step above runs it on this host',

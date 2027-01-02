@@ -23,6 +23,7 @@ import { repoRootOf, SELF_REPO } from './isolationRecord';
 import { branchRepairOf, integratedIn, landingsIn } from './LandingLedger';
 import { ownWorkBase } from './ownWork';
 import { hasGitEntry, workspaceRepoGroup } from './repoGroup';
+import { gitIgnored } from './harness/ordewell/tools/search';
 import { NEVER_SCANNED } from './worktreeBootstrap';
 import { savedRunFault } from './savedRunCheck';
 import { stateRootOf } from './stateRoot';
@@ -575,11 +576,23 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
    */
   async function markIgnoredInRepo(target: ReadTarget, rel: string, entries: FileTreeEntry[]): Promise<FileTreeEntry[]> {
     const repo = workspaceRepoGroup(target.workspace, deps.config.workspaceRepos).find((r) => rel.startsWith(`${r}/`) || rel === r);
-    if (repo === undefined) return entries;
+    if (repo === undefined) {
+      // A repository in the folder has rules of its own, whatever the folder's say of it.
+      const root = fs.realpathSync(target.workspace);
+      const loose = await looseIgnored(root, checkable(entries.filter((e) => e.kind !== 'repository')));
+      for (const entry of entries) entry.ignored = loose.has(path.join(root, entry.path));
+      return entries;
+    }
     const inRepo = (file: string) => file.slice(repo.length + 1);
     const ignored = await ignoredOf(fs.realpathSync(repoRootOf(target.workspace, repo)), checkable(entries).map(inRepo));
     for (const entry of entries) entry.ignored = ignored.has(inRepo(entry.path)) || ignored.has(`${inRepo(entry.path)}/`);
     return entries;
+  }
+
+  /** Which of `paths`, outside every repository of the folder `root`, its `.gitignore` files hide, as absolute paths. */
+  async function looseIgnored(root: string, paths: string[]): Promise<Set<string>> {
+    const env = withPath(cleanEnv(), await invoker.resolvePath());
+    return gitIgnored(paths.map((file) => `${root}/${file}`), root, env, new AbortController().signal);
   }
 
   function entriesOnDisk(scope: Scope & { root: string }, rel: string, dir: string): FileTreeEntry[] {
@@ -702,6 +715,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
     const needle = options.query.toLowerCase();
     const matches: FileFindMatch[] = [];
     const walked = looseFiles(root, new Set(repos));
+    const ignored = await looseIgnored(root, walked.files);
     const linkOf = linksOf(target, scope);
     let truncated = walked.truncated;
     const add = (match: FileFindMatch): boolean => {
@@ -710,6 +724,7 @@ export function createWorkspaceReader(deps: WorkspaceReaderDeps) {
       return true;
     };
     outer: for (const file of walked.files) {
+      if (ignored.has(path.join(root, file))) continue;
       if (!options.text) {
         if (!file.toLowerCase().includes(needle)) continue;
         const link = walked.links.has(file) ? await linkOf(file) : undefined;

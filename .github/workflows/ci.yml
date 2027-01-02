@@ -1144,6 +1144,26 @@ jobs:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: node scripts/ci-scope.mjs windows-tests
 
+      # The image has no ripgrep, which a user may: the shards above search
+      # with Git's grep and find, and this one searches with it too. As in the
+      # sandbox step on Linux, a missing one fails the tests that would skip.
+      - name: Search with ripgrep on Windows
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.shard == 1 && needs.scope.outputs.sandbox != 'false' }}
+        env:
+          ORDEWELL_REQUIRE_TOOLS: rg
+          RIPGREP: ripgrep-16.0.0-x86_64-pc-windows-msvc
+          SHA256: f418ae83e63046a94a7b5f3a44bf3a169f66e689164856ecee02547131c73931
+        run: |
+          tools=$(mktemp -d)
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output "$tools/rg.zip" "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/$RIPGREP.zip"
+          echo "$SHA256 *$tools/rg.zip" | sha256sum --check
+          # Windows' own tar reads a zip; Git Bash has neither unzip nor a tar that does.
+          "$SYSTEMROOT/System32/tar.exe" -xf "$tools/rg.zip" -C "$tools"
+          export PATH="$tools/$RIPGREP:$PATH"
+          rg --version
+          npm run test:search -w packages/core -- --maxWorkers=2
+          npm exec -w packages/web -- vitest run server/adapters/__tests__/PoolFileSystem --maxWorkers=2
+
   # What runs on Windows beside the suites: the verify scripts, the bench
   # harnesses, the offline planner loop and the VS Code integration test, each
   # as build-and-test runs it on Linux.

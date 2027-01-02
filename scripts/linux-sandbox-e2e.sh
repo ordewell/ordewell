@@ -33,7 +33,7 @@ setup() {
   fi
 
   # The native-shell tests in sealedRuns.e2e.test.ts start the shells a user has,
-  # and the `rg` tests in plannerSandbox.e2e.test.ts, plannerSearch.test.ts and the search tools'
+  # and the `rg` tests in plannerSandbox.e2e.test.ts, plannerSearch.test.ts, searchTable.test.ts and the search tools'
   # search.test.ts the ripgrep it has; each skips where its tool is missing. The runner image has neither zsh nor
   # ripgrep, so install them for those tests to run; fish stays optional. A local
   # host whose sudo would prompt for a password (CI's does not) leaves them

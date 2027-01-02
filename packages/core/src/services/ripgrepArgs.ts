@@ -26,6 +26,9 @@ const SORT_BY_RECENCY = ['--sortr', 'modified'];
  */
 const NO_USER_CONFIG = '--no-config';
 
+/** On Windows rg prints `\`, which a glob reads as an escape: a path the model is shown has to work in its next search. */
+const SLASHES = process.platform === 'win32' ? ['--path-separator', '/'] : [];
+
 function exclusionArgs(): string[] {
   return SEARCH_EXCLUSIONS.flatMap((dir) => ['--glob', `!**/${dir}/**`]);
 }
@@ -99,7 +102,7 @@ export function buildGrepArgs(pattern: string, opts: GrepOptions, root: string):
   // ripgrep applies `--glob` in order with last-wins, so the include must come
   // before the exclusions — otherwise `--glob '*.ts'` would override the
   // `!**/node_modules/**` negations and search build output.
-  const args = [NO_USER_CONFIG, '--no-heading', '--color', 'never', ...SORT_BY_RECENCY];
+  const args = [NO_USER_CONFIG, '--no-heading', '--color', 'never', ...SLASHES, ...SORT_BY_RECENCY];
   if (opts.include) args.push(...rgGlobs(opts.include).flatMap((glob) => ['--glob', glob]));
   args.push(...exclusionArgs());
 
@@ -128,7 +131,7 @@ export function buildGrepArgs(pattern: string, opts: GrepOptions, root: string):
 export function buildGlobArgs(pattern: string | undefined, root: string): string[] {
   // Include before exclusions: ripgrep's `--glob` is last-wins, so the include
   // must precede the negations or it would override them.
-  return [NO_USER_CONFIG, '--files', ...SORT_BY_RECENCY, ...(pattern === undefined ? [] : rgGlobs(pattern)).flatMap((glob) => ['--glob', glob]), ...exclusionArgs(), '--', root];
+  return [NO_USER_CONFIG, '--files', ...SLASHES, ...SORT_BY_RECENCY, ...(pattern === undefined ? [] : rgGlobs(pattern)).flatMap((glob) => ['--glob', glob]), ...exclusionArgs(), '--', root];
 }
 
 /**
@@ -439,17 +442,17 @@ export function formatSearchOutput(
   // prefix to strip and dropping a leading slash would keep the model from
   // passing the path back to read_file.
   //
-  // The separator is the host's, not `/`. ripgrep on Windows emits
-  // `C:\repo\src\a.ts:12:…` against a root of `C:\repo`, so a hardcoded `/`
-  // built the prefix `C:\repo/`, matched nothing, and left every row absolute —
-  // paying full path length for every result on every search.
+  // On Windows the root is `C:\repo`, and a row under it may be spelled
+  // `C:\repo\src\a.ts`, `C:\repo/src/a.ts` (Git's grep and find) or
+  // `C:/repo/src/a.ts` (rg, see SLASHES). A prefix that matches none leaves every
+  // row absolute, paying full path length for every result on every search.
   const sep = opts.sep ?? path.sep;
   const prefix = root === sep || root.endsWith(sep) ? root : `${root}${sep}`;
-  // The grep Git for Windows ships, the fallback there, joins to the root with `/`.
-  const prefixes = sep === '\\' ? [prefix, `${prefix.slice(0, -1)}/`] : [prefix];
+  const prefixes = sep === '\\' ? [prefix, `${prefix.slice(0, -1)}/`, prefix.replaceAll('\\', '/')] : [prefix];
   const strip = (row: string) => {
     const found = prefixes.find((p) => row.startsWith(p));
-    return found ? row.slice(found.length) : row;
+    // `./` is what a search that starts at `root/.` puts there.
+    return found ? row.slice(found.length).replace(/^\.\//, '') : row;
   };
   const body = prefix === sep ? capped.rows.join('\n') : capped.rows.map(strip).join('\n');
   if (!capped.truncated) return body;
