@@ -1,13 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { globMatcher } from '../../../../ripgrepArgs';
 import { globTool } from '../glob';
 import { grepTool } from '../grep';
 import { runTool } from '../run';
+import { ripgrepScope } from '../search';
 import type { ToolContext } from '../types';
-import { scratch } from './helpers';
+import { pathWithoutRg, scratch } from './helpers';
 
 function installed(tool: string): boolean {
   try {
@@ -38,17 +39,6 @@ function project() {
   put(s.worktree, 'ignored/secret.ts', 'needle\n');
   put(s.worktree, '.gitignore', 'ignored/\n');
   return s;
-}
-
-/** A PATH that has git and grep but no rg, so the fallback runs whatever the host has. */
-function pathWithoutRg(root: string): string {
-  const bin = path.join(root, 'bin');
-  mkdirSync(bin, { recursive: true });
-  for (const tool of ['grep', 'git']) {
-    const real = execFileSync('which', [tool], { encoding: 'utf8' }).trim();
-    if (!existsSync(path.join(bin, tool))) symlinkSync(real, path.join(bin, tool));
-  }
-  return bin;
 }
 
 const withRg = (s: ReturnType<typeof scratch>): ToolContext => s.context;
@@ -87,6 +77,15 @@ describe('globMatcher', () => {
     expect(globMatcher('src/a,b')('src/a,b')).toBe(true);
     expect(globMatcher('src/{a,{b,c}')('src/{a,c')).toBe(true);
     expect(globMatcher('src/{a,{b,c}}')('src/c')).toBe(true);
+  });
+
+  it('reads a character after a backslash as itself', () => {
+    expect(globMatcher('app/\\[id\\]/*.tsx')('app/[id]/page.tsx')).toBe(true);
+    expect(globMatcher('app/\\[id\\]/*.tsx')('app/i/page.tsx')).toBe(false);
+    expect(globMatcher('a\\{b\\}.ts')('a{b}.ts')).toBe(true);
+    expect(globMatcher('\\*.ts')('*.ts')).toBe(true);
+    expect(globMatcher('\\*.ts')('a.ts')).toBe(false);
+    expect(globMatcher('{q\\,r,s}.ts')('q,r.ts')).toBe(true);
   });
 });
 
@@ -172,6 +171,26 @@ describe.skipIf(process.platform === 'win32')('grep and glob without ripgrep', (
     expect(result.text.split('\n')).toEqual(['src/b.ts', 'src/a.ts']);
     expect((await runTool(globTool, { pattern: '*.nothing' }, withoutRg(s))).text).toBe('No files matched.');
   });
+
+  it('grep leaves out what git ignores, in the checkout and in a repository nested in it', async () => {
+    const s = scratch();
+    execFileSync('git', ['init', '-q'], { cwd: s.worktree });
+    put(s.worktree, '.gitignore', '*.env\n*.key\nsecrets/\n');
+    for (const file of ['src/a.ts', '.env', 'server.key', 'secrets/token.txt']) put(s.worktree, file, 'needle\n');
+    const nested = path.join(s.worktree, 'nested');
+    put(nested, '.gitignore', 'own/\n');
+    put(nested, 'n.ts', 'needle\n');
+    put(nested, 'own/o.ts', 'needle\n');
+    execFileSync('git', ['init', '-q'], { cwd: nested });
+
+    const grep = async (args: Record<string, unknown>) => (await runTool(grepTool, { pattern: 'needle', ...args }, withoutRg(s))).text.split('\n').sort();
+    expect(await grep({})).toEqual(['nested/n.ts:1: needle', 'src/a.ts:1: needle']);
+    expect(await grep({ glob: '**/.env' })).toEqual(['No matches found.']);
+    expect(await grep({ glob: '*.key' })).toEqual(['No matches found.']);
+    expect(await grep({ path: 'secrets' })).toEqual(['No matches found.']);
+    // A file named outright is read, as rg does.
+    expect(await grep({ path: '.env' })).toEqual(['.env:1: needle']);
+  });
 });
 
 describe.skipIf(!haveRg)('grep and glob with ripgrep', () => {
@@ -186,6 +205,48 @@ describe.skipIf(!haveRg)('grep and glob with ripgrep', () => {
       }
       expect((await runTool(grepTool, { pattern: 'needle', glob: '[id].tsx' }, context)).text).toBe('pages/[id].tsx:1: needle');
     }
+  });
+
+  it('takes brackets and braces escaped with a backslash, as the fallback does', async () => {
+    const s = scratch();
+    put(s.worktree, 'app/[id]/page.tsx', 'needle\n');
+    put(s.worktree, 'app/i/page.tsx', 'needle\n');
+    put(s.worktree, 'src/a{b}.ts', 'needle\n');
+    for (const context of process.platform === 'win32' ? [withRg(s)] : [withRg(s), withoutRg(s)]) {
+      for (const [glob, file] of [['app/\\[id\\]/page.tsx', 'app/[id]/page.tsx'], ['**/\\[id\\]/*', 'app/[id]/page.tsx'], ['src/a\\{b\\}.ts', 'src/a{b}.ts']]) {
+        expect((await runTool(globTool, { pattern: glob }, context)).text, glob).toBe(file);
+        expect((await runTool(grepTool, { pattern: 'needle', glob }, context)).text, glob).toBe(`${file}:1: needle`);
+      }
+    }
+  });
+
+  it('says why a glob cannot be read, never that nothing matched it', async () => {
+    const s = project();
+    for (const glob of ['src/a{', 'src/{a,b', 'src/{x/*.ts']) {
+      for (const [tool, args] of [[globTool, { pattern: glob }], [grepTool, { pattern: 'needle', glob }]] as const) {
+        const result = await runTool(tool, args, withRg(s));
+        expect(result.isError, `${tool.name} ${glob}: ${result.text}`).toBe(true);
+        expect(result.text, `${tool.name} ${glob}`).toContain('error parsing glob');
+      }
+    }
+  });
+
+  it('grep finds a match below a folder in the glob, however much the other files say', async () => {
+    const s = scratch();
+    put(s.worktree, 'src/deep/old.ts', 'needle\n', 60_000);
+    const full = `needle ${'x'.repeat(1016)}\n`.repeat(1024);
+    for (let i = 0; i < 34; i++) put(s.worktree, `other/big${i}.ts`, full);
+    for (const context of process.platform === 'win32' ? [withRg(s)] : [withRg(s), withoutRg(s)]) {
+      expect((await runTool(grepTool, { pattern: 'needle', glob: '**/deep/*.ts' }, context)).text).toBe('src/deep/old.ts:1: needle');
+    }
+  });
+
+  it('keeps the arguments that leave folders out short enough for a Windows command line', () => {
+    const s = scratch();
+    for (let i = 0; i < 600; i++) mkdirSync(path.join(s.worktree, 'packages', `a-package-with-a-rather-long-name-${'x'.repeat(30)}-${i}`), { recursive: true });
+    const { args } = ripgrepScope({ root: s.worktree, anchor: s.worktree }, s.worktree, 'packages/none/*.ts');
+    expect(args.length).toBeGreaterThan(100);
+    expect(args.join(' ').length).toBeLessThan(20_000);
   });
 
   it('searches the name of a file with a bracket that is never closed', async () => {

@@ -6,7 +6,7 @@ import { NO_HOOKS, NO_REPO_COMMANDS } from '../../../gitExec';
 import { applyHeadLimit, buildGlobArgs, globMatcher, printedRows, SEARCH_TIMED_OUT } from '../../../ripgrepArgs';
 import { resolveResearchShell } from '../../../researchShell';
 import { display, PathRefusal, resolveReadable } from './paths';
-import { hasRipgrep, runSearch, searchTarget } from './search';
+import { gitIgnored, globRefusal, hasRipgrep, ripgrepScope, runSearch, searchTarget, withinSearch } from './search';
 import { buildToolEnv } from './shellEnv';
 import type { OrdewellTool } from './types';
 
@@ -72,17 +72,28 @@ export const globTool: OrdewellTool = {
     let timedOut = false;
     let engine = 'ripgrep';
     if (await hasRipgrep(env, target.anchor)) {
-      // --hidden/--no-require-git for the reasons grep gives; rg already sorts newest first.
-      const result = await runSearch('rg', ['--hidden', '--no-require-git', ...buildGlobArgs(pattern, target.root)], { cwd: target.anchor, env, signal: context.signal });
+      const scope = ripgrepScope(target, context.worktree, pattern);
+      const run = { cwd: target.anchor, env, signal: context.signal };
+      const refused = await globRefusal(scope, pattern, run);
+      if (refused) return { text: `Glob failed: ${refused}`, isError: true };
+      const { wanted } = scope;
+      // rg already sorts newest first.
+      const result = await runSearch('rg', [...scope.args, ...buildGlobArgs(scope.glob, target.root)], { ...run, ...(wanted ? { keep: (file: string) => wanted(withinSearch(target.root, file)) } : {}) });
       if (result.code !== 0 && result.code !== 1 && !result.stdout) return { text: `Glob failed: ${result.stderr.trim() || 'ripgrep error'}`, isError: true };
       timedOut = result.timedOut;
       files = printedRows(result).split('\n').filter(Boolean).map((p) => path.relative(target.root, p));
     } else {
       engine = 'git ls-files, or a directory walk (ripgrep is not installed)';
       const listed = await gitFiles(target.root, env, context.signal);
-      const candidates = (listed ?? await walk(target.root)).map((p) => p.split(path.sep).join('/'));
       const wanted = globMatcher(pattern);
-      files = await byNewest(target.root, candidates.filter((p) => wanted(p) && !p.split('/').some((seg) => SEARCH_EXCLUSIONS.includes(seg))));
+      let candidates = (listed ?? await walk(target.root)).map((p) => p.split(path.sep).join('/'))
+        .filter((p) => wanted(p) && !p.split('/').some((seg) => SEARCH_EXCLUSIONS.includes(seg)));
+      // A walk is what a group's workspace gets, whose repositories each have rules of their own.
+      if (listed === null) {
+        const ignored = await gitIgnored(candidates.map((p) => path.resolve(target.root, p)), context.worktree, env, context.signal);
+        candidates = candidates.filter((p) => !ignored.has(path.resolve(target.root, p)));
+      }
+      files = await byNewest(target.root, candidates);
     }
 
     const capped = applyHeadLimit(files.join('\n'), MAX_FILES, timedOut);

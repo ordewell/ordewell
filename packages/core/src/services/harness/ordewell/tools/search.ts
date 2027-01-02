@@ -1,7 +1,13 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { envValue } from '../../../../utils/shellPath';
+import { NO_HOOKS, NO_REPO_COMMANDS } from '../../../gitExec';
+import { hasGitEntry } from '../../../repoGroup';
+import { globMatcher, globReadings, rgGlobs } from '../../../ripgrepArgs';
+import { worktreeOwnerOf } from '../../../stateRoot';
+import { isInside, realish } from './paths';
 
 export interface ExecResult {
   stdout: string;
@@ -15,12 +21,18 @@ export interface ExecResult {
 const SEARCH_TIMEOUT_MS = 30_000;
 const MAX_SEARCH_BYTES = 32 * 1024 * 1024;
 
+interface SearchOptions {
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  signal: AbortSignal;
+  timeout?: number;
+  /** The rows to hold. The others are dropped as they arrive, so that they cannot fill the buffer and cut off the ones asked for. */
+  keep?: (row: string) => boolean;
+}
+
 /** Runs a search program without a shell, so a pattern is never parsed as a command (the reason ripgrepArgs.ts returns arrays). */
-export function runSearch(
-  file: string,
-  args: string[],
-  opts: { cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal; timeout?: number },
-): Promise<ExecResult> {
+export function runSearch(file: string, args: string[], opts: SearchOptions): Promise<ExecResult> {
+  if (opts.keep) return runKept(file, args, opts, opts.keep);
   return new Promise((resolve) => {
     // Node throws some spawn errnos (a cwd that is a file) instead of calling back; one tool call must not take the loop down.
     try {
@@ -33,6 +45,41 @@ export function runSearch(
       });
     } catch (err) {
       resolve({ stdout: '', stderr: err instanceof Error ? err.message : String(err), code: null, timedOut: false });
+    }
+  });
+}
+
+function runKept(file: string, args: string[], opts: SearchOptions, keep: (row: string) => boolean): Promise<ExecResult> {
+  return new Promise((resolve) => {
+    const failed = (err: unknown) => resolve({ stdout: '', stderr: err instanceof Error ? err.message : String(err), code: null, timedOut: false });
+    try {
+      const child = spawn(file, args, { cwd: opts.cwd, env: opts.env, timeout: opts.timeout ?? SEARCH_TIMEOUT_MS, signal: opts.signal, windowsHide: true });
+      let stdout = '';
+      let stderr = '';
+      let partial = '';
+      const take = (row: string) => {
+        if (stdout.length < MAX_SEARCH_BYTES && keep(row)) stdout += `${row}\n`;
+      };
+      child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+        const rows = (partial + chunk).split('\n');
+        partial = rows.pop() ?? '';
+        if (partial.length > MAX_SEARCH_BYTES) partial = '';
+        rows.forEach(take);
+      });
+      child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+        if (stderr.length < 64 * 1024) stderr += chunk;
+      });
+      // An abort is reported here too, and is not a program that could not be started.
+      child.on('error', (err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT' || err.code === 'EACCES') failed(err);
+      });
+      child.on('close', (code) => {
+        const timedOut = child.killed && !opts.signal.aborted;
+        if (!timedOut && partial) take(partial);
+        resolve({ stdout, stderr, code: code ?? 1, timedOut });
+      });
+    } catch (err) {
+      failed(err);
     }
   });
 }
@@ -60,4 +107,149 @@ export function hasRipgrep(env: NodeJS.ProcessEnv, cwd: string): Promise<boolean
 export async function searchTarget(abs: string): Promise<{ root: string; anchor: string }> {
   const root = await realpath(abs);
   return { root, anchor: (await stat(root)).isDirectory() ? root : path.dirname(root) };
+}
+
+/**
+ * The checkout at or above `dir`. None above a task's own workspace: what lies
+ * there is `.ordewell/.gitignore`, which hides the worktree from the user's
+ * checkout, not its files from the task.
+ */
+function repositoryOf(dir: string, worktree: string): string | null {
+  for (; ; dir = path.dirname(dir)) {
+    if (hasGitEntry(dir)) return dir;
+    if (path.dirname(dir) === dir || (path.relative(worktree, dir) === '' && worktreeOwnerOf(worktree) !== null)) return null;
+  }
+}
+
+/**
+ * `--no-require-git` where a `.gitignore` would mean nothing to rg without it:
+ * in a folder that is no git checkout. In a checkout the flag makes rg read on
+ * past the repository's root, and above a task's worktree that is
+ * `.ordewell/.gitignore`, which ignores every file there is. A repo group's
+ * workspace is no checkout, but lies below that file too.
+ */
+function requireGitArgs(from: string, worktree: string): string[] {
+  const top = realish(worktree);
+  if (repositoryOf(from, top) !== null) return [];
+  return worktreeOwnerOf(top) !== null && isInside(top, from) ? [] : ['--no-require-git'];
+}
+
+/** The paths git prints as ignored among `files`, which are relative to the repository `repo`. */
+function checkIgnore(repo: string, files: string[], env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string[]> {
+  return new Promise((resolve) => {
+    try {
+      // The checkout's own config may name an fsmonitor command, which would run outside the task's sandbox.
+      const child = execFile('git', [...NO_HOOKS, ...NO_REPO_COMMANDS, 'check-ignore', '-z', '--stdin'], { cwd: repo, env, signal, maxBuffer: MAX_SEARCH_BYTES, encoding: 'utf8', windowsHide: true }, (_err, stdout) => {
+        resolve(stdout.split('\0').filter(Boolean));
+      });
+      // git may be gone before it has read every path.
+      child.stdin?.on('error', () => {});
+      child.stdin?.end(files.map((file) => `${file}\0`).join(''));
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+/**
+ * Which of `files` git ignores, each by the repository it is in, for the
+ * programs that stand in for rg and read no `.gitignore`.
+ */
+export async function gitIgnored(files: string[], worktree: string, env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<Set<string>> {
+  const top = realish(worktree);
+  const repositories = new Map<string, string | null>();
+  const inside = new Map<string, string[]>();
+  for (const file of files) {
+    const dir = path.dirname(file);
+    let repo = repositories.get(dir);
+    if (repo === undefined) repositories.set(dir, repo = repositoryOf(dir, top));
+    if (repo === null) continue;
+    let listed = inside.get(repo);
+    if (!listed) inside.set(repo, listed = []);
+    listed.push(path.relative(repo, file));
+  }
+  const ignored = new Set<string>();
+  for (const [repo, listed] of inside) {
+    for (const file of await checkIgnore(repo, listed, env, signal)) ignored.add(path.resolve(repo, file));
+  }
+  return ignored;
+}
+
+/** Whether a part of a glob between two `/` can be read alone: no brace or set runs on past it. */
+function readsAlone(part: string): boolean {
+  return !/[:\\]|\{[^}]*\{/.test(part) && part.split('{').length === part.split('}').length && part.split('[').length === part.split(']').length;
+}
+
+/** Room for the globs that prune, well inside the 32 767 characters of a Windows command line. */
+const PRUNE_ROOM = 16_000;
+
+/**
+ * Globs that leave out the folders `folders`, a glob's parts before the file
+ * name, cannot lead into, so that `src/**\/*.ts` does not walk what lies beside
+ * `src`. Only a saving: a folder whose name a glob could misread stays in, and
+ * `wanted` drops what was found there.
+ */
+function pruneArgs(root: string, folders: string[]): string[] {
+  const args: string[] = [];
+  let room = PRUNE_ROOM;
+  let below = '';
+  for (const part of folders) {
+    if (part === '' || part === '.' || part === '..' || part.includes('**')) break;
+    const leads = globMatcher(part);
+    try {
+      for (const entry of readdirSync(path.join(root, below), { withFileTypes: true })) {
+        if (!entry.isDirectory() || !/^[\w.@+-]+$/.test(entry.name) || leads(entry.name)) continue;
+        const prune = `!/${below}${entry.name}`;
+        room -= '--glob '.length + prune.length + 1;
+        if (room < 0) return args;
+        args.push('--glob', prune);
+      }
+    } catch {
+      break; // No such folder: nothing below it to leave out.
+    }
+    if (!/^[\w.@+-]+$/.test(part)) break;
+    below += `${part}/`;
+  }
+  return args;
+}
+
+export interface RipgrepScope {
+  args: string[];
+  /** The glob to build rg's own arguments with: only one that leaves files out. */
+  glob?: string;
+  /** Whether a file rg printed, relative to the folder searched, is one the glob asks for; absent when each is. */
+  wanted?: (file: string) => boolean;
+}
+
+/**
+ * How rg searches `target` as the tools promise: dotfiles are code, and what
+ * `.gitignore` hides stays hidden. rg's `--glob` lists an ignored file that it
+ * matches, and with `**\/*` whole ignored folders, so `glob` narrows by rg's
+ * file types, which do not, and by path afterwards.
+ */
+export function ripgrepScope(target: { root: string; anchor: string }, worktree: string, glob?: string): RipgrepScope {
+  // `--hidden` shows a linked worktree's `.git`, a file that the exclusions, which are folders, leave in.
+  const args = ['--hidden', ...requireGitArgs(target.anchor, worktree), '--glob', '!**/.git'];
+  if (glob === undefined || glob.startsWith('!')) return { args, glob };
+  // rg searches a file it is given by name whatever the glob says.
+  if (target.root !== target.anchor) return { args };
+  const folders = glob.replace(/^(?:\/|(?:\.\/)+)/, '').split('/');
+  const name = folders.pop() ?? '';
+  if (name === '' || ![...folders, name].every(readsAlone)) return { args, wanted: globMatcher(glob) };
+  for (const reading of globReadings(name)) args.push('--type-add', `ordewell:${reading}`);
+  args.push('--type', 'ordewell', ...pruneArgs(target.root, folders));
+  const anywhere = glob === name || glob === `**/${name}`;
+  return { args, ...(anywhere ? {} : { wanted: globMatcher(glob) }) };
+}
+
+/** What rg says of a glob it cannot read: `wanted` reads any, and would answer such a one with nothing. */
+export async function globRefusal(scope: RipgrepScope, glob: string | undefined, opts: SearchOptions): Promise<string | null> {
+  if (!scope.wanted || glob === undefined || !/[{}\\]/.test(glob)) return null;
+  const read = await runSearch('rg', ['--no-config', '--files', '--max-depth', '0', ...rgGlobs(glob).flatMap((g) => ['--glob', g]), '--', '.'], opts);
+  return read.code === 2 ? read.stderr.trim() : null;
+}
+
+/** `file` as `wanted` takes it: relative to the folder searched, with `/`. */
+export function withinSearch(root: string, file: string): string {
+  return path.relative(root, file).split(path.sep).join('/');
 }

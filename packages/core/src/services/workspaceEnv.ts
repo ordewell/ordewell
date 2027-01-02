@@ -8,6 +8,7 @@ import { BUILTIN_MANIFESTS } from '../plugins/builtin';
 import { VENDORS } from './apiProviders';
 import { NO_HOOKS, NO_REPO_COMMANDS } from './gitExec';
 import { WORKSPACE_ENV_REFUSED, WORKSPACE_ENV_REFUSED_PREFIXES } from './settingsEnvAllowlist';
+import { worktreeOwnerOf } from './stateRoot';
 
 /** `.ordewell/env`: the workspace's own variables for its planner and agents, never committed. */
 export const WORKSPACE_ENV_FILE = 'env';
@@ -227,14 +228,6 @@ function checkoutDirOf(cwd: string, deps: WorkspaceEnvDeps): string {
     const mapped = path.join(root, ...rest);
     dir = rest.length > 0 && deps.isDirectory(mapped) ? mapped : root;
   }
-}
-
-/** `<root>` for a path under `<root>/.ordewell/worktrees/`, else null. */
-function worktreeOwnerOf(dir: string): string | null {
-  const parts = path.resolve(dir).split(path.sep);
-  const at = parts.findIndex((part, i) => part === STATE_DIR && parts[i + 1] === 'worktrees');
-  if (at < 0) return null;
-  return parts.slice(0, at).join(path.sep) || path.sep;
 }
 
 /**

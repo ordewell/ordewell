@@ -28,6 +28,20 @@ describe('a search killed at its time limit', () => {
     expect(await run('process.exit(1)', 30_000)).toMatchObject({ code: 1, timedOut: false });
   });
 
+  it('is told the same way where only the rows asked for are held', async () => {
+    const { runSearch } = await vi.importActual<typeof import('../search')>('../search');
+    const s = scratch();
+    const run = (script: string, timeout: number, signal = s.context.signal) =>
+      runSearch(process.execPath, ['-e', script], { cwd: s.worktree, env: process.env, signal, timeout, keep: (row) => row.startsWith('a') });
+    // The half row a killed program leaves is no row.
+    expect(await run('process.stdout.write("a1\\nb1\\na2\\nahalf"); setTimeout(() => {}, 60_000)', 2_000)).toMatchObject({ stdout: 'a1\na2\n', timedOut: true });
+    expect(await run('process.stdout.write("b1\\nalast"); process.exit(1)', 30_000)).toMatchObject({ stdout: 'alast\n', code: 1, timedOut: false });
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(), 200);
+    expect(await run('setTimeout(() => {}, 60_000)', 30_000, abort.signal)).toMatchObject({ code: 1, timedOut: false });
+    expect(await runSearch('ordewell-no-such-program', [], { cwd: s.worktree, env: process.env, signal: s.context.signal, keep: () => true })).toMatchObject({ code: null });
+  });
+
   it('is an error when it found nothing yet, never "no matches"', async () => {
     const { context } = scratch();
     found.result = stopped('');

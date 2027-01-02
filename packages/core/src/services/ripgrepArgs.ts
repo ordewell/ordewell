@@ -34,7 +34,7 @@ function exclusionArgs(): string[] {
  * A glob as ripgrep takes it. Its paths never begin with `./`, so a glob that
  * does matches none of them; a leading `/` is how it anchors one to its cwd.
  */
-function rgGlobs(glob: string): string[] {
+export function rgGlobs(glob: string): string[] {
   return globReadings(glob.replace(/^(!?)(?:\.\/)+/, '$1/'));
 }
 
@@ -124,11 +124,11 @@ export function buildGrepArgs(pattern: string, opts: GrepOptions, root: string):
   return { args, headLimit: opts.headLimit ?? 100 };
 }
 
-/** Build the ripgrep invocation that lists files matching a glob. */
-export function buildGlobArgs(pattern: string, root: string): string[] {
+/** Build the ripgrep invocation that lists files matching a glob, or every file without one. */
+export function buildGlobArgs(pattern: string | undefined, root: string): string[] {
   // Include before exclusions: ripgrep's `--glob` is last-wins, so the include
   // must precede the negations or it would override them.
-  return [NO_USER_CONFIG, '--files', ...SORT_BY_RECENCY, ...rgGlobs(pattern).flatMap((glob) => ['--glob', glob]), ...exclusionArgs(), '--', root];
+  return [NO_USER_CONFIG, '--files', ...SORT_BY_RECENCY, ...(pattern === undefined ? [] : rgGlobs(pattern)).flatMap((glob) => ['--glob', glob]), ...exclusionArgs(), '--', root];
 }
 
 /**
@@ -310,12 +310,15 @@ interface GlobState { test?: (c: string) => boolean; next: number[] }
 const notSlash = (c: string) => c !== '/';
 const anyChar = () => true;
 
-/** `src[from, to)` as parts. A `{` opens a choice only when `close` holds its `}`; otherwise it is text, as are `}` and `,` outside a choice. */
+/** `src[from, to)` as parts. A `{` opens a choice only when `close` holds its `}`; otherwise it is text, as are `}` and `,` outside a choice. A character after `\` is itself. */
 function parseGlob(src: string, from: number, to: number, close: Map<number, number>): GlobPart[] {
   const parts: GlobPart[] = [];
   for (let i = from; i < to; i++) {
     const end = close.get(i);
-    if (src[i] === '*' && src[i + 1] === '*') {
+    if (src[i] === '\\' && i + 1 < to) {
+      const literal = src[++i];
+      parts.push((c) => c === literal);
+    } else if (src[i] === '*' && src[i + 1] === '*') {
       const slash = src[i + 2] === '/';
       parts.push(slash ? '**/' : '**');
       i += slash ? 2 : 1;
@@ -324,7 +327,8 @@ function parseGlob(src: string, from: number, to: number, close: Map<number, num
       let start = i + 1;
       for (let j = start; j <= end; j++) {
         const inner = close.get(j);
-        if (inner !== undefined) j = inner;
+        if (src[j] === '\\') j++;
+        else if (inner !== undefined) j = inner;
         else if (j === end || src[j] === ',') { options.push(parseGlob(src, start, j, close)); start = j + 1; }
       }
       parts.push(options);
@@ -368,6 +372,7 @@ export function globMatcher(pattern: string): (path: string) => boolean {
   const close = new Map<number, number>();
   const open: number[] = [];
   for (let i = 0; i < source.length; i++) {
+    if (source[i] === '\\') { i++; continue; }
     const start = source[i] === '}' ? open.pop() : undefined;
     if (source[i] === '{') open.push(i);
     else if (start !== undefined) close.set(start, i);
