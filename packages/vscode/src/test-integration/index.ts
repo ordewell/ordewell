@@ -432,6 +432,13 @@ export async function run(): Promise<void> {
     }
     console.log('\nall integration scenarios passed');
   } finally {
-    for (const dir of scratchDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+    for (const dir of scratchDirs.splice(0)) {
+      // On Windows VS Code's git extension can still hold a repository a scenario made: as in runTest.ts, a folder left behind is no failure.
+      try {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+      } catch (err) {
+        console.warn(`Could not remove ${dir}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
   }
 }
